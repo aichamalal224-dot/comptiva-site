@@ -1593,7 +1593,7 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
       creditReduced + returnRecord.creditReductionAmount > persistedSale.creditAmount) {
     return { valid: false, reason: 'return_exceeds_unreturned_sale_value' };
   }
-  const resultingStockQuantity = stock.quantity + returnRecord.restockQuantity;
+  const resultingStockQuantity = addQuantities(stock.quantity, returnRecord.restockQuantity);
   if (resultingStockQuantity === null) {
     return { valid: false, reason: 'sale_return_stock_overflow' };
   }
