@@ -89,3 +89,8 @@ Le validateur de retour exige désormais une date de création valide pour la ve
 ## Complément — chronologie des annulations de vente (28 novembre 2026)
 
 Le pré-validateur d'annulation exige maintenant une date valide pour la vente source et l'annulation. Il refuse une annulation antérieure à la vente, future, ou située à plus de cinq minutes de l'heure de validation fournie. Trois assertions de régression couvrent ces cas (annulation antidatée, future, vente source à date invalide). L'heure de référence doit être fournie par le serveur de confiance en production ; cette fonction reste un pré-contrôle et ne remplace pas une transaction atomique.
+
+
+## Complément — chronologie du mouvement de stock d'une annulation (28 novembre 2026)
+
+Le validateur du lien annulation/mouvement exige désormais des dates valides pour la vente source et l'annulation, refuse une annulation antérieure à la vente ou future, et impose que le mouvement de restauration soit daté après l'annulation et pas dans le futur. Trois assertions de régression couvrent ces incohérences. Cette validation reste préliminaire : le serveur doit utiliser une horloge fiable et écrire annulation, caisse/dette et stock dans une transaction atomique avec clé d'idempotence unique.
