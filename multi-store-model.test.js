@@ -937,6 +937,12 @@ assert.equal(validateDebtPaymentReversal(bundle, 'seller-A', debtForPayment,
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   priorPayments[0], { ...reversalRecord, amount: 2000 }, [], '2026-11-27T14:31:00.000Z').reason,
   'invalid_payment_reversal_fields', 'refund must equal the original repayment amount');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1',
+  { ...debtForPayment, amount: 2000 },
+  { ...priorPayments[0], amount: 3000 }, reversalRecord, [],
+  '2026-11-27T14:31:00.000Z').reason,
+  'invalid_original_payment',
+  'a malformed historical repayment larger than the original debt cannot be refunded');
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   priorPayments[0], { ...reversalRecord, refundMethod: 'Paiement mystère' }, [],
   '2026-11-27T14:31:00.000Z').reason,
