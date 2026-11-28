@@ -99,3 +99,8 @@ Cette correction durcit le contrat du journal ; elle ne prouve toujours pas que 
 ## Liaison réception d'achat / mouvement de stock
 
 Le contrôle de liaison exige désormais les champs d'idempotence et l'horodatage de la réception, ainsi qu'un horodatage valide du mouvement associé. Il vérifie toujours l'identifiant de réception comme opération source, le magasin, le produit, l'auteur et la quantité exacte. Cela complète la prévalidation de réception partielle, sans remplacer la validation des droits ni la transaction serveur atomique.
+
+
+## Liaison retour client / mouvement de stock
+
+Le contrôle de liaison d'un retour exige désormais une date de création valide sur le retour et sur le mouvement de stock associé. Les retours entièrement endommagés restent sans mouvement ; lorsqu'une quantité est remise en stock, un mouvement positif correspondant exactement à cette quantité et au retour source est obligatoire.
