@@ -211,3 +211,8 @@ Le contrôle chronologique est maintenant exécuté avant la branche « aucun mo
 ## Correction — cohérence du mode de paiement et de ses composantes (28 novembre 2026)
 
 Le modèle de règlement accepte maintenant les deux champs espèces/mobile à zéro comme valeurs de compatibilité déjà écrites par le formulaire pour les ventes non mixtes. Si les composantes sont renseignées, elles doivent correspondre au moyen sélectionné : une vente espèces ne peut pas être ventilée en Mobile Money, et inversement pour Orange Money/Mobile Money. Cinq assertions couvrent les valeurs historiques à zéro, les répartitions valides et deux répartitions incohérentes. Cette validation ne connecte aucun opérateur de paiement et ne remplace pas un rapprochement bancaire réel.
+
+
+## Correction — unicité de l'identifiant des remboursements de dette (29 novembre 2026)
+
+La validation d'un nouveau paiement de dette vérifie désormais aussi que son identifiant métier n'existe pas déjà dans l'historique, indépendamment de la clé d'idempotence. Cela ferme le cas où une requête réutiliserait un ID existant avec une nouvelle clé. Une assertion dédiée couvre ce rejeu. Le backend doit toujours imposer une contrainte d'unicité transactionnelle sur l'ID et la clé d'idempotence.
