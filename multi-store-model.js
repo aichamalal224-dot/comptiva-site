@@ -1627,6 +1627,8 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
       receipt.storeId !== purchase.storeId ||
       receipt.productId !== purchase.productId ||
       !nonEmptyString(receipt.receivedBy) ||
+      !nonEmptyString(receipt.idempotencyKey) ||
+      !Number.isFinite(Date.parse(receipt.receivedAt)) ||
       !Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0) {
     return { valid: false, reason: 'invalid_purchase_receipt_movement_context' };
   }
@@ -1638,6 +1640,8 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
       movement.storeId !== receipt.storeId ||
       movement.productId !== receipt.productId ||
       movement.createdBy !== receipt.receivedBy ||
+      typeof movement.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(movement.createdAt)) ||
       movement.quantityDelta !== receipt.quantity) {
     return { valid: false, reason: 'purchase_receipt_movement_mismatch' };
   }
