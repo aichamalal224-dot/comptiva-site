@@ -473,6 +473,10 @@ assert.equal(dispatchCheck.resultingSourceStockQuantity, 4,
   'dispatch prevalidation debits exactly the transferred quantity from source stock');
 assert.equal(dispatchCheck.resultingStatus, 'in_transit',
   'successful dispatch advances the transfer to in_transit');
+assert.equal(validateStockTransferDispatch(bundle, 'owner-1',
+  { ...transfer, quantity: 1.5 }, { ...sourceTransferStock, quantity: 2.5 },
+  '2026-11-27T14:01:00.000Z').resultingSourceStockQuantity, 1,
+  'decimal transfer dispatch uses fixed-point stock subtraction');
 assert.equal(dispatchCheck.dispatchedAt, '2026-11-27T14:01:00.000Z',
   'dispatch result records the server-supplied dispatch timestamp');
 assert.equal(validateStockTransferDispatch(bundle, 'owner-1',
@@ -641,6 +645,17 @@ assert.equal(validateStockTransferReceiptEvent(
   'partially received transfer cannot have a history that already accounts for the full dispatched quantity');
 
 const receiptMovement = {
+const fractionalTransferReceipt = validateStockTransferReceiptEvent(
+  bundle, 'seller-B', { ...dispatchedTransfer, quantity: 1.5 },
+  { ...partialReceipt1, id: 'receipt-decimal', idempotencyKey: 'receipt-decimal-key',
+    quantity: 0.3, acceptedQuantity: 0.2, refusedQuantity: 0.1, damagedQuantity: 0 },
+  [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z');
+assert.equal(fractionalTransferReceipt.valid, true,
+  'decimal partial transfer receipt is accepted with fixed-point totals');
+assert.equal(fractionalTransferReceipt.remainingToAccountFor, 1.2,
+  'decimal partial receipt computes remaining quantity without float drift');
+assert.equal(fractionalTransferReceipt.resultingStockQuantity, 10.2,
+  'only accepted decimal quantity is added to destination stock');
   id: 'receipt-move-1', idempotencyKey: 'receipt-move-key-1',
   movementType: 'transfer_receipt', operationId: partialReceipt1.id,
   organizationId: partialReceipt1.organizationId, storeId: partialReceipt1.storeId,
@@ -815,6 +830,10 @@ assert.equal(validateSaleStockDecrement(bundle, 'seller-A',
   { ...saleForStock, quantity: 1.5 }, stockSnapshot, null,
   '2026-11-27T14:11:00.000Z').reason, 'sale_stock_decrement_prevalidated',
   'fractional sale quantities are accepted to 0.01 precision');
+assert.equal(validateSaleStockDecrement(bundle, 'seller-A',
+  { ...saleForStock, quantity: 1.5 }, stockSnapshot, null,
+  '2026-11-27T14:11:00.000Z').remainingQuantity, 6.5,
+  'fractional sale uses fixed-point stock subtraction');
 assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
   stockSnapshot, null, '2026-11-27T14:20:00.000Z').reason,
   'invalid_sale_timestamp', 'stale sale proposal is rejected');
@@ -1197,6 +1216,11 @@ assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   { ...firstPurchaseReceipt, quantity: 1.5 }, [], purchaseStockSnapshot,
   '2026-11-28T10:06:00.000Z').reason,
   'purchase_stock_receipt_prevalidated', 'fractional receipt quantities are accepted to 0.01 precision');
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
+  { ...firstPurchaseReceipt, quantity: 1.5 }, [], purchaseStockSnapshot,
+  '2026-11-28T10:06:00.000Z').resultingStockQuantity,
+  purchaseStockSnapshot.quantity + 1.5,
+  'fractional purchase receipt increments stock precisely');
 assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1',
   { ...stockPurchase, productId: undefined }, firstPurchaseReceipt, [],
   purchaseStockSnapshot, '2026-11-28T10:06:00.000Z').reason,
@@ -1511,6 +1535,10 @@ assert.equal(validateStockAdjustment(bundle, 'owner-1',
 assert.equal(validateStockAdjustment(bundle, 'owner-1',
   { ...adjustment, delta: 0.5 }, stockSnapshotForAdjustment, null).valid, true,
   'fractional stock adjustments are accepted to 0.01 precision');
+assert.equal(validateStockAdjustment(bundle, 'owner-1',
+  { ...adjustment, delta: 0.5 }, stockSnapshotForAdjustment, null).resultingQuantity,
+  stockSnapshotForAdjustment.quantity + 0.5,
+  'fractional stock adjustment uses fixed-point addition');
 assert.equal(validateStockAdjustment(bundle, 'owner-1', adjustment,
   stockSnapshotForAdjustment, { id: 'movement-existing' }).reason,
   'stock_adjustment_already_applied', 'stock adjustment replay is rejected');
@@ -1928,4 +1956,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 449 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 455 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
