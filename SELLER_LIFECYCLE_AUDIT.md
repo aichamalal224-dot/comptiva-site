@@ -75,3 +75,12 @@ Une revue complémentaire a identifié qu'un appel direct au validateur d'accept
 Les nouveaux tests négatifs couvrent une invitation d'une autre organisation, une tentative de rôle propriétaire, un créateur falsifié, un magasin inconnu, une permission propriétaire, une durée excessive et une révocation d'une invitation étrangère ou dont l'auteur est falsifié.
 
 Cela reste une prévalidation : le backend doit charger le document d'invitation depuis Firestore, consommer le jeton et créer l'adhésion dans une transaction atomique.
+
+
+## Vérification de l'application principale — accès vendeur et confidentialité — 28 novembre 2026
+
+Une recherche ciblée dans index.html confirme que le code principal ne contient pas encore de modèle de rôle vendeur/patron opérationnel : aucun contrôle d'autorisation vendeur, aucune gestion de membre/affectation de magasin et aucun cycle d'invitation vendeur ne sont intégrés dans les flux commerciaux examinés. Le contrôle krediIsCreator() protège l'espace Créateur, mais ne constitue pas un contrôle d'accès patron/vendeur pour un commerce.
+
+Écart sensible constaté : la fonction renderStock() affiche directement le prix d'achat unitaire et l'écart indicatif entre prix de vente et prix d'achat. Comme aucun rôle vendeur n'est appliqué à cette vue, ces informations ne sont pas filtrées par rôle dans l'application actuelle. Il ne faut donc pas ouvrir de comptes vendeurs ni présenter la confidentialité des marges comme assurée.
+
+Correction sûre non appliquée dans cette passe : masquer simplement ces colonnes à l'écran ne protégerait pas les données si le vendeur reçoit le document complet contenant les coûts. Il faut d'abord intégrer une autorisation côté serveur et des projections Firestore par liste blanche qui n'envoient jamais les coûts/marges aux vendeurs, puis faire respecter les règles et tester les lectures directes. Les helpers de projection du prototype ne prouvent pas que les données réelles sont filtrées.
