@@ -174,3 +174,11 @@ Ajout de `validateDebtPaymentReversal`, prévalidation propriétaire uniquement 
 - refus d'un second remboursement, d'un vendeur, d'une provenance incohérente ou d'une proposition périmée.
 
 **Limites importantes :** le paiement d'origine reste immuable ; ce helper ne modifie ni le solde de dette, ni la caisse, ni la vente. Il ne rend pas encore les remboursements inversés compatibles avec l'enregistrement de nouveaux paiements : le ledger doit intégrer les événements de reversal dans une transaction serveur avant toute réouverture de la dette. Il ne permet donc pas encore l'annulation d'une vente ayant des remboursements antérieurs. Aucun parcours n'est intégré à `index.html`.
+
+## Correction — validation des registres achats/dépenses et dates locales (28 novembre 2026)
+
+Le code principal a été durci sur les achats et les dépenses : montant entier positif et sûr en GNF, date calendaire valide, quantité d'achat entière non négative (la quantité peut rester vide pour une dépense d'achat sans réception de stock). Lorsqu'un produit correspondant est trouvé, l'incrément du stock est refusé si la quantité actuelle ou le résultat dépasse la plage entière sûre. Les cumuls jour/mois et le KPI simplifié du tableau de bord utilisent maintenant des résumés qui contrôlent les identifiants uniques, montants, dates et quantités ; en cas d'anomalie, l'affichage indique « À vérifier » plutôt que de présenter un total erroné. L'export CSV est bloqué si les registres achats/dépenses sont incohérents.
+
+**Anomalie de fuseau horaire corrigée :** la validation des dates utilisait `toISOString()` après avoir construit une date à minuit local. En France et dans les fuseaux positifs, cette conversion peut ramener la veille en UTC et faire rejeter une date locale valide. Les validateurs de date des dettes et des achats/dépenses comparent maintenant les composantes calendaires locales, sans conversion UTC.
+
+Vérification effectuée : relecture du code après écriture et contrôles statiques des validations, des cumuls et du blocage d'export. Aucun test automatisé, navigateur, Firebase ou multi-appareils n'a été exécuté. Les achats restent enregistrés par libellé et non par `productId` stable dans l'application principale ; la réception partielle et le journal immuable ne sont pas encore intégrés.
