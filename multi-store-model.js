@@ -1162,7 +1162,7 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
       return { valid: false, reason: 'existing_payments_exceed_debt' };
     }
   }
-  if (seenIdempotencyKeys.has(payment.idempotencyKey)) {
+  if (seen.has(payment.id) || seenIdempotencyKeys.has(payment.idempotencyKey)) {
     return { valid: false, reason: 'payment_already_applied' };
   }
   if (paid + payment.amount > debt.amount) {
