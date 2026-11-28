@@ -212,3 +212,17 @@ Correction intégrée dans `index.html` : ces neuf usages fonctionnels utilisent
 **Audit caisse / rapports :** les rapports séparent bien le chiffre d'affaires des ventes, les sommes encaissées au moment de la vente, les ventes à crédit et les remboursements reçus sur des dettes antérieures. Le total des remboursements est contrôlé à partir des dettes et paiements liés. En revanche, il n'existe toujours pas de journal de caisse complet : achats et dépenses sont des registres distincts, sans contre-écritures immuables, et le « résultat simplifié » du tableau de bord est seulement ventes moins achats moins dépenses. Il ne doit pas être interprété comme un solde de trésorerie ni comme un bénéfice comptable certifié.
 
 **Vérification :** relecture du fichier après écriture et contrôle statique du nombre d'occurrences restantes (une seule, réservée au nom de fichier de sauvegarde). Aucun test automatisé, navigateur, Firebase Emulator, multi-appareils ou transaction financière réelle n'a été exécuté. Aucun changement Firebase, fusion ou déploiement.
+
+
+## Correction critique — restauration du fichier complet et expressions de validation (28 novembre 2026)
+
+Pendant l'audit, la réponse de lecture du connecteur GitHub pour `index.html` était tronquée à environ 147 ko alors que le fichier complet faisait environ 233 ko. Une première mise à jour avait donc réécrit une version incomplète. Cette perte a été corrigée en restaurant la source complète depuis le commit antérieur `2f0ed81a75bb16565554bcdd1c1ce913c3b955c7`, puis en réappliquant les corrections métier. Le fichier a été relu via l'URL brute de la branche et se termine de nouveau par les fermetures du script, du body et du document HTML.
+
+**Corrections réappliquées dans la source complète :**
+- Les neuf usages de date métier utilisent `dayKey(new Date())` au lieu de la date UTC ; la date UTC du nom de fichier de sauvegarde est conservée.
+- Sept séquences d'échappement doubles dans les expressions de validation ont été ramenées à un échappement simple. Elles concernaient les contrôles de date du ledger des dettes, la validation des dates d'achat/dépense et le contrôle du format du numéro guinéen. Sans cette correction, les expressions régulières pouvaient chercher littéralement `\\d` au lieu de chiffres.
+- Les fonctions `exportCSV` et `restoreData` sont présentes dans la source complète récupérée ; leur absence apparente provenait de la lecture tronquée et non d'une suppression à conserver.
+
+**Contrôles effectués :** source complète relue via l'URL brute, longueur 232 866 caractères, fin HTML présente, aucune séquence `\\\\d` restante, neuf dates métier locales, une date UTC conservée pour le nom de sauvegarde, fonctions CSV/restauration retrouvées. Une tentative de compilation statique du deuxième script renvoie encore une erreur de syntaxe « Invalid or unexpected token », également reproduite sur la source antérieure avant restauration ; son emplacement exact n'est pas isolé et elle reste à corriger avant tout déploiement. Aucun test navigateur, métier, Firebase Emulator, multi-appareils ou transaction réelle n'a été exécuté.
+
+Aucun changement Firebase, fusion ou déploiement n'a été effectué.
