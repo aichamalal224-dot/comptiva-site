@@ -1813,7 +1813,7 @@ const taskBase = {
 const taskAccept = {
   orderId: 'task-1', workflowType: 'patron_task', organizationId: 'org-1',
   storeId: 'store-A', createdBy: 'owner-1', transitionId: 'task-event-1',
-  idempotencyKey: 'task-key-1', status: 'accepted', updatedBy: 'seller-A',
+  idempotencyKey: 'task-key-1', status: 'accepted', assignedSellerUid: 'seller-A', updatedBy: 'seller-A',
   updatedAt: '2026-11-28T12:00:00.000Z'
 };
 assert.equal(validateBusinessOrderTransition(bundle, 'seller-A', taskBase,
