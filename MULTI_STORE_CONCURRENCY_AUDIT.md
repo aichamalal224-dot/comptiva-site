@@ -168,3 +168,14 @@ Limite de production : ces fonctions ne créent ni ne verrouillent les mouvement
 
 
 Contrôle complémentaire : le validateur de réception complète refuse désormais un horodatage de référence invalide. Le lien du mouvement de réception vérifie aussi que le magasin comptabilisé est bien le magasin déclaré comme destination dans l'événement. Deux tests négatifs supplémentaires couvrent ces protections ; le libellé statique indique 385 assertions.
+
+
+## Complément — validation des achats reçus du cloud (28 novembre 2026)
+
+Le validateur financier des snapshots Firestore vérifie maintenant, pour les achats qui portent un `productId`, que cette référence est une chaîne non vide pointant vers un produit présent dans le même snapshot. Il vérifie aussi que la quantité d'achat, lorsqu'elle est renseignée, est un entier sûr non négatif. Les achats historiques sans `productId` restent acceptés.
+
+Cette validation empêche l'import automatique d'un snapshot contenant un achat nouvellement lié à un produit absent ou une quantité d'achat invalide. Elle ne répare pas les données et ne prouve pas que le stock courant correspond à la somme des achats et ventes historiques : il n'existe pas encore de journal exhaustif des mouvements.
+
+**Risque de synchronisation toujours présent :** le document `users/{uid}/comptivaData/main` contient encore la base entière. La fusion locale/distante réunit les lignes par identifiant et choisit une version selon la priorité locale/distante ; elle n'a ni versionnement par enregistrement, ni résolution de conflit métier, ni tombstones de suppression, ni transaction serveur. Une suppression locale peut donc être réintroduite par une copie distante plus ancienne ; deux appareils modifiant le même enregistrement peuvent s'écraser ; des mises à jour concurrentes du stock peuvent perdre une opération. Les correctifs actuels ne doivent pas être présentés comme une synchronisation multi-appareils transactionnelle.
+
+Vérification : contrôle statique de la nouvelle condition de validation. Aucun test automatisé, Firebase Emulator, test réseau concurrent ou test multi-appareils n'a été exécuté.
