@@ -1614,8 +1614,11 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:cancel', cancellation);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
   const nowMs = Date.parse(now);
+  const saleCreatedMs = Date.parse(persistedSale.createdAt);
   const cancellationCreatedMs = Date.parse(cancellation.createdAt);
-  if (!Number.isFinite(nowMs) || !Number.isFinite(cancellationCreatedMs) || cancellationCreatedMs > nowMs) {
+  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
+      !Number.isFinite(cancellationCreatedMs) || saleCreatedMs > cancellationCreatedMs ||
+      cancellationCreatedMs > nowMs) {
     return { valid: false, reason: 'invalid_sale_cancellation_movement_timestamp' };
   }
   if (!nonEmptyString(productId)) {
