@@ -1566,6 +1566,14 @@ assert.equal(validateAuditEvent(bundle, 'owner-1',
   { ...auditEvent, actorUid: 'owner-1', action: 'expense.created', targetType: 'expense' },
   '2026-11-28T11:00:30.000Z').valid, true,
   'owner expense creation event requires and receives expenses:create');
+assert.equal(validateAuditEvent(bundle, 'owner-1',
+  { ...auditEvent, actorUid: 'owner-1', action: 'expense.created', targetType: 'sale' },
+  '2026-11-28T11:00:30.000Z').reason,
+  'invalid_audit_event_fields', 'expense audit event cannot target a sale record');
+assert.equal(validateAuditEvent(bundle, 'owner-1',
+  { ...auditEvent, actorUid: 'owner-1', action: 'sale.returned', targetType: 'expense' },
+  '2026-11-28T11:00:30.000Z').reason,
+  'invalid_audit_event_fields', 'sale-return audit event cannot target an expense record');
 
  
 // Seller views use positive field allowlists for sales, debts and repayments.
