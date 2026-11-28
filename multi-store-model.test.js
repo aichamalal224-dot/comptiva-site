@@ -1555,6 +1555,14 @@ assert.equal(validateAuditEvent(bundle, 'seller-A',
   '2026-11-28T11:00:30.000Z').valid, false,
   'seller cannot write purchase creation audit evidence');
 assert.equal(validateAuditEvent(bundle, 'owner-1',
+  { ...auditEvent, actorUid: 'owner-1', action: 'sale.returned' },
+  '2026-11-28T11:00:30.000Z').valid, true,
+  'owner sale-return audit event requires sales:return');
+assert.equal(validateAuditEvent(bundle, 'seller-A',
+  { ...auditEvent, action: 'sale.returned' },
+  '2026-11-28T11:00:30.000Z').valid, false,
+  'seller cannot write sale-return audit evidence without sales:return');
+assert.equal(validateAuditEvent(bundle, 'owner-1',
   { ...auditEvent, actorUid: 'owner-1', action: 'expense.created', targetType: 'expense' },
   '2026-11-28T11:00:30.000Z').valid, true,
   'owner expense creation event requires and receives expenses:create');
