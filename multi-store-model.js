@@ -1316,7 +1316,7 @@ function validateExpenseRecord(bundle, actorUid, expense) {
  * debt and ledger entries. If repayments exist, a separate refund workflow
  * is mandatory; this validator rejects rather than silently erase them.
  */
-function validateSaleCancellation(bundle, actorUid, persistedSale, cancellation, existingCancellation, linkedPayments = [], priorReturns = []) {
+function validateSaleCancellation(bundle, actorUid, persistedSale, cancellation, existingCancellation, linkedPayments = [], priorReturns = [], now = new Date().toISOString()) {
   if (!isRecord(persistedSale) || !isRecord(cancellation) || !Array.isArray(linkedPayments) || !Array.isArray(priorReturns)) {
     return { valid: false, reason: 'invalid_cancellation_context' };
   }
@@ -1331,6 +1331,15 @@ function validateSaleCancellation(bundle, actorUid, persistedSale, cancellation,
   }
   if (priorReturns.length > 0) {
     return { valid: false, reason: 'sale_has_returns_requires_return_reversal_workflow' };
+  }
+  const nowMs = Date.parse(now);
+  const saleCreatedMs = Date.parse(persistedSale.createdAt);
+  const cancellationCreatedMs = Date.parse(cancellation.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
+      !Number.isFinite(cancellationCreatedMs) ||
+      saleCreatedMs > nowMs || cancellationCreatedMs < saleCreatedMs ||
+      cancellationCreatedMs > nowMs || nowMs - cancellationCreatedMs > 5 * 60 * 1000) {
+    return { valid: false, reason: 'invalid_sale_cancellation_timestamp' };
   }
   if (!nonEmptyString(persistedSale.id) ||
       persistedSale.organizationId !== bundle?.organization?.id ||
