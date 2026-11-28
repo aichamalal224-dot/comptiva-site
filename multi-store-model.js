@@ -50,6 +50,41 @@ const OWNER_ACTIONS = Object.freeze([
   'transfers:receive'
 ]);
 
+/**
+ * Quantités physiques : précision fixe de 0,01 unité.
+ * Les montants financiers restent des entiers en GNF.
+ * Convertir en unités entières avant toute addition/soustraction pour éviter
+ * les erreurs binaires (ex. 0.1 + 0.2).
+ */
+const QUANTITY_SCALE = 100;
+function quantityToUnits(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const scaled = value * QUANTITY_SCALE;
+  const rounded = Math.round(scaled);
+  if (!Number.isSafeInteger(rounded) || Math.abs(scaled - rounded) > 1e-7) return null;
+  return rounded;
+}
+function isValidQuantity(value, allowZero = true) {
+  const units = quantityToUnits(value);
+  return units !== null && (allowZero ? units >= 0 : units > 0);
+}
+function quantityFromUnits(units) {
+  if (!Number.isSafeInteger(units)) return null;
+  return units / QUANTITY_SCALE;
+}
+function addQuantities(left, right) {
+  const a = quantityToUnits(left), b = quantityToUnits(right);
+  return a === null || b === null ? null : quantityFromUnits(a + b);
+}
+function subtractQuantities(left, right) {
+  const a = quantityToUnits(left), b = quantityToUnits(right);
+  return a === null || b === null ? null : quantityFromUnits(a - b);
+}
+function quantitiesEqual(left, right) {
+  const a = quantityToUnits(left), b = quantityToUnits(right);
+  return a !== null && b !== null && a === b;
+}
+
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -2048,6 +2083,13 @@ function validateBusinessOrderTransition(bundle, actorUid, previous, next,
 }
 
 const api = {
+  QUANTITY_SCALE,
+  quantityToUnits,
+  quantityFromUnits,
+  isValidQuantity,
+  addQuantities,
+  subtractQuantities,
+  quantitiesEqual,
   SELLER_DEFAULT_ACTIONS,
   OWNER_ACTIONS,
   validateOrganizationBundle,
