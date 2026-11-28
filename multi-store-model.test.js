@@ -1051,12 +1051,12 @@ assert.equal(validateSaleCancellation(bundle, 'owner-1',
   cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
   'invalid_sale_cancellation_timestamp', 'invalid source sale date blocks cancellation');
 const cancellationCheck = validateSaleCancellation(bundle, 'owner-1',
-  persistedSaleForCancel, cancellationRecord, null, []);
+  persistedSaleForCancel, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z');
 assert.equal(cancellationCheck.valid, true, 'owner can prevalidate a valid sale cancellation');
 assert.equal(cancellationCheck.stockToRestore, 2, 'cancellation signals stock quantity to restore');
 assert.equal(validateSaleCancellation(bundle, 'owner-1',
   { ...persistedSaleForCancel, productId: 'product-rice', stockProductId: undefined },
-  cancellationRecord, null, []).stockToRestore, 2,
+  cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').stockToRestore, 2,
   'cancellation restores stock using the canonical productId when stockProductId is absent');
 
 assert.equal(cancellationCheck.cashToReverse, 40000, 'cancellation reports cash ledger amount to reverse');
@@ -1069,7 +1069,7 @@ const mixedCancellation = {
   saleId: 'sale-cancel-mixed'
 };
 const mixedCancellationCheck = validateSaleCancellation(bundle, 'owner-1',
-  mixedPaidSaleForCancel, mixedCancellation, null, []);
+  mixedPaidSaleForCancel, mixedCancellation, null, [], [], '2026-11-28T10:11:00.000Z');
 assert.equal(mixedCancellationCheck.valid, true,
   'mixed-payment sale cancellation passes settlement validation');
 assert.equal(mixedCancellationCheck.cashToReverse, 40000,
