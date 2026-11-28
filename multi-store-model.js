@@ -1611,6 +1611,40 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
 }
 
 
+/**
+ * Link a purchase receipt to exactly one positive stock-ledger movement.
+ * The purchase receipt is the source operation; its parent purchase is not
+ * used as the movement operationId because one purchase may be received in
+ * multiple partial deliveries.
+ */
+function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
+  if (!isRecord(purchase) || !isRecord(receipt) ||
+      !nonEmptyString(purchase.id) || !nonEmptyString(purchase.organizationId) ||
+      !nonEmptyString(purchase.storeId) || !nonEmptyString(purchase.productId) ||
+      !nonEmptyString(receipt.id) || !nonEmptyString(receipt.purchaseId) ||
+      receipt.purchaseId !== purchase.id ||
+      receipt.organizationId !== purchase.organizationId ||
+      receipt.storeId !== purchase.storeId ||
+      receipt.productId !== purchase.productId ||
+      !nonEmptyString(receipt.receivedBy) ||
+      !Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0) {
+    return { valid: false, reason: 'invalid_purchase_receipt_movement_context' };
+  }
+  if (!isRecord(movement) || !nonEmptyString(movement.id) ||
+      !nonEmptyString(movement.idempotencyKey) ||
+      movement.movementType !== 'purchase_receipt' ||
+      movement.operationId !== receipt.id ||
+      movement.organizationId !== receipt.organizationId ||
+      movement.storeId !== receipt.storeId ||
+      movement.productId !== receipt.productId ||
+      movement.createdBy !== receipt.receivedBy ||
+      movement.quantityDelta !== receipt.quantity) {
+    return { valid: false, reason: 'purchase_receipt_movement_mismatch' };
+  }
+  return { valid: true, reason: 'purchase_receipt_movement_linked' };
+}
+
+
 function validateSaleReturnMovementLink(returnRecord, movement) {
   if (!isRecord(returnRecord) ||
       !nonEmptyString(returnRecord.id) ||
@@ -1996,6 +2030,7 @@ const api = {
   validateSaleCancellationStock,
   validateSaleCancellationMovementLink,
   validateSaleReturn,
+  validatePurchaseReceiptMovementLink,
   validateSaleReturnMovementLink,
   validateAuditEvent,
   validateStockMovementRecord,
