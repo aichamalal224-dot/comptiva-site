@@ -41,7 +41,13 @@ const {
   validateSellerOperationalRecord,
   projectSellerSale,
   projectSellerDebt,
-  projectSellerPayment
+  projectSellerPayment,
+  quantityToUnits,
+  quantityFromUnits,
+  isValidQuantity,
+  addQuantities,
+  subtractQuantities,
+  quantitiesEqual
 } = require('./multi-store-model');
 
 const modelAcceptance = require('./multi-store-model').validateSellerInvitationAcceptance;
