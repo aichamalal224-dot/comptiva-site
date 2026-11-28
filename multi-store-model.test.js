@@ -1546,6 +1546,18 @@ assert.equal(validateAuditEvent(bundle, 'owner-1',
   { ...auditEvent, actorUid: 'owner-1', action: 'expense.created' },
   '2026-11-28T11:00:30.000Z').valid, true,
   'owner expense event is accepted');
+assert.equal(validateAuditEvent(bundle, 'owner-1',
+  { ...auditEvent, actorUid: 'owner-1', action: 'purchase.created', targetType: 'purchase' },
+  '2026-11-28T11:00:30.000Z').valid, true,
+  'owner purchase creation event requires and receives purchases:create');
+assert.equal(validateAuditEvent(bundle, 'seller-A',
+  { ...auditEvent, action: 'purchase.created', targetType: 'purchase' },
+  '2026-11-28T11:00:30.000Z').valid, false,
+  'seller cannot write purchase creation audit evidence');
+assert.equal(validateAuditEvent(bundle, 'owner-1',
+  { ...auditEvent, actorUid: 'owner-1', action: 'expense.created', targetType: 'expense' },
+  '2026-11-28T11:00:30.000Z').valid, true,
+  'owner expense creation event requires and receives expenses:create');
 
  
 // Seller views use positive field allowlists for sales, debts and repayments.
