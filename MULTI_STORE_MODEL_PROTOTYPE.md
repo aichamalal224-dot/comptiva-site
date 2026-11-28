@@ -196,3 +196,8 @@ Le validateur refuse désormais un historique qui contient un retour daté aprè
 
 
 **Vérification après correction chronologique (28 novembre 2026) :** 464 assertions réussies dans le harnais JavaScript isolé (shim de compatibilité pour les assertions et `structuredClone`). Le compteur de sortie du fichier de test a été aligné sur le nombre réellement exécuté. Aucun test navigateur, Node natif, Firebase Emulator, transaction Firestore ou multi-appareils n'a été exécuté.
+
+
+## Correction — chronologie du mouvement de stock d'un retour (28 novembre 2026)
+
+`validateSaleReturnMovementLink` exige désormais un acteur identifié sur le retour, vérifie que le mouvement de stock n'est pas antérieur à l'événement de retour et refuse un mouvement daté après l'heure de référence. Trois tests de non-régression couvrent ces cas. Cette validation reste une prévalidation : l'heure serveur et l'écriture atomique doivent être garanties côté backend.
