@@ -62,6 +62,22 @@ const bundle = {
 
 assert.equal(validateOrganizationBundle(bundle).valid, true, 'valid organization model');
 
+// Fixed-point quantity primitives: two decimal places, safe against binary-float drift.
+assert.equal(quantityToUnits(1.5), 150, '1.5 units convert to fixed-point hundredths');
+assert.equal(quantityToUnits(0.1 + 0.2), 30, 'binary 0.1 + 0.2 normalizes to 0.30');
+assert.equal(quantityToUnits(0.001), null, 'precision beyond 0.01 is rejected');
+assert.equal(quantityToUnits(Number.MAX_SAFE_INTEGER), null, 'quantity scaling overflow is rejected');
+assert.equal(isValidQuantity(0), true, 'zero stock quantity is valid');
+assert.equal(isValidQuantity(0, false), false, 'zero transaction quantity is invalid');
+assert.equal(isValidQuantity(-0.01), false, 'negative physical quantity is invalid');
+assert.equal(addQuantities(0.1, 0.2), 0.3, 'fixed-point addition avoids 0.30000000000000004');
+assert.equal(subtractQuantities(1, 0.1), 0.9, 'fixed-point subtraction preserves hundredths');
+assert.equal(quantitiesEqual(0.1 + 0.2, 0.3), true, 'fixed-point comparison treats 0.1 + 0.2 as 0.3');
+assert.equal(quantityFromUnits(155), 1.55, 'fixed-point units convert back to decimal quantity');
+assert.equal(quantityFromUnits(Number.MAX_SAFE_INTEGER + 1), null, 'unsafe fixed-point units are rejected');
+
+
+
 assert.equal(authorizeStoreAction(bundle, 'owner-1', 'store-A', 'sales:read').allowed, true,
   'owner reads store A');
 assert.equal(authorizeStoreAction(bundle, 'owner-1', 'store-B', 'stock:read').allowed, true,
@@ -1906,4 +1922,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 437 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 450 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
