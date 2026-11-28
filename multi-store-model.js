@@ -1080,6 +1080,11 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
   if (existingIdempotencyRecord !== null && existingIdempotencyRecord !== undefined) {
     return { valid: false, reason: 'payment_already_applied' };
   }
+  const nowMs = Date.parse(now), createdMs = Date.parse(payment.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
+      createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
+    return { valid: false, reason: 'invalid_payment_timestamp' };
+  }
   const seen = new Set();
   const seenIdempotencyKeys = new Set();
   let paid = 0;
@@ -1120,11 +1125,6 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'payments:create', payment);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const nowMs = Date.parse(now), createdMs = Date.parse(payment.createdAt);
-  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
-      createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
-    return { valid: false, reason: 'invalid_payment_timestamp' };
-  }
   return {
     valid: true,
     reason: 'debt_payment_prevalidated',
