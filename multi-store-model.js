@@ -1803,11 +1803,14 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
     purchase_receipt: { action: 'purchases:create', sign: 1 }
   };
   const definition = actionByType[movement.movementType];
-  if (!definition || !nonEmptyString(movement.id) ||
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs) || !definition || !nonEmptyString(movement.id) ||
       !nonEmptyString(movement.idempotencyKey) ||
       !nonEmptyString(movement.operationId) ||
       movement.organizationId !== bundle.organization.id ||
-      !nonEmptyString(movement.storeId) || !nonEmptyString(movement.productId) ||
+      !bundle.stores.some(store => store.id === movement.storeId &&
+        store.organizationId === movement.organizationId) ||
+      !nonEmptyString(movement.productId) ||
       !Number.isSafeInteger(movement.quantityDelta) || movement.quantityDelta === 0 ||
       (definition.sign !== 0 && Math.sign(movement.quantityDelta) !== definition.sign) ||
       !nonEmptyString(movement.createdBy) || movement.createdBy !== actorUid ||
@@ -1816,13 +1819,20 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
   }
   const seenIds = new Set(), seenKeys = new Set(), seenOperations = new Set();
   for (const prior of priorMovements) {
-    if (!isRecord(prior) || !nonEmptyString(prior.id) ||
+    const priorDefinition = isRecord(prior) ? actionByType[prior.movementType] : null;
+    const priorCreatedMs = isRecord(prior) && typeof prior.createdAt === 'string'
+      ? Date.parse(prior.createdAt) : NaN;
+    if (!isRecord(prior) || !priorDefinition || !nonEmptyString(prior.id) ||
         !nonEmptyString(prior.idempotencyKey) ||
         !nonEmptyString(prior.operationId) ||
-        !Object.prototype.hasOwnProperty.call(actionByType, prior.movementType) ||
-        !nonEmptyString(prior.storeId) || !nonEmptyString(prior.productId) ||
+        !bundle.stores.some(store => store.id === prior.storeId &&
+          store.organizationId === prior.organizationId) ||
+        !nonEmptyString(prior.productId) ||
         prior.organizationId !== movement.organizationId ||
         !Number.isSafeInteger(prior.quantityDelta) || prior.quantityDelta === 0 ||
+        (priorDefinition.sign !== 0 && Math.sign(prior.quantityDelta) !== priorDefinition.sign) ||
+        !nonEmptyString(prior.createdBy) ||
+        !Number.isFinite(priorCreatedMs) || priorCreatedMs > nowMs ||
         seenIds.has(prior.id) || seenKeys.has(prior.idempotencyKey)) {
       return { valid: false, reason: 'invalid_stock_movement_history' };
     }
@@ -1841,14 +1851,12 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
   }
   const permission = authorizeStoreAction(bundle, actorUid, movement.storeId, definition.action);
   if (!permission.allowed) return { valid: false, reason: permission.reason };
-  const nowMs = Date.parse(now), createdMs = Date.parse(movement.createdAt);
-  if (!Number.isFinite(nowMs) || createdMs > nowMs ||
-      nowMs - createdMs > 5 * 60 * 1000) {
+  const createdMs = Date.parse(movement.createdAt);
+  if (createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_stock_movement_timestamp' };
   }
   return { valid: true, reason: 'stock_movement_valid' };
 }
-
 
 /** Stock corrections require an owner, a reason and a replay-safe movement ID. */
 function validateStockAdjustment(bundle, actorUid, adjustment, stock, existingMovement = null, now = new Date().toISOString()) {
