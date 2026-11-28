@@ -185,3 +185,12 @@ Vérifications effectuées : relecture du code après écriture et 8 cas ciblés
 - Tests ciblés isolés : 6/6 cas réussis (ventes quotidiennes payées/crédit, anomalie de date hors période, identifiant dupliqué entre mois, registre d'achats avec date impossible, dépenses avec identifiant dupliqué, total mensuel valide).
 - Relecture du code après écriture : fichier complet et deux scripts JavaScript inline syntaxiquement valides.
 - Limites : tests isolés uniquement ; aucun test navigateur, Firebase Emulator/Firestore réel ou multi-appareils n'a été exécuté. Les chiffres « résultat simplifié » restent une soustraction ventes - achats - dépenses, et ne constituent ni un solde de caisse ni un bénéfice comptable certifié.
+
+
+## Coût d'achat historique et marge par vente — point bloquant métier (29 novembre 2026)
+
+- Constat confirmé dans `index.html` : la fiche produit contient un champ `purchasePrice`, mais l'enregistrement d'un nouvel achat augmente la quantité du stock sans mettre à jour un coût unitaire historique ou moyen. L'enregistrement d'une vente conserve le prix de vente et la quantité, mais ne fige pas le coût d'achat des unités sorties.
+- Conséquence : lorsque le prix fournisseur varie, les données actuelles ne permettent pas de reconstituer de façon fiable le coût des marchandises vendues ni la marge historique de chaque vente. Le champ `purchasePrice` du produit ne suffit pas à lui seul à établir cette marge.
+- Décision de sécurité : aucune modification automatique du prix d'achat du produit ni calcul de marge n'a été ajoutée. Il faut d'abord définir une règle métier explicite (par exemple coût moyen pondéré ou FIFO) et préciser le traitement des stocks déjà présents, des achats sans quantité et des retours. Choisir arbitrairement une méthode pourrait fausser les marges et les données historiques.
+- Contrôles effectués : lecture du flux `saveForm` pour les ventes et achats, du modèle produit et du calcul financier simplifié. Le calcul du tableau de bord reste explicitement une estimation « ventes - achats - dépenses », et non un bénéfice comptable.
+- Limites : audit statique du code uniquement pour ce constat ; aucun test navigateur, aucune simulation de variation de prix fournisseur en base réelle, aucun test Firebase ou multi-appareils n'a été effectué. Aucun changement de données commerçant n'a été réalisé.
