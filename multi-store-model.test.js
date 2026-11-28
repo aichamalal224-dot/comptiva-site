@@ -1568,10 +1568,19 @@ const returnMovement = {
   movementType: 'sale_return', operationId: firstReturn.id,
   organizationId: firstReturn.organizationId, storeId: firstReturn.storeId,
   productId: firstReturn.productId, quantityDelta: firstReturn.restockQuantity,
-  createdBy: firstReturn.createdBy
+  createdBy: firstReturn.createdBy,
+  createdAt: firstReturn.createdAt
 };
 assert.equal(validateSaleReturnMovementLink(firstReturn, returnMovement).valid, true,
   'resellable returned units require one matching positive stock movement');
+assert.equal(validateSaleReturnMovementLink(
+  { ...firstReturn, createdAt: undefined }, returnMovement).reason,
+  'invalid_sale_return_movement_context',
+  'return movement link requires a valid return timestamp');
+assert.equal(validateSaleReturnMovementLink(
+  firstReturn, { ...returnMovement, createdAt: undefined }).reason,
+  'sale_return_stock_movement_mismatch',
+  'return movement link requires a valid movement timestamp');
 assert.equal(validateSaleReturnMovementLink(firstReturn, null).reason,
   'sale_return_stock_movement_mismatch', 'resellable return cannot omit its stock movement');
 assert.equal(validateSaleReturnMovementLink(firstReturn,
