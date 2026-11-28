@@ -1110,13 +1110,13 @@ assert.equal(validateSaleCancellation(bundle, 'owner-1',
   persistedSaleForCancel, { ...cancellationRecord, storeId: 'store-B' }, null, []).valid,
   false, 'cancellation cannot move across stores');
 assert.equal(validateSaleCancellation(bundle, 'owner-1',
-  { ...persistedSaleForCancel, quantity: 1.5 }, cancellationRecord, null, []).reason,
+  { ...persistedSaleForCancel, quantity: 1.5 }, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
   'invalid_persisted_sale', 'fractional sale quantity cannot be restored to stock');
 assert.equal(validateSaleCancellation(bundle, 'owner-1',
-  { ...persistedSaleForCancel, paidAmount: 30000 }, cancellationRecord, null, []).reason,
+  { ...persistedSaleForCancel, paidAmount: 30000 }, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
   'invalid_persisted_sale_settlement', 'cancellation rejects inconsistent paid and credit totals');
 assert.equal(validateSaleCancellation(bundle, 'owner-1',
-  { ...persistedSaleForCancel, creditAmount: 5000 }, cancellationRecord, null, []).reason,
+  { ...persistedSaleForCancel, creditAmount: 5000 }, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
   'invalid_persisted_sale_settlement', 'cancellation rejects invalid paid-sale credit balance');
 
 
