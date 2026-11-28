@@ -1567,6 +1567,38 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
   '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_history', 'movement history requires source operation references');
 
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'bad-direction', idempotencyKey: 'bad-direction-key',
+    operationId: 'bad-direction-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: 1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history', 'historical sale movement with positive delta is rejected');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'unknown-store', idempotencyKey: 'unknown-store-key',
+    operationId: 'unknown-store-op', movementType: 'sale_decrement',
+    storeId: 'store-X', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history', 'historical movement for an unknown store is rejected');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'missing-actor', idempotencyKey: 'missing-actor-key',
+    operationId: 'missing-actor-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1', createdAt: '2026-11-28T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history', 'historical movement requires its actor');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'future-history', idempotencyKey: 'future-history-key',
+    operationId: 'future-history-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T11:02:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history', 'future historical movement is rejected');
+
 // Each partial purchase receipt must credit stock exactly once and only in its store.
 const purchaseReceiptForMovement = {
   id: 'purchase-receipt-1', purchaseId: 'purchase-stock-1',
