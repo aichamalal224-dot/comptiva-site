@@ -169,7 +169,7 @@ Tests ajoutés : débit de transfert 1,50 sur 2,50 ; vente de 1,50 sur 8,00 ; r�
 
 **Travail restant avant intégration :**
 - les retours clients et leur ventilation de quantités endommagées/remises en stock nécessitent une migration complète ; les calculs de montant GNF par quantité décimale doivent être définis et arrondis explicitement ;
-- annulation de vente et restauration de stock restent à migrer entièrement ;
+- les retours fractionnaires et leur règle d'arrondi monétaire restent à traiter ;
 - vérifier tous les validateurs, les données historiques et les opérations UI/API ;
 - tests natifs, navigateur, Firebase Emulator, Firestore transactionnelle et multi-appareils non exécutés.
 
@@ -187,3 +187,5 @@ Ne pas connecter le prototype au flux de production tant que les opérations res
 
 
 Correction complémentaire (28 novembre 2026) : la restauration du stock lors d'un retour client utilise désormais l'addition décimale à virgule fixe (`addQuantities`). Cela évite les dérives de calcul lorsque le stock avant retour est fractionnaire, même si les quantités de retour elles-mêmes restent limitées aux unités entières dans cette version du prototype. Un test couvre le cas 0,1 + 1 = 1,1. Cette correction ne constitue pas encore une prise en charge complète des retours fractionnaires ni de leur règle d'arrondi monétaire en GNF.
+
+Correction complémentaire (28 novembre 2026) : le validateur de décrément de stock lors d'une vente accepte désormais aussi un stock existant fractionnaire (précision 0,01), au lieu d'exiger que le stock soit un entier. Le contrôle utilise `isValidQuantity`, et le calcul du stock restant conserve l'arithmétique fixe. Deux tests vérifient le cas 2,10 - 1,50 = 0,60 et le rejet d'une précision non prise en charge (2,125).
