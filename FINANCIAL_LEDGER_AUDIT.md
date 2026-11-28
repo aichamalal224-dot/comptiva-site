@@ -104,3 +104,11 @@ Le validateur d'annulation d'un remboursement de dette refuse désormais un paie
 ## Complément — ordre chronologique des remboursements (28 novembre 2026)
 
 Le prévalidateur refuse désormais un nouveau remboursement dont l'horodatage précède celui d'un remboursement déjà enregistré sur la même dette. L'horodatage du nouveau paiement est contrôlé avant le calcul du solde ; l'historique doit être antérieur ou égal à ce paiement. Une assertion de régression couvre le cas antidaté. En production, la lecture de l'historique et l'écriture doivent rester atomiques côté serveur afin d'empêcher deux appareils d'enregistrer simultanément des paiements concurrents.
+
+## Correction du 28 novembre — ordre de validation des remboursements
+
+La relecture du validateur `validateDebtPayment` a révélé que la comparaison chronologique avec les paiements historiques utilisait `createdMs` avant sa déclaration. Avec un historique non vide, le helper pouvait lever une `ReferenceError` au lieu de retourner un résultat de validation.
+
+Correction enregistrée sur la branche d'audit : l'horodatage proposé et l'heure de référence sont maintenant analysés et validés avant le parcours de l'historique. Le contrôle chronologique compare ensuite chaque paiement antérieur à cet horodatage déjà validé. Le test existant du remboursement partiel avec un paiement historique couvre le chemin qui déclenchait cette erreur, et le cas d'antidatage reste présent.
+
+**Statut :** correction enregistrée dans le helper isolé ; test présent mais non exécuté dans cet environnement. Aucun changement dans `index.html`, aucun branchement au flux de production, aucune transaction Firestore et aucun déploiement. La transaction serveur reste indispensable pour prévenir les paiements concurrents et garantir l'écriture atomique du paiement, du solde et du mouvement de caisse.
