@@ -31,6 +31,7 @@ const {
   validateSaleCancellationStock,
   validateSaleCancellationMovementLink,
   validateSaleReturn,
+  validatePurchaseReceiptMovementLink,
   validateSaleReturnMovementLink,
   validateAuditEvent,
   validateStockAdjustment,
@@ -1507,6 +1508,43 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
     productId: 'product-rice', quantityDelta: -3, organizationId: 'org-1' }],
   '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_history', 'movement history requires source operation references');
+
+// Each partial purchase receipt must credit stock exactly once and only in its store.
+const purchaseReceiptForMovement = {
+  id: 'purchase-receipt-1', purchaseId: 'purchase-stock-1',
+  organizationId: 'org-1', storeId: 'store-A', productId: 'product-rice',
+  receivedBy: 'owner-1', quantity: 4
+};
+const purchaseForMovement = {
+  id: 'purchase-stock-1', organizationId: 'org-1',
+  storeId: 'store-A', productId: 'product-rice'
+};
+const purchaseReceiptMovement = {
+  id: 'purchase-receipt-move-1', idempotencyKey: 'purchase-receipt-move-key-1',
+  movementType: 'purchase_receipt', operationId: purchaseReceiptForMovement.id,
+  organizationId: 'org-1', storeId: 'store-A', productId: 'product-rice',
+  createdBy: 'owner-1', quantityDelta: 4
+};
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, purchaseReceiptForMovement, purchaseReceiptMovement).valid, true,
+  'purchase receipt movement credits the exact received quantity');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, purchaseReceiptForMovement,
+  { ...purchaseReceiptMovement, quantityDelta: 5 }).reason,
+  'purchase_receipt_movement_mismatch',
+  'purchase receipt movement cannot credit more than the received quantity');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, purchaseReceiptForMovement,
+  { ...purchaseReceiptMovement, operationId: purchaseForMovement.id }).valid,
+  false, 'purchase receipt movement references the receipt event, not the parent purchase');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, purchaseReceiptForMovement,
+  { ...purchaseReceiptMovement, storeId: 'store-B' }).valid,
+  false, 'purchase receipt movement cannot credit another store');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, { ...purchaseReceiptForMovement, productId: 'product-other' },
+  purchaseReceiptMovement).valid, false,
+  'purchase receipt must match the purchased product');
 
 // A customer return must map to exactly its resellable stock quantity.
 const returnMovement = {
