@@ -1513,7 +1513,9 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
 const purchaseReceiptForMovement = {
   id: 'purchase-receipt-1', purchaseId: 'purchase-stock-1',
   organizationId: 'org-1', storeId: 'store-A', productId: 'product-rice',
-  receivedBy: 'owner-1', quantity: 4
+  receivedBy: 'owner-1', quantity: 4,
+  idempotencyKey: 'purchase-receipt-key-1',
+  receivedAt: '2026-11-28T10:06:00.000Z'
 };
 const purchaseForMovement = {
   id: 'purchase-stock-1', organizationId: 'org-1',
@@ -1523,11 +1525,25 @@ const purchaseReceiptMovement = {
   id: 'purchase-receipt-move-1', idempotencyKey: 'purchase-receipt-move-key-1',
   movementType: 'purchase_receipt', operationId: purchaseReceiptForMovement.id,
   organizationId: 'org-1', storeId: 'store-A', productId: 'product-rice',
-  createdBy: 'owner-1', quantityDelta: 4
+  createdBy: 'owner-1', quantityDelta: 4,
+  createdAt: '2026-11-28T10:06:00.000Z'
 };
 assert.equal(validatePurchaseReceiptMovementLink(
   purchaseForMovement, purchaseReceiptForMovement, purchaseReceiptMovement).valid, true,
   'purchase receipt movement credits the exact received quantity');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, { ...purchaseReceiptForMovement, idempotencyKey: undefined },
+  purchaseReceiptMovement).reason, 'invalid_purchase_receipt_movement_context',
+  'purchase receipt movement link requires the receipt idempotency key');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, { ...purchaseReceiptForMovement, receivedAt: undefined },
+  purchaseReceiptMovement).reason, 'invalid_purchase_receipt_movement_context',
+  'purchase receipt movement link requires a valid receipt timestamp');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, purchaseReceiptForMovement,
+  { ...purchaseReceiptMovement, createdAt: undefined }).reason,
+  'purchase_receipt_movement_mismatch',
+  'purchase receipt movement link requires a valid movement timestamp');
 assert.equal(validatePurchaseReceiptMovementLink(
   purchaseForMovement, purchaseReceiptForMovement,
   { ...purchaseReceiptMovement, quantityDelta: 5 }).reason,
