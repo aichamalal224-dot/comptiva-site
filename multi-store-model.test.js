@@ -925,6 +925,12 @@ const reversalRecord = {
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, true,
   'owner can prevalidate exact repayment refund with explicit channel');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  { ...priorPayments[0], createdAt: '2026-11-27T14:31:00.000Z' },
+  { ...reversalRecord, createdAt: '2026-11-27T14:30:00.000Z' }, [],
+  '2026-11-27T14:31:00.000Z').reason,
+  'invalid_payment_reversal_timestamp',
+  'refund cannot be dated before the original repayment');
 assert.equal(validateDebtPaymentReversal(bundle, 'seller-A', debtForPayment,
   priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, false,
   'seller cannot reverse a customer repayment');
