@@ -1400,6 +1400,14 @@ function validateSaleCancellationStock(bundle, actorUid, persistedSale, cancella
     return { valid: false, reason: 'sale_already_cancelled' };
   }
   const productId = persistedSale.productId || persistedSale.stockProductId;
+  const nowMs = Date.parse(now);
+  const saleCreatedMs = Date.parse(persistedSale.createdAt);
+  const cancellationCreatedMs = Date.parse(cancellation.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
+      !Number.isFinite(cancellationCreatedMs) || saleCreatedMs > nowMs ||
+      cancellationCreatedMs < saleCreatedMs || cancellationCreatedMs > nowMs) {
+    return { valid: false, reason: 'invalid_sale_cancellation_movement_timestamp' };
+  }
   if (!nonEmptyString(persistedSale.id) ||
       persistedSale.organizationId !== bundle.organization.id ||
       !nonEmptyString(persistedSale.storeId) || !nonEmptyString(productId) ||
@@ -1584,7 +1592,7 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
  * Stock is restored only in the original sale store and for the original
  * sold quantity; a sale without a stock product must not create a movement.
  */
-function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, cancellation, movement) {
+function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, cancellation, movement, now = new Date().toISOString()) {
   const modelCheck = validateOrganizationBundle(bundle);
   if (!modelCheck.valid) return { valid: false, reason: 'invalid_organization_model' };
   if (!isRecord(persistedSale) || !isRecord(cancellation)) {
@@ -1619,6 +1627,10 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
       movement.storeId !== persistedSale.storeId ||
       movement.productId !== productId ||
       movement.createdBy !== actorUid ||
+      typeof movement.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      Date.parse(movement.createdAt) < cancellationCreatedMs ||
+      Date.parse(movement.createdAt) > nowMs ||
       movement.quantityDelta !== persistedSale.quantity) {
     return { valid: false, reason: 'sale_cancellation_stock_movement_mismatch' };
   }
