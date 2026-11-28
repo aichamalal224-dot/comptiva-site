@@ -1018,7 +1018,8 @@ assert.equal(validateExpenseRecord(bundle, 'owner-1', {
 const persistedSaleForCancel = {
   id: 'sale-cancel-1', organizationId: 'org-1', storeId: 'store-A',
   quantity: 2, total: 40000, paidAmount: 40000, creditAmount: 0,
-  saleType: 'paid', stockProductId: 'product-rice', status: 'validated'
+  saleType: 'paid', stockProductId: 'product-rice', status: 'validated',
+  createdAt: '2026-11-28T10:00:00.000Z'
 };
 const cancellationRecord = {
   id: 'cancel-1', idempotencyKey: 'cancel-key-1',
@@ -1026,6 +1027,18 @@ const cancellationRecord = {
   createdBy: 'owner-1', createdAt: '2026-11-28T10:10:00.000Z',
   reason: 'Erreur de saisie'
 };
+assert.equal(validateSaleCancellation(bundle, 'owner-1',
+  persistedSaleForCancel, { ...cancellationRecord, createdAt: '2026-11-28T09:59:00.000Z' },
+  null, [], [], '2026-11-28T10:11:00.000Z').reason,
+  'invalid_sale_cancellation_timestamp', 'cancellation cannot predate its source sale');
+assert.equal(validateSaleCancellation(bundle, 'owner-1',
+  persistedSaleForCancel, { ...cancellationRecord, createdAt: '2026-11-28T10:12:00.000Z' },
+  null, [], [], '2026-11-28T10:11:00.000Z').reason,
+  'invalid_sale_cancellation_timestamp', 'future-dated cancellation is rejected');
+assert.equal(validateSaleCancellation(bundle, 'owner-1',
+  { ...persistedSaleForCancel, createdAt: 'invalid-date' },
+  cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
+  'invalid_sale_cancellation_timestamp', 'invalid source sale date blocks cancellation');
 const cancellationCheck = validateSaleCancellation(bundle, 'owner-1',
   persistedSaleForCancel, cancellationRecord, null, []);
 assert.equal(cancellationCheck.valid, true, 'owner can prevalidate a valid sale cancellation');
