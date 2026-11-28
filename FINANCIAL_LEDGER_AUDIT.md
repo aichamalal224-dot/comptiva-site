@@ -134,3 +134,10 @@ Le flux de saisie des remboursements dans `index.html` vérifie maintenant égal
 - un nouveau remboursement n'est pas antidaté avant le remboursement le plus récent déjà enregistré pour cette dette.
 
 Cette garde est intégrée au formulaire réellement utilisé par l'application et s'ajoute aux contrôles de montant, de solde et de date déjà présents. Elle ne constitue pas une protection contre les écritures concurrentes : l'application conserve un stockage local et une synchronisation de document global par UID. Les paiements simultanés sur plusieurs appareils nécessitent encore une transaction serveur avec clé d'idempotence. Vérification effectuée : relecture du code GitHub après écriture. Aucun test automatisé, navigateur ou Firebase Emulator n'a été exécuté.
+
+
+## Intégration dans le flux réel — validation des ventes et encaissements (28 novembre 2026)
+
+Le formulaire de vente de `index.html` vérifie maintenant que le total calculé est un entier sûr en GNF, que la date de vente est une date calendaire valide et non future, et que les deux composantes d'un paiement mixte (espèces et mobile money) sont des montants entiers sûrs. Les contrôles existants imposent ensuite que leur somme corresponde exactement au total de la vente.
+
+Cette correction bloque des montants ou dates incohérents avant la décrémentation du stock et l'ajout de la vente. Elle ne crée pas de journal de caisse complet et ne résout pas les écritures concurrentes entre appareils. Vérification effectuée : relecture du code GitHub après écriture. Aucun test automatisé, navigateur ou Firebase Emulator n'a été exécuté.
