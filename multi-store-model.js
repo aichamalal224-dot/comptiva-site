@@ -1150,7 +1150,7 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
       payment.debtId !== debt.id || payment.clientId !== debt.clientId ||
       payment.organizationId !== debt.organizationId || payment.storeId !== debt.storeId ||
       !nonEmptyString(payment.id) || !nonEmptyString(payment.idempotencyKey) ||
-      !Number.isSafeInteger(payment.amount) || payment.amount <= 0 ||
+      !Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > debt.amount ||
       !nonEmptyString(payment.createdBy) || !Number.isFinite(Date.parse(payment.createdAt)) ||
       !authorizeStoreAction(bundle, payment.createdBy, debt.storeId, 'payments:create').allowed) {
     return { valid: false, reason: 'invalid_original_payment' };
