@@ -924,6 +924,11 @@ assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment, newPayment,
   priorPayments, { id: 'payment-key-1' }, '2026-11-27T14:21:00.000Z').reason,
   'payment_already_applied', 'payment replay is rejected');
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
+  { ...newPayment, id: 'payment-old-1', idempotencyKey: 'different-new-key' },
+  priorPayments, null, '2026-11-27T14:21:00.000Z').reason,
+  'payment_already_applied',
+  'repayment cannot reuse an existing payment id with a different idempotency key');
+assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
   { ...newPayment, amount: 8000 }, priorPayments, null,
   '2026-11-27T14:21:00.000Z').reason,
   'payment_exceeds_remaining_balance', 'repayment cannot exceed current debt balance');
@@ -2030,4 +2035,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 473 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 474 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
