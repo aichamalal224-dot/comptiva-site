@@ -461,8 +461,8 @@ assert.equal(validateStockTransferCreation(bundle, 'owner-1', transfer,
   'invalid_transfer_fields', 'duplicate transfer creation is rejected');
 assert.equal(validateStockTransferCreation(bundle, 'owner-1', {
   ...transfer, quantity: 1.5
-}, '2026-11-27T14:01:00.000Z').valid, false,
-  'fractional transfer quantity is rejected');
+}, '2026-11-27T14:01:00.000Z').valid, true,
+  'fractional transfer quantity is accepted to 0.01 precision');
 const sourceTransferStock = {
   organizationId: 'org-1', storeId: 'store-A', productId: 'product-1', quantity: 9
 };
@@ -495,7 +495,7 @@ assert.equal(validateStockTransferDispatch(bundle, 'seller-A', transfer,
   'seller cannot dispatch owner-controlled inter-store transfers');
 assert.equal(validateStockTransferDispatch(bundle, 'owner-1', transfer,
   { ...sourceTransferStock, quantity: 1.5 }, '2026-11-27T14:01:00.000Z').reason,
-  'invalid_transfer_dispatch_fields', 'fractional source stock is rejected for dispatch');
+  'insufficient_source_stock', 'fractional source stock is valid but insufficient for this transfer');
 assert.equal(validateStockTransferDispatch(bundle, 'owner-1', transfer,
   { ...sourceTransferStock, organizationId: 'org-other' },
   '2026-11-27T14:01:00.000Z').reason,
@@ -813,8 +813,8 @@ assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
   '2026-11-27T14:11:00.000Z').valid, false, 'negative persisted stock is rejected');
 assert.equal(validateSaleStockDecrement(bundle, 'seller-A',
   { ...saleForStock, quantity: 1.5 }, stockSnapshot, null,
-  '2026-11-27T14:11:00.000Z').reason, 'invalid_sale_or_stock_fields',
-  'fractional sale quantities remain blocked until the shared decimal policy is implemented');
+  '2026-11-27T14:11:00.000Z').reason, 'sale_stock_decrement_prevalidated',
+  'fractional sale quantities are accepted to 0.01 precision');
 assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
   stockSnapshot, null, '2026-11-27T14:20:00.000Z').reason,
   'invalid_sale_timestamp', 'stale sale proposal is rejected');
@@ -1024,7 +1024,7 @@ assert.equal(validatePurchaseRecord(bundle, 'owner-1', {
 }).valid, false, 'zero-quantity purchase rejected');
 assert.equal(validatePurchaseRecord(bundle, 'owner-1', {
   ...purchaseRecord, quantity: 1.5
-}).valid, false, 'fractional purchase quantity rejected');
+}).valid, true, 'fractional purchase quantity accepted to 0.01 precision');
 assert.equal(validatePurchaseRecord(bundle, 'owner-1', {
   ...purchaseRecord, productId: ''
 }).valid, false, 'empty linked product ID rejected');
@@ -1196,7 +1196,7 @@ assert.equal(validatePurchaseStockReceipt(bundle, 'seller-A', stockPurchase,
 assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   { ...firstPurchaseReceipt, quantity: 1.5 }, [], purchaseStockSnapshot,
   '2026-11-28T10:06:00.000Z').reason,
-  'invalid_purchase_receipt_fields', 'fractional receipt quantities are rejected');
+  'purchase_stock_receipt_prevalidated', 'fractional receipt quantities are accepted to 0.01 precision');
 assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1',
   { ...stockPurchase, productId: undefined }, firstPurchaseReceipt, [],
   purchaseStockSnapshot, '2026-11-28T10:06:00.000Z').reason,
@@ -1509,8 +1509,8 @@ assert.equal(validateStockAdjustment(bundle, 'owner-1',
   { ...adjustment, reason: '' }, stockSnapshotForAdjustment, null).valid, false,
   'stock adjustment requires a reason');
 assert.equal(validateStockAdjustment(bundle, 'owner-1',
-  { ...adjustment, delta: 0.5 }, stockSnapshotForAdjustment, null).valid, false,
-  'fractional stock adjustments remain blocked until the shared decimal policy is implemented');
+  { ...adjustment, delta: 0.5 }, stockSnapshotForAdjustment, null).valid, true,
+  'fractional stock adjustments are accepted to 0.01 precision');
 assert.equal(validateStockAdjustment(bundle, 'owner-1', adjustment,
   stockSnapshotForAdjustment, { id: 'movement-existing' }).reason,
   'stock_adjustment_already_applied', 'stock adjustment replay is rejected');
@@ -1623,8 +1623,8 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
   'invalid_stock_movement_history', 'historical movement requires its actor');
 assert.equal(validateStockMovementRecord(bundle, 'seller-A',
   { ...stockMovement, quantityDelta: -0.5 }, [],
-  '2026-11-28T11:01:00.000Z').reason, 'invalid_stock_movement_fields',
-  'fractional stock movements remain blocked until the shared decimal policy is implemented');
+  '2026-11-28T11:01:00.000Z').reason, 'stock_movement_valid',
+  'fractional stock movements are accepted to 0.01 precision');
 
 assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
   [{ id: 'future-history', idempotencyKey: 'future-history-key',
