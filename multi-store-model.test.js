@@ -1796,6 +1796,12 @@ assert.equal(validateSaleReturnMovementLink(
   { ...firstReturn, restockQuantity: 0, damagedQuantity: firstReturn.quantity }, null).valid,
   true, 'fully damaged return requires no stock movement');
 assert.equal(validateSaleReturnMovementLink(
+  { ...firstReturn, restockQuantity: 0, damagedQuantity: firstReturn.quantity,
+    createdAt: '2026-11-28T10:06:01.000Z' }, null,
+  '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_movement_context',
+  'fully damaged return cannot have a future timestamp even without a stock movement');
+assert.equal(validateSaleReturnMovementLink(
   { ...firstReturn, restockQuantity: 0, damagedQuantity: firstReturn.quantity },
   returnMovement).reason, 'unexpected_sale_return_stock_movement',
   'fully damaged return cannot create a stock increase');
@@ -2002,4 +2008,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 467 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 468 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
