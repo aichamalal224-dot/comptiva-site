@@ -182,3 +182,14 @@ Le code principal a été durci sur les achats et les dépenses : montant entier
 **Anomalie de fuseau horaire corrigée :** la validation des dates utilisait `toISOString()` après avoir construit une date à minuit local. En France et dans les fuseaux positifs, cette conversion peut ramener la veille en UTC et faire rejeter une date locale valide. Les validateurs de date des dettes et des achats/dépenses comparent maintenant les composantes calendaires locales, sans conversion UTC.
 
 Vérification effectuée : relecture du code après écriture et contrôles statiques des validations, des cumuls et du blocage d'export. Aucun test automatisé, navigateur, Firebase ou multi-appareils n'a été exécuté. Les achats restent enregistrés par libellé et non par `productId` stable dans l'application principale ; la réception partielle et le journal immuable ne sont pas encore intégrés.
+
+
+## Audit complémentaire — liaison des achats et sécurisation des mouvements locaux de stock (28 novembre 2026)
+
+L'audit du parcours principal a confirmé que les ventes retrouvaient le produit par son nom et prenaient le premier résultat, alors que les achats refusaient déjà les noms ambigus. Cette asymétrie pouvait associer une vente au mauvais produit si une sauvegarde importée contenait des doublons de noms. La vente refuse maintenant plusieurs correspondances au lieu de choisir silencieusement le premier produit.
+
+Les achats nouvellement créés enregistrent désormais aussi le `productId` stable du produit lorsqu'une correspondance unique existe. La restauration vérifie cette référence lorsqu'elle est présente ; les anciens achats sans `productId` restent acceptés pour préserver la compatibilité historique. Le calcul du stock après vente vérifie explicitement que le stock courant et le résultat sont finis et non négatifs ; le décrément n'utilise plus de plafonnement `Math.max(0, ...)` qui aurait pu masquer une incohérence.
+
+**Limites non résolues :** le stock est encore modifié directement dans le document local avant l'enregistrement de la base complète. Il n'existe toujours pas de journal de mouvements intégré dans `index.html`, de clé d'idempotence serveur, ni de transaction atomique liant vente/achat, mouvement et stock. Une répétition côté serveur, une synchronisation concurrente entre appareils ou deux ventes simultanées peuvent donc encore produire une perte ou une double application. La référence produit ne constitue pas à elle seule une protection contre les rejouements. Le prototype `multi-store-model.js` décrit des prévalidations, mais il n'est pas branché sur ce parcours.
+
+Vérifications effectuées : relecture statique du code modifié et confirmation des références produit dans le chemin de restauration. Aucun test automatisé, navigateur, Firebase Emulator, transaction concurrente ou test multi-appareils n'a été exécuté. Aucun changement Firebase, Worker, fusion ou déploiement n'a été effectué.
