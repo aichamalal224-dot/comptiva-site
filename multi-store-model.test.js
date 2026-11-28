@@ -1720,7 +1720,7 @@ assert.equal(validateAuditEvent(bundle, 'seller-A',
   { ...auditEvent, action: 'untrusted.admin' }, '2026-11-28T11:00:30.000Z').valid,
   false, 'unknown audit action is rejected');
 assert.equal(validateAuditEvent(bundle, 'owner-1',
-  { ...auditEvent, actorUid: 'owner-1', action: 'expense.created' },
+  { ...auditEvent, actorUid: 'owner-1', action: 'expense.created', targetType: 'expense' },
   '2026-11-28T11:00:30.000Z').valid, true,
   'owner expense event is accepted');
 assert.equal(validateAuditEvent(bundle, 'owner-1',
