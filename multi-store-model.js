@@ -1989,4 +1989,13 @@ const api = {
   projectSellerPayment
 };
 
+// Export Node pour les tests et API navigateur pour l'intégration progressive.
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'ComptivaMultiStoreModel', {
+    value: Object.freeze(api),
+    configurable: false,
+    enumerable: false,
+    writable: false
+  });
+}
