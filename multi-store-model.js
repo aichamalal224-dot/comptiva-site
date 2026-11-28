@@ -1081,8 +1081,19 @@ function validateSaleSettlement(sale) {
     }
   } else if (sale.cashPart !== undefined || sale.mobilePart !== undefined) {
     if (![sale.cashPart, sale.mobilePart].every(Number.isSafeInteger) ||
-        sale.cashPart < 0 || sale.mobilePart < 0 ||
-        sale.cashPart + sale.mobilePart !== paid) {
+        sale.cashPart < 0 || sale.mobilePart < 0) {
+      return { valid: false, reason: 'invalid_payment_components' };
+    }
+    // The current COMPTIVA form persists zero placeholders for non-mixed
+    // methods. Accept that legacy shape, but validate any populated split
+    // against the selected tender so cash/mobile reports cannot be inverted.
+    const emptyPlaceholders = sale.cashPart === 0 && sale.mobilePart === 0;
+    const matchesSelectedMethod =
+      (sale.method === 'Espèces' && sale.cashPart === paid && sale.mobilePart === 0) ||
+      ((sale.method === 'Orange Money' || sale.method === 'Mobile Money') &&
+        sale.cashPart === 0 && sale.mobilePart === paid) ||
+      (sale.saleType === 'credit' && sale.cashPart === 0 && sale.mobilePart === 0);
+    if (!emptyPlaceholders && !matchesSelectedMethod) {
       return { valid: false, reason: 'invalid_payment_components' };
     }
   }
