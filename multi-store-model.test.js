@@ -1758,6 +1758,21 @@ const returnMovement = {
 };
 assert.equal(validateSaleReturnMovementLink(firstReturn, returnMovement).valid, true,
   'resellable returned units require one matching positive stock movement');
+assert.equal(validateSaleReturnMovementLink(firstReturn,
+  { ...returnMovement, createdAt: '2026-11-28T10:04:59.000Z' },
+  '2026-11-28T10:06:00.000Z').reason,
+  'sale_return_stock_movement_mismatch',
+  'stock movement cannot predate its customer return');
+assert.equal(validateSaleReturnMovementLink(firstReturn,
+  { ...returnMovement, createdAt: '2026-11-28T10:06:01.000Z' },
+  '2026-11-28T10:06:00.000Z').reason,
+  'sale_return_stock_movement_mismatch',
+  'stock movement cannot be dated in the future');
+assert.equal(validateSaleReturnMovementLink(
+  { ...firstReturn, createdBy: '' }, returnMovement,
+  '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_movement_context',
+  'return movement link requires an identified return actor');
 assert.equal(validateSaleReturnMovementLink(
   { ...firstReturn, createdAt: undefined }, returnMovement).reason,
   'invalid_sale_return_movement_context',
@@ -1987,4 +2002,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 464 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 467 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
