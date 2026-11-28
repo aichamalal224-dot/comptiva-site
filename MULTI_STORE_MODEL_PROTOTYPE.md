@@ -94,3 +94,8 @@ Le contrôle anti-rejeu des mouvements de stock vérifiait déjà les identifian
 Le validateur exige maintenant, pour chaque mouvement historique, un type reconnu, un operationId, un magasin, un produit et un delta entier non nul. Il refuse les doublons d'opération pour un même type de mouvement, en plus des doublons d'identifiant et de clé d'idempotence. Deux assertions supplémentaires couvrent le rejeu sous un nouvel identifiant et l'historique sans référence source.
 
 Cette correction durcit le contrat du journal ; elle ne prouve toujours pas que l'historique transmis est complet ni que l'opération source existe et correspond au mouvement. Le backend doit charger l'opération depuis Firestore, vérifier les liens propres à chaque type (vente, retour, achat, ajustement, expédition ou réception), puis appliquer opération, mouvement et stock dans une transaction atomique. Les tests complets n'ont pas été exécutés dans cette étape.
+
+
+## Liaison réception d'achat / mouvement de stock
+
+Le contrôle de liaison exige désormais les champs d'idempotence et l'horodatage de la réception, ainsi qu'un horodatage valide du mouvement associé. Il vérifie toujours l'identifiant de réception comme opération source, le magasin, le produit, l'auteur et la quantité exacte. Cela complète la prévalidation de réception partielle, sans remplacer la validation des droits ni la transaction serveur atomique.
