@@ -1250,11 +1250,30 @@ const cancellationMovement = {
   movementType: 'sale_cancellation', operationId: cancellationForStock.id,
   organizationId: cancellableStockSale.organizationId,
   storeId: cancellableStockSale.storeId, productId: cancellableStockSale.productId,
-  quantityDelta: cancellableStockSale.quantity, createdBy: 'owner-1'
+  quantityDelta: cancellableStockSale.quantity, createdBy: 'owner-1',
+  createdAt: '2026-11-28T10:06:00.000Z'
 };
 assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
-  cancellableStockSale, cancellationForStock, cancellationMovement).valid, true,
+  cancellableStockSale, cancellationForStock, cancellationMovement,
+  '2026-11-28T10:07:00.000Z').valid, true,
   'sale cancellation requires its exact positive stock movement');
+assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
+  cancellableStockSale, { ...cancellationForStock, createdAt: '2026-11-28T09:59:00.000Z' },
+  cancellationMovement, '2026-11-28T10:07:00.000Z').reason,
+  'invalid_sale_cancellation_movement_timestamp',
+  'cancellation cannot predate the original sale');
+assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
+  cancellableStockSale, cancellationForStock,
+  { ...cancellationMovement, createdAt: '2026-11-28T10:04:00.000Z' },
+  '2026-11-28T10:07:00.000Z').reason,
+  'sale_cancellation_stock_movement_mismatch',
+  'stock restoration cannot predate its cancellation');
+assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
+  cancellableStockSale, cancellationForStock,
+  { ...cancellationMovement, createdAt: '2026-11-28T10:08:00.000Z' },
+  '2026-11-28T10:07:00.000Z').reason,
+  'sale_cancellation_stock_movement_mismatch',
+  'future-dated stock restoration is rejected');
 assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   cancellableStockSale, cancellationForStock, null).reason,
   'sale_cancellation_stock_movement_mismatch',
@@ -1276,11 +1295,11 @@ assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   'cancellation stock cannot be credited to another store');
 assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   cancellableStockSale, { ...cancellationForStock, createdBy: 'seller-A' },
-  cancellationMovement).reason, 'actor_provenance_mismatch',
+  cancellationMovement, '2026-11-28T10:07:00.000Z').reason, 'actor_provenance_mismatch',
   'cancellation movement link enforces authorized patron provenance');
 assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   { ...cancellableStockSale, stockProductId: undefined, productId: undefined },
-  cancellationForStock, null).valid, true,
+  cancellationForStock, null, '2026-11-28T10:07:00.000Z').valid, true,
   'sale without a stock product requires no stock movement');
 assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   { ...cancellableStockSale, stockProductId: undefined, productId: undefined },
