@@ -1451,7 +1451,10 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A',
   { ...stockMovement, quantityDelta: 3 }, [], '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_fields', 'sale movement must decrement stock');
 assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
-  [{ id: 'old-movement', idempotencyKey: stockMovement.idempotencyKey, organizationId: 'org-1' }],
+  [{ id: 'old-movement', idempotencyKey: stockMovement.idempotencyKey,
+    operationId: 'old-operation', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1' }],
   '2026-11-28T11:01:00.000Z').reason,
   'stock_movement_replay', 'movement idempotency key cannot be reused in the organization');
 assert.equal(validateStockMovementRecord(bundle, 'seller-A',
@@ -1481,10 +1484,29 @@ assert.equal(validateStockMovementRecord(bundle, 'owner-1',
   '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_fields', 'ledger movement cannot cross organizations');
 assert.equal(validateStockMovementRecord(bundle, 'owner-1', stockMovement,
-  [{ id: 'duplicate-history', idempotencyKey: 'other-key', organizationId: 'org-1' },
-   { id: 'duplicate-history', idempotencyKey: 'another-key', organizationId: 'org-1' }],
+  [{ id: 'duplicate-history', idempotencyKey: 'other-key',
+    operationId: 'old-operation-1', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1' },
+   { id: 'duplicate-history', idempotencyKey: 'another-key',
+    operationId: 'old-operation-2', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1' }],
   '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_history', 'corrupt duplicate movement history is rejected');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'old-movement', idempotencyKey: 'old-key',
+    movementType: 'sale_decrement', operationId: stockMovement.operationId,
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -3,
+    organizationId: 'org-1' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'stock_movement_replay', 'one operation cannot create a second movement of the same type');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'old-movement', idempotencyKey: 'old-key',
+    movementType: 'sale_decrement', storeId: 'store-A',
+    productId: 'product-rice', quantityDelta: -3, organizationId: 'org-1' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history', 'movement history requires source operation references');
 
 // A customer return must map to exactly its resellable stock quantity.
 const returnMovement = {
