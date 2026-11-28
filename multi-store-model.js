@@ -1433,7 +1433,9 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
     return { valid: false, reason: 'invalid_sale_return_context' };
   }
   const nowMs = Date.parse(now);
-  if (!Number.isFinite(nowMs)) {
+  const saleCreatedMs = Date.parse(persistedSale.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
+      saleCreatedMs > nowMs) {
     return { valid: false, reason: 'invalid_sale_return_timestamp' };
   }
   if (persistedSale.cancelledAt || persistedSale.status === 'cancelled') {
@@ -1500,6 +1502,7 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
         prior.amount > prior.quantity * persistedSale.unitPrice ||
         !Number.isSafeInteger(prior.quantity * persistedSale.unitPrice) ||
         !Number.isFinite(Date.parse(prior.createdAt)) ||
+        Date.parse(prior.createdAt) < saleCreatedMs ||
         Date.parse(prior.createdAt) > nowMs ||
         !authorizeStoreAction(bundle, prior.createdBy, persistedSale.storeId, 'sales:return').allowed ||
         (persistedSale.saleType === 'paid' &&
@@ -1546,8 +1549,8 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:return', returnRecord);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
   const createdMs = Date.parse(returnRecord.createdAt);
-  if (!Number.isFinite(createdMs) || createdMs > nowMs ||
-      nowMs - createdMs > 5 * 60 * 1000) {
+  if (!Number.isFinite(createdMs) || createdMs < saleCreatedMs ||
+      createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_sale_return_timestamp' };
   }
   return {
