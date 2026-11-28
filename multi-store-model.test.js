@@ -1305,6 +1305,15 @@ assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
 assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
   firstReturn, [], [], returnStock, 'not-a-date').reason,
   'invalid_sale_return_timestamp', 'invalid reference time is rejected before history evaluation');
+assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
+  { ...firstReturn, createdAt: '2026-11-28T09:59:00.000Z' },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_timestamp', 'a return cannot be dated before its source sale');
+assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
+  firstReturn, [{ ...firstReturn, id: 'prior-before-sale',
+    idempotencyKey: 'prior-before-sale-key', createdAt: '2026-11-28T09:59:00.000Z' }],
+  [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_existing_sale_return_history', 'historical returns cannot predate their source sale');
 const returnCheck = validateSaleReturn(bundle, 'owner-1', saleForReturn,
   firstReturn, [], [], returnStock, '2026-11-28T10:06:00.000Z');
 assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
