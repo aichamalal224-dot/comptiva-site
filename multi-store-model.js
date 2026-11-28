@@ -1914,8 +1914,8 @@ function validateStockAdjustment(bundle, actorUid, adjustment, stock, existingMo
       stock.organizationId !== adjustment.organizationId ||
       !isValidQuantity(Math.abs(adjustment.delta), false) ||
       !isValidQuantity(stock.quantity) ||
-      !Number.isSafeInteger(stock.quantity + adjustment.delta) ||
-      stock.quantity + adjustment.delta < 0 ||
+      addQuantities(stock.quantity, adjustment.delta) === null ||
+      addQuantities(stock.quantity, adjustment.delta) < 0 ||
       !nonEmptyString(adjustment.reason) ||
       adjustment.createdBy !== actorUid) {
     return { valid: false, reason: 'invalid_stock_adjustment_fields' };
@@ -1931,7 +1931,7 @@ function validateStockAdjustment(bundle, actorUid, adjustment, stock, existingMo
   return {
     valid: true,
     reason: 'stock_adjustment_valid',
-    resultingQuantity: stock.quantity + adjustment.delta
+    resultingQuantity: addQuantities(stock.quantity, adjustment.delta)
   };
 }
 
