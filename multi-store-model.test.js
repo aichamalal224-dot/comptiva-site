@@ -789,6 +789,10 @@ assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
 assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
   { ...stockSnapshot, quantity: -1 }, null,
   '2026-11-27T14:11:00.000Z').valid, false, 'negative persisted stock is rejected');
+assert.equal(validateSaleStockDecrement(bundle, 'seller-A',
+  { ...saleForStock, quantity: 1.5 }, stockSnapshot, null,
+  '2026-11-27T14:11:00.000Z').reason, 'invalid_sale_or_stock_fields',
+  'fractional sale quantities remain blocked until the shared decimal policy is implemented');
 assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
   stockSnapshot, null, '2026-11-27T14:20:00.000Z').reason,
   'invalid_sale_timestamp', 'stale sale proposal is rejected');
@@ -1482,6 +1486,9 @@ assert.equal(validateStockAdjustment(bundle, 'owner-1',
 assert.equal(validateStockAdjustment(bundle, 'owner-1',
   { ...adjustment, reason: '' }, stockSnapshotForAdjustment, null).valid, false,
   'stock adjustment requires a reason');
+assert.equal(validateStockAdjustment(bundle, 'owner-1',
+  { ...adjustment, delta: 0.5 }, stockSnapshotForAdjustment, null).valid, false,
+  'fractional stock adjustments remain blocked until the shared decimal policy is implemented');
 assert.equal(validateStockAdjustment(bundle, 'owner-1', adjustment,
   stockSnapshotForAdjustment, { id: 'movement-existing' }).reason,
   'stock_adjustment_already_applied', 'stock adjustment replay is rejected');
@@ -1592,6 +1599,11 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
     organizationId: 'org-1', createdAt: '2026-11-28T10:50:00.000Z' }],
   '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_history', 'historical movement requires its actor');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A',
+  { ...stockMovement, quantityDelta: -0.5 }, [],
+  '2026-11-28T11:01:00.000Z').reason, 'invalid_stock_movement_fields',
+  'fractional stock movements remain blocked until the shared decimal policy is implemented');
+
 assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
   [{ id: 'future-history', idempotencyKey: 'future-history-key',
     operationId: 'future-history-op', movementType: 'sale_decrement',
@@ -1894,4 +1906,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 434 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 437 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
