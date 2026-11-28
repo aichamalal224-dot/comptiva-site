@@ -99,3 +99,8 @@ Le validateur du lien annulation/mouvement exige désormais des dates valides po
 ## Complément — remboursement d'un paiement de dette incohérent (28 novembre 2026)
 
 Le validateur d'annulation d'un remboursement de dette refuse désormais un paiement historique individuel dont le montant dépasse le montant initial de la dette. Sans ce contrôle, une donnée historique corrompue pourrait autoriser le remboursement d'une somme supérieure à la dette d'origine. Une assertion de régression couvre ce cas. Le contrôle doit être complété en production par la lecture transactionnelle du paiement, de la dette et de son état de remboursement.
+
+
+## Complément — ordre chronologique des remboursements (28 novembre 2026)
+
+Le prévalidateur refuse désormais un nouveau remboursement dont l'horodatage précède celui d'un remboursement déjà enregistré sur la même dette. L'horodatage du nouveau paiement est contrôlé avant le calcul du solde ; l'historique doit être antérieur ou égal à ce paiement. Une assertion de régression couvre le cas antidaté. En production, la lecture de l'historique et l'écriture doivent rester atomiques côté serveur afin d'empêcher deux appareils d'enregistrer simultanément des paiements concurrents.
