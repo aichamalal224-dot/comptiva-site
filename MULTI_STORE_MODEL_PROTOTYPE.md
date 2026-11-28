@@ -184,3 +184,6 @@ Ne pas connecter le prototype au flux de production tant que les opérations res
 - Trois tests supplémentaires couvrent l'annulation d'une vente de 1,50 unité, la restauration de 4,25 à 5,75 unités et la correspondance du mouvement de 1,50.
 - Les montants financiers restent en GNF entiers. Cette correction concerne le modèle multi-magasin prototype ; elle ne branche pas encore ce modèle aux opérations de l'application en production.
 
+
+
+Correction complémentaire (28 novembre 2026) : la restauration du stock lors d'un retour client utilise désormais l'addition décimale à virgule fixe (`addQuantities`). Cela évite les dérives de calcul lorsque le stock avant retour est fractionnaire, même si les quantités de retour elles-mêmes restent limitées aux unités entières dans cette version du prototype. Un test couvre le cas 0,1 + 1 = 1,1. Cette correction ne constitue pas encore une prise en charge complète des retours fractionnaires ni de leur règle d'arrondi monétaire en GNF.
