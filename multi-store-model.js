@@ -1657,7 +1657,16 @@ function validateAuditEvent(bundle, actorUid, event, now = new Date().toISOStrin
     'product.created', 'product.updated',
     'member.invited', 'member.suspended', 'member.reactivated'
   ]);
+  const requiredTargetType = {
+    'sale.created': 'sale',
+    'sale.updated': 'sale',
+    'sale.cancelled': 'sale',
+    'sale.returned': 'sale',
+    'purchase.created': 'purchase',
+    'expense.created': 'expense'
+  }[event.action];
   if (!allowedActions.has(event.action) ||
+      (requiredTargetType && event.targetType !== requiredTargetType) ||
       !nonEmptyString(event.id) ||
       event.organizationId !== bundle?.organization?.id ||
       !nonEmptyString(event.storeId) ||
