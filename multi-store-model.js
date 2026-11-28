@@ -1745,18 +1745,29 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
       typeof movement.createdAt !== 'string' || !Number.isFinite(Date.parse(movement.createdAt))) {
     return { valid: false, reason: 'invalid_stock_movement_fields' };
   }
-  const seenIds = new Set(), seenKeys = new Set();
+  const seenIds = new Set(), seenKeys = new Set(), seenOperations = new Set();
   for (const prior of priorMovements) {
     if (!isRecord(prior) || !nonEmptyString(prior.id) ||
         !nonEmptyString(prior.idempotencyKey) ||
+        !nonEmptyString(prior.operationId) ||
+        !Object.prototype.hasOwnProperty.call(actionByType, prior.movementType) ||
+        !nonEmptyString(prior.storeId) || !nonEmptyString(prior.productId) ||
         prior.organizationId !== movement.organizationId ||
+        !Number.isSafeInteger(prior.quantityDelta) || prior.quantityDelta === 0 ||
         seenIds.has(prior.id) || seenKeys.has(prior.idempotencyKey)) {
+      return { valid: false, reason: 'invalid_stock_movement_history' };
+    }
+    const priorOperationKey = prior.movementType + ':' + prior.operationId;
+    if (seenOperations.has(priorOperationKey)) {
       return { valid: false, reason: 'invalid_stock_movement_history' };
     }
     seenIds.add(prior.id);
     seenKeys.add(prior.idempotencyKey);
+    seenOperations.add(priorOperationKey);
   }
-  if (seenIds.has(movement.id) || seenKeys.has(movement.idempotencyKey)) {
+  const operationKey = movement.movementType + ':' + movement.operationId;
+  if (seenIds.has(movement.id) || seenKeys.has(movement.idempotencyKey) ||
+      seenOperations.has(operationKey)) {
     return { valid: false, reason: 'stock_movement_replay' };
   }
   const permission = authorizeStoreAction(bundle, actorUid, movement.storeId, definition.action);
