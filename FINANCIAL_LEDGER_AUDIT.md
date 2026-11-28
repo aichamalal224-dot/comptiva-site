@@ -141,3 +141,12 @@ Cette garde est intégrée au formulaire réellement utilisé par l'application 
 Le formulaire de vente de `index.html` vérifie maintenant que le total calculé est un entier sûr en GNF, que la date de vente est une date calendaire valide et non future, et que les deux composantes d'un paiement mixte (espèces et mobile money) sont des montants entiers sûrs. Les contrôles existants imposent ensuite que leur somme corresponde exactement au total de la vente.
 
 Cette correction bloque des montants ou dates incohérents avant la décrémentation du stock et l'ajout de la vente. Elle ne crée pas de journal de caisse complet et ne résout pas les écritures concurrentes entre appareils. Vérification effectuée : relecture du code GitHub après écriture. Aucun test automatisé, navigateur ou Firebase Emulator n'a été exécuté.
+
+
+## Revue complémentaire — opérations annulables et rapprochement — 28 novembre 2026
+
+Dans le script principal index.html, les listes des ventes, achats, dépenses, remboursements, dettes et produits affichent les opérations ou les reçus, mais ne proposent pas de commande de suppression/annulation dans les fonctions de rendu inspectées. Les ventes et remboursements sont ajoutés au tableau local, puis le document global est resynchronisé ; il n'existe pas de journal financier append-only ni de transaction serveur assurant la contre-passation.
+
+Ne pas confondre l'existence de helpers de validation dans multi-store-model.js avec une fonction de production : ils calculent des décisions, mais n'écrivent ni contre-écriture ni remboursement. Un flux d'annulation devra préserver l'opération d'origine et enregistrer une nouvelle opération inverse, avec contrôle d'idempotence et rapprochement des moyens de paiement. Les remboursements déjà partiellement effectués doivent être traités par un parcours explicite, jamais par simple suppression de la vente ou de la dette.
+
+Aucun correctif de suppression superficiel n'a été introduit. Les contre-écritures restent bloquées jusqu'à la disponibilité d'un backend transactionnel et des tests de concurrence.
