@@ -834,6 +834,13 @@ assert.equal(validateSaleStockDecrement(bundle, 'seller-A',
   { ...saleForStock, quantity: 1.5 }, stockSnapshot, null,
   '2026-11-27T14:11:00.000Z').remainingQuantity, 6.5,
   'fractional sale uses fixed-point stock subtraction');
+assert.equal(validateSaleStockDecrement(bundle, 'seller-A',
+  { ...saleForStock, quantity: 1.5 }, { ...stockSnapshot, quantity: 2.1 }, null,
+  '2026-11-27T14:11:00.000Z').remainingQuantity, 0.6,
+  'fractional sale decrements fractional stock using fixed-point arithmetic');
+assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
+  { ...stockSnapshot, quantity: 2.125 }, null, '2026-11-27T14:11:00.000Z').reason,
+  'invalid_sale_or_stock_fields', 'stock with precision finer than 0.01 is rejected');
 assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
   stockSnapshot, null, '2026-11-27T14:20:00.000Z').reason,
   'invalid_sale_timestamp', 'stale sale proposal is rejected');
@@ -1974,4 +1981,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 460 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 462 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
