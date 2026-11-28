@@ -1674,9 +1674,9 @@ function validateAuditEvent(bundle, actorUid, event, now = new Date().toISOStrin
     return { valid: false, reason: 'invalid_audit_event_timestamp' };
   }
   const permissionAction = event.action.startsWith('purchase.')
-    ? 'purchases:read'
+    ? (event.action === 'purchase.created' ? 'purchases:create' : 'purchases:read')
     : event.action.startsWith('expense.')
-      ? 'expenses:read'
+      ? (event.action === 'expense.created' ? 'expenses:create' : 'expenses:read')
       : event.action.startsWith('stock.adjusted')
         ? 'stock:adjust'
         : event.action.startsWith('sale.cancelled')
