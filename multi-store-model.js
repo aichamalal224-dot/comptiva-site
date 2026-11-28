@@ -1019,7 +1019,7 @@ function validateSaleStockDecrement(bundle, actorUid, sale, stock, existingMovem
   }
   if (!nonEmptyString(sale.id) || !nonEmptyString(sale.productId) ||
       !isValidQuantity(sale.quantity, false) ||
-      !Number.isSafeInteger(stock.quantity) ||
+      !isValidQuantity(stock.quantity) ||
       sale.organizationId !== bundle?.organization?.id ||
       stock.organizationId !== sale.organizationId ||
       stock.storeId !== sale.storeId || stock.productId !== sale.productId ||
