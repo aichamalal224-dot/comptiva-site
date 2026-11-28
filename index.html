@@ -802,4 +802,740 @@ function copyReminder(){let msg=document.getElementById('reminderMessage').value
 function fallbackCopy(text){let t=document.getElementById('reminderMessage');t.focus();t.select();try{document.execCommand('copy');flash('Message sélectionné/copier si autorisé par le navigateur.')}catch(e){alert('Copiez le message manuellement.')}} 
 function startReminderForClient(cid){navigate('reminders');renderReminderOptions();document.getElementById('reminderClient').value=cid;updateDebtOptions()}
 
-function backupData(){try{const payload={app:'Comptiva',version:6,createdAt:new Date().toISOString(),data:db};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='krediguinee-sauvegarde-'+
+function backupData(){try{const payload={app:'Comptiva',version:6,createdAt:new Date().toISOString(),data:db};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='krediguinee-sauvegarde-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);flash('Sauvegarde téléchargée. Garde ce fichier en lieu sûr.')}catch(e){alert('Impossible de créer la sauvegarde sur ce navigateur.')}}
+function restoreData(event){const file=event.target.files&&event.target.files[0];if(!file)return;const restoreInput=event.target;const maxRestoreBytes=25*1024*1024;if(!Number.isFinite(file.size)||file.size<=0){alert('Fichier de sauvegarde vide ou illisible. Aucune donnée n’a été modifiée.');restoreInput.value='';return}if(file.size>maxRestoreBytes){alert('Fichier trop volumineux : la taille maximale acceptée est de 25 Mo. Aucune donnée n’a été modifiée.');restoreInput.value='';return}const restoreStore=STORE,restoreUid=krediUser?.uid||'';const reader=new FileReader();reader.onload=function(){try{if(STORE!==restoreStore||(krediUser?.uid||'')!==restoreUid)throw new Error('account-changed');const parsed=JSON.parse(reader.result);const restored=parsed&&parsed.data?parsed.data:parsed;if(!restored||!Array.isArray(restored.clients)||!Array.isArray(restored.sales)||!Array.isArray(restored.debts))throw new Error('invalid');if(restored.profile!==undefined&&(!restored.profile||typeof restored.profile!=='object'||Array.isArray(restored.profile)||Object.keys(restored.profile).some(key=>!['name','phone','address','updatedAt'].includes(key))||['name','phone','address','updatedAt'].some(key=>restored.profile[key]!==undefined&&typeof restored.profile[key]!=='string')))throw new Error('invalid-profile');const tables=['clients','sales','debts','payments','purchases','expenses','products'];for(const key of tables){if(restored[key]!==undefined&&!Array.isArray(restored[key]))throw new Error('invalid-table');for(const row of restored[key]||[]){if(!row||typeof row!=='object'||Array.isArray(row))throw new Error('invalid-row');if(row.id!==undefined&&(typeof row.id!=='string'||!row.id.trim()))throw new Error('invalid-id')}}for(const payment of restored.payments||[]){if(typeof payment.debtId!=='string'||!payment.debtId.trim())throw new Error('payment-debt-required')}const numericFields={sales:['quantity','unitPrice','total','paidAmount','creditAmount'],debts:['amount'],payments:['amount'],purchases:['amount','quantity'],expenses:['amount'],products:['quantity','purchasePrice','salePrice','alertAt']};for(const key of Object.keys(numericFields)){for(const row of restored[key]||[]){for(const field of numericFields[key]){if(row[field]!==undefined&&row[field]!==null&&row[field]!==''&&!Number.isFinite(Number(row[field])))throw new Error('invalid-number')}}}const numericRules={sales:{quantity:'positive',unitPrice:'positive',total:'positive',paidAmount:'nonnegative',creditAmount:'nonnegative'},debts:{amount:'positive'},payments:{amount:'positive'},purchases:{amount:'positive',quantity:'nonnegative'},expenses:{amount:'positive'},products:{quantity:'nonnegative',purchasePrice:'nonnegative',salePrice:'nonnegative',alertAt:'nonnegative'}};for(const key of Object.keys(numericRules)){for(const row of restored[key]||[]){for(const field of Object.keys(numericRules[key])){const value=row[field];if(value===undefined||value===null||value==='')continue;const number=Number(value);if(numericRules[key][field]==='positive'&&number<=0)throw new Error('invalid-number-range');if(numericRules[key][field]==='nonnegative'&&number<0)throw new Error('invalid-number-range')}}}for(const sale of restored.sales||[]){if(sale.paidAmount!==undefined||sale.creditAmount!==undefined){const paid=sale.paidAmount!==undefined?Number(sale.paidAmount):(sale.saleType==='credit'?0:Number(sale.total||0));const credit=sale.creditAmount!==undefined?Number(sale.creditAmount):(sale.saleType==='credit'?Number(sale.total||0):0);if(!Number.isFinite(paid)||!Number.isFinite(credit)||paid<0||credit<0||Math.abs(paid+credit-Number(sale.total))>1)throw new Error('invalid-sale-split')}}const restoredIds={};for(const key of tables){restoredIds[key]=new Set();for(const row of restored[key]||[]){if(row.id!==undefined){if(restoredIds[key].has(row.id))throw new Error('duplicate-id');restoredIds[key].add(row.id)}}}const checkReference=(table,field,targetTable)=>{for(const row of restored[table]||[]){const ref=row[field];if(ref!==undefined&&ref!==null&&ref!==''&&(!restoredIds[targetTable]||!restoredIds[targetTable].has(ref)))throw new Error('invalid-reference')}};checkReference('debts','clientId','clients');checkReference('debts','saleId','sales');checkReference('payments','debtId','debts');checkReference('sales','clientId','clients');checkReference('sales','stockProductId','products');checkReference('purchases','productId','products');for(const sale of restored.sales||[]){if(sale.saleType==='credit'&&(!sale.clientId||!restoredIds.clients.has(sale.clientId)))throw new Error('credit-sale-client-required')}const linkedDebtSales=new Set();for(const debt of restored.debts||[]){if(debt.saleId){const linkedSale=(restored.sales||[]).find(sale=>sale.id===debt.saleId);const linkedCredit=linkedSale&&(linkedSale.creditAmount!==undefined?Number(linkedSale.creditAmount):(linkedSale.saleType==='credit'?Number(linkedSale.total||0):0));if(!linkedSale||linkedSale.saleType!=='credit'||!debt.clientId||linkedSale.clientId!==debt.clientId||!Number.isFinite(linkedCredit)||Math.abs(Number(debt.amount)-linkedCredit)>1||linkedDebtSales.has(debt.saleId))throw new Error('debt-sale-mismatch');linkedDebtSales.add(debt.saleId)}}
+const restoreCloudWarning=krediUser?' et remplacera aussi les données cloud de ce compte lors de la prochaine synchronisation Firebase':'';if(!confirm('ATTENTION : restaurer cette sauvegarde remplacera les données actuellement enregistrées sur cet appareil'+restoreCloudWarning+'. Cette opération peut donc remplacer des données plus récentes qui ne figurent pas dans cette sauvegarde. As-tu exporté une sauvegarde de sécurité des données actuelles et souhaites-tu continuer ?'))return;const previousDB=db;db={clients:restored.clients||[],debts:restored.debts||[],payments:restored.payments||[],sales:restored.sales||[],purchases:restored.purchases||[],expenses:restored.expenses||[],products:restored.products||[]};if(!saveDB()){db=previousDB;renderAll();throw new Error('storage-write-failed')}flash('Sauvegarde restaurée et enregistrée sur cet appareil.')}catch(e){if(e&&e.message==='storage-write-failed')alert('Enregistrement local impossible. La restauration a été annulée et les données précédentes ont été conservées.');else if(e&&e.message==='account-changed')alert('Le compte actif a changé pendant la lecture. Restauration annulée pour protéger les données de chaque compte.');else alert('Fichier de sauvegarde invalide ou incompatible. Aucune donnée n’a été restaurée.')}finally{event.target.value=''}};reader.onerror=function(){alert('Lecture du fichier impossible. Vérifie que le fichier est accessible et réessaie. Aucune donnée n’a été modifiée.');restoreInput.value=''};reader.onabort=function(){alert('Lecture de la sauvegarde interrompue. Aucune donnée n’a été modifiée.');restoreInput.value=''};reader.readAsText(file)}
+
+function exportCSV(){const invalidDebt=db.debts.some(d=>!debtLedger(d).valid),paymentSummary=paymentLedgerSummary(),purchaseSummary=purchaseExpenseSummary(db.purchases,'purchase'),expenseSummary=purchaseExpenseSummary(db.expenses,'expense');if(invalidDebt||!paymentSummary.valid||!purchaseSummary.valid||!expenseSummary.valid){alert('Export interrompu : un registre de dette, remboursement, achat ou dépense est incohérent. Vérifiez les données avant export.');return}let lines=[['Type','Article/Client','Quantité','Prix unitaire','Montant vente/dette','Mode de paiement','Encaissé à la vente','Crédit vente','Montant payé dette','Solde dette','Date','Échéance']];db.sales.forEach(s=>lines.push(['Vente',s.product,s.quantity,s.unitPrice,s.total,s.method||'',paidOfSale(s),creditOfSale(s),'','',s.date,'']));db.debts.forEach(d=>lines.push(['Dette',clientName(d.clientId),'','',d.amount,'', '', '',paidFor(d.id),balance(d),d.date,d.due||'']));db.payments.forEach(p=>{const debt=db.debts.find(d=>d.id===p.debtId);lines.push(['Remboursement dette',clientName(debt?.clientId),'','',p.amount,p.method||'','','',p.amount,'',p.date,''])});db.purchases.forEach(x=>lines.push(['Achat marchandise',x.item,x.quantity||'', '',x.amount,x.method||'', '', '', '', '',x.date,'']));db.expenses.forEach(x=>lines.push(['Dépense: '+x.category,x.description,'','',x.amount,x.method||'','','','','',x.date,'']));let csv=lines.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';')).join('\n');let blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='krediguinee-export.csv';a.click();URL.revokeObjectURL(url);flash('Export préparé.')}
+// Le rendu initial ne doit jamais empêcher le démarrage de Firebase Authentication.
+try {
+  renderAll();
+} catch (renderError) {
+  console.error('[COMPTIVA] Erreur pendant le rendu initial :', renderError);
+  const statusElement = document.getElementById('authCloudStatus');
+  if (statusElement) statusElement.textContent = 'Interface chargée · initialisation sécurisée en cours…';
+}
+
+function toggleMobileMore(force){const menu=document.getElementById('mobileMoreMenu');if(!menu)return;const show=typeof force==='boolean'?force:menu.classList.contains('hidden');menu.classList.toggle('hidden',!show)}
+
+/* COMPTIVA bilingual interface: FR default, EN preference stored on this device. */
+const COMPTIVA_I18N_PAIRS=[["Gestion simple de votre commerce","Simple business management"],["Ventes, crédits et stock simplement","Sales, credit and stock made simple"],["Tableau de bord","Dashboard"],["Ventes","Sales"],["Stock","Stock"],["Chiffres","Reports"],["Clients","Customers"],["Dettes","Debts"],["Remboursements","Repayments"],["Achats marchandises","Purchases"],["Dépenses","Expenses"],["Rappels","Reminders"],["Abonnement","Subscription"],["Espace Créateur","Creator space"],["Déconnexion","Log out"],["+ Nouvelle dette","+ New debt"],["Bonjour, bienvenue sur COMPTIVA","Welcome to COMPTIVA"],["Voici la situation de votre commerce.","Here is your business overview."],["Total des dettes restantes","Total outstanding debt"],["Clients débiteurs","Customers with debt"],["Dettes entièrement réglées","Debts fully paid"],["Chiffre d’affaires du jour","Today's revenue"],["Chiffre d’affaires de la semaine","This week's revenue"],["Chiffre d’affaires du mois","This month's revenue"],["Encaissé sur les ventes aujourd’hui","Collected from sales today"],["Ventes à crédit aujourd’hui","Credit sales today"],["Total restant dû","Total outstanding"],["Clients enregistrés","Registered customers"],["Dettes en cours","Outstanding debts"],["Remboursements saisis","Repayments recorded"],["Achats de marchandises ce mois","Purchases this month"],["Dépenses ce mois","Expenses this month"],["Derniers clients","Recent customers"],["Voir tout ›","View all ›"],["＋ Ajouter un client","＋ Add a customer"],["Prochaines échéances","Upcoming due dates"],["＋ Ajouter une dette","＋ Add a debt"],["Dernières dettes","Recent debts"],["Actions rapides","Quick actions"],["📦 Gérer le stock","📦 Manage stock"],["🛒 Enregistrer une vente","🛒 Record a sale"],["▥ Voir les chiffres","▥ View reports"],["＋ Enregistrer une dette","＋ Record a debt"],["↻ Enregistrer un remboursement","↻ Record a repayment"],["📦 Enregistrer un achat de marchandises","📦 Record a purchase"],["💸 Enregistrer une dépense","💸 Record an expense"],["✉ Préparer un rappel","✉ Prepare a reminder"],["Exporter CSV","Export CSV"],["Sauvegarder les données","Back up data"],["Restaurer une sauvegarde","Restore backup"],["Gestion du stock","Stock management"],["Dépenses de la boutique","Shop expenses"],["Préparer un rappel","Prepare a reminder"],["Mon abonnement Comptiva","My COMPTIVA subscription"],["Chiffres de la boutique","Business reports"],["Chaque dette est suivie séparément.","Each debt is tracked separately."],["Enregistrez aussi les paiements partiels.","Record partial payments too."],["+ Enregistrer une vente","+ Record a sale"],["+ Nouvelle dépense","+ New expense"],["+ Ajouter un remboursement","+ Add a repayment"],["+ Ajouter un produit","+ Add a product"],["+ Nouvel achat","+ New purchase"],["Ajouter un client","Add a customer"],["Enregistrer une dette","Record a debt"],["Enregistrer un remboursement","Record a repayment"],["Enregistrer une vente","Record a sale"],["Ajouter un produit au stock","Add a product to stock"],["Date","Date"],["Client","Customer"],["Téléphone","Phone"],["Solde total","Total balance"],["Action","Action"],["Dette initiale","Original debt"],["Reste dû","Remaining balance"],["Reste","Remaining"],["Échéance","Due date"],["Statut","Status"],["Payé","Paid"],["Montant payé","Amount paid"],["Mode","Method"],["Reçu","Receipt"],["Article","Item"],["Qté","Qty"],["Prix unitaire","Unit price"],["Total vente","Sale total"],["Encaissé","Collected"],["À crédit","On credit"],["Catégorie","Category"],["Description","Description"],["Montant","Amount"],["Paiement","Payment"],["Note","Note"],["Fournisseur","Supplier"],["Quantité","Quantity"],["Disponible","Available"],["Stock faible","Low stock"],["Soldé","Paid in full"],["En retard","Overdue"],["En cours","In progress"],["Aucune donnée pour le moment. Ajoutez un premier élément pour commencer.","No data yet. Add your first item to get started."],["Aucun client pour le moment.","No customers yet."],["Aucune échéance à afficher.","No due dates to display."],["Rappel","Reminder"],["+ Paiement","+ Payment"],["🖨 Relevé","🖨 Statement"],["🖨 Imprimer reçu","🖨 Print receipt"],["Dernier reçu","Latest receipt"],["Dernier relevé","Latest statement"],["Enregistrer","Save"],["Annuler","Cancel"],["← Retour","← Back"],["Rechercher un client...","Search customers..."],["Rechercher un produit...","Search products..."],["Langue du message","Message language"],["Français","French"],["Régénérer le message","Regenerate message"],["Copier le message","Copy message"],["Ouvrir WhatsApp","Open WhatsApp"],["Envoyer par SMS","Send by SMS"],["📞 Appeler","📞 Call"],["Essai gratuit","Free trial"],["Tarif mensuel","Monthly price"],["Pour une boutique","For one shop"],["Important :","Important:"],["Accès refusé.","Access denied."],["Commerçants répertoriés","Listed merchants"],["Comptes commerçants","Merchant accounts"],["Bonjour, ","Hello, "],[" vente(s) aujourd’hui"," sale(s) today"],["Vente enregistrée : ","Sale recorded: "],["Remboursement enregistré.","Repayment recorded."],["Client supprimé/inconnu","Deleted/unknown customer"],["Aucune vente à imprimer.","There are no sales to print."],["Aucune dette à imprimer.","There are no debts to print."],["Aucun remboursement à imprimer.","There are no repayments to print."],["Votre commerce, toujours sous contrôle.","Your business, always under control."],["Connexion et utilisation :","Connection and use:"],["Comptiva peut fonctionner hors connexion sur cet appareil.","COMPTIVA can work offline on this device."],["Pour synchroniser les ventes, dettes et achats entre téléphone, tablette et ordinateur, une connexion Internet est nécessaire et la synchronisation Firebase doit être configurée.","To sync sales, debts and purchases between phone, tablet and computer, an Internet connection is required and Firebase sync must be configured."],["La synchronisation entre appareils est disponible uniquement après connexion Firebase et validation des règles Firestore.","Cross-device synchronization is available only after Firebase connection and Firestore rules have been validated."],["Sauvegarde régulièrement tes données.","Back up your data regularly."],["Indicateurs principaux","Key indicators"],["CA − achats − dépenses (indicateur simple)","Revenue − purchases − expenses (simple indicator)"],["L’indicateur « CA − achats − dépenses » est une estimation simplifiée : il ne tient pas compte du stock restant, des dettes fournisseurs ni de tous les ajustements comptables. Ce n’est pas le bénéfice comptable exact.","The “revenue − purchases − expenses” indicator is a simplified estimate: it does not account for remaining stock, supplier debts or all accounting adjustments. It is not the exact accounting profit."],["Produits, quantités et alertes","Products, quantities and alerts"],["Produit, quantité, prix et mode de paiement","Product, quantity, price and payment method"],["Jour, semaine et mois","Day, week and month"],["Créer une fiche client","Create a customer record"],["Montant et date","Amount and date"],["Paiement total ou partiel","Full or partial payment"],["Fournisseur, articles et montant","Supplier, items and amount"],["Loyer, transport, électricité, etc.","Rent, transport, electricity, etc."],["Copier un message à envoyer","Copy a message to send"],["Enregistrez chaque article vendu, en espèces/mobile money ou à crédit.","Record every item sold, in cash/mobile money or on credit."],["Le chiffre d’affaires correspond à la valeur totale des ventes enregistrées, même si certaines ventes sont à crédit.","Revenue is the total value of recorded sales, even if some sales are on credit."],["Consultez les ventes, les crédits et les encaissements.","Review sales, credit and collections."],["Date de référence","Reference date"],["Le jour choisi sert aussi à calculer la semaine (lundi à dimanche) et le mois correspondant.","The selected day is also used to calculate the week (Monday to Sunday) and the corresponding month."],["Détail par période","Breakdown by period"],["Répartition du chiffre d’affaires","Revenue breakdown"],["Articles vendus pendant la journée choisie","Items sold on the selected day"],["Répertoire des clients (utilisez des codes pendant les tests).","Customer directory (use codes during testing)."],["Ajoutez un produit","Add a product"],["Pour tous les commerces : alimentation, vêtements, cosmétiques, pièces détachées et autres.","For all businesses: food, clothing, cosmetics, spare parts and more."],["Ajoute les produits avec leur quantité disponible. Quand tu enregistres une vente d’un produit du stock, la quantité est déduite automatiquement. Les achats saisis avec le même nom augmentent le stock.","Add products with their available quantity. When you record a sale of a stocked product, the quantity is deducted automatically. Purchases entered with the same name increase stock."],["Produits enregistrés","Registered products"],["Unités en stock","Units in stock"],["Produits à réapprovisionner","Products to restock"],["Notez le loyer, le transport, l’électricité et les autres frais.","Record rent, transport, electricity and other expenses."],["Préparez un message courtois à envoyer vous-même au client.","Prepare a polite message to send to the customer yourself."],["Dette à rappeler","Debt to remind about"],["Message proposé","Suggested message"],["Le message est préparé pour vous. Vérifiez le montant et le numéro : WhatsApp ou SMS s’ouvre pour que vous puissiez relire et envoyer vous-même. Aucun message n’est envoyé automatiquement.","The message is prepared for you. Check the amount and number: WhatsApp or SMS opens so you can review and send it yourself. No message is sent automatically."],["Essai gratuit de 14 jours, puis 75 000 GNF par mois.","14-day free trial, then 75,000 GNF per month."],["cette page est une démonstration. Aucun paiement réel n’est effectué ici. Les paiements Mobile Money devront être reliés à un prestataire et confirmés par son serveur avant activation.","this page is a demonstration. No real payment is made here. Mobile Money payments must be connected to a provider and confirmed by its server before activation."],["Message à lire par les commerçants","Message for merchants"],["Bienvenue sur Comptiva, votre application de gestion commerciale ! Gérez vos ventes, vos clients, les crédits, les remboursements et votre stock au même endroit.","Welcome to COMPTIVA, your business management app! Manage sales, customers, credit, repayments and stock in one place."],["Copier le message commerçant","Copy merchant message"],["Tu peux démarrer l’essai de démonstration. La date de fin sera enregistrée sur cet appareil.","You can start the demo trial. The end date will be saved on this device."],["Démarrer les 14 jours gratuits","Start the 14-day free trial"],["Coordonnées de paiement","Payment details"],["Envoie le montant exact au numéro affiché ci-dessous. Vérifie le nom du bénéficiaire dans Orange Money avant de confirmer.","Send the exact amount to the number shown below. Check the recipient's name in Orange Money before confirming."],["À configurer","Not configured"],["Le numéro doit être renseigné par l’administrateur après accord du titulaire et vérification des conditions d’Orange Guinée.","The number must be entered by the administrator after the account holder's consent and verification of Orange Guinea's terms."],["Envoyer la demande de vérification","Send verification request"],["Nom de la boutique / entreprise","Shop / business name"],["Téléphone du commerçant (facultatif)","Merchant phone (optional)"],["Référence de la transaction","Transaction reference"],["Moyen utilisé","Payment method used"],["Envoyer pour vérification","Submit for verification"],["N’indique jamais ton code PIN ni un code SMS. La demande ne confirme pas que l’argent a été reçu.","Never share your PIN or an SMS code. The request does not confirm that the money has been received."],["Historique de mes demandes","My request history"],["Zone de gestion — démonstration locale","Management area — local demo"],["Configure les coordonnées affichées et vérifie les demandes sur cet appareil. Cette zone n’est pas protégée par un vrai compte administrateur : ne publie pas de vraies coordonnées avant d’avoir mis en place une connexion sécurisée.","Configure the displayed details and review requests on this device. This area is not protected by a real administrator account: do not publish real payment details before secure authentication is in place."],["Numéro Orange Money à afficher","Orange Money number to display"],["Nom du bénéficiaire","Recipient name"],["Enregistrer les coordonnées","Save details"],["Demandes à vérifier","Requests to review"],["Protection de tes données :","Your data protection:"],["l’expiration de l’abonnement ne supprime jamais les ventes, les dettes, les remboursements ou le stock. Dans cette démonstration, les données restent toutefois enregistrées uniquement dans le navigateur de cet appareil. Pour un vrai service multi-appareils, il faudra une base de données sécurisée sur un serveur et des sauvegardes.","subscription expiry never deletes sales, debts, repayments or stock. In this demo, however, data is stored only in this device's browser. A real multi-device service will require a secure server database and backups."],["Vue réservée au compte propriétaire de la plateforme.","View reserved for the platform owner account."],["Accès réservé au compte Créateur autorisé. Cette première version affiche uniquement les comptes présents dans le répertoire des commerçants. Les abonnements et paiements ne sont pas encore centralisés ni automatisés.","Access is restricted to the authorized Creator account. This first version displays only accounts listed in the merchant directory. Subscriptions and payments are not yet centralized or automated."],["État du répertoire","Directory status"],["À charger","Loading"],["Chargement du répertoire sécurisé…","Loading secure directory…"],["Prototype de démonstration","Demonstration prototype"],["Montants en GNF · Français · Hors connexion","Amounts in GNF · French · Offline"],["Accueil","Home"],["Autres rubriques","More sections"],["Ajouter","Add"],["Saisissez les informations.","Enter the information."],["Nom du produit","Product name"],["Référence (facultatif)","Reference (optional)"],["Quantité disponible","Available quantity"],["Prix d’achat unitaire (GNF)","Unit purchase price (GNF)"],["Prix de vente unitaire (GNF)","Unit sale price (GNF)"],["Alerte lorsque le stock atteint","Alert when stock reaches"],["Nom ou code du client","Customer name or code"],["Adresse (facultatif)","Address (optional)"],["Note (facultatif)","Note (optional)"],["Montant en GNF","Amount in GNF"],["Date de retour prévue","Expected return date"],["Motif (facultatif)","Reason (optional)"],["Article vendu","Item sold"],["Prix unitaire en GNF","Unit price in GNF"],["Total de la vente","Sale total"],["Date de vente","Sale date"],["Mode de paiement","Payment method"],["Client (obligatoire pour le crédit)","Customer (required for credit)"],["Montant payé en espèces (GNF)","Amount paid in cash (GNF)"],["Montant payé en mobile money (GNF)","Amount paid by mobile money (GNF)"],["Marchandise / description","Goods / description"],["Fournisseur (facultatif)","Supplier (optional)"],["Montant total en GNF","Total amount in GNF"],["Date de l’achat","Purchase date"],["Date de la dépense","Expense date"],["Paiement mixte (espèces + mobile money)","Mixed payment (cash + mobile money)"],["Crédit fournisseur","Supplier credit"],["Électricité / eau","Electricity / water"],["Téléphone / Internet","Phone / Internet"],["Réparation / entretien","Repair / maintenance"],["Taxes / frais administratifs","Taxes / administrative fees"],["Dette","Debt"],["Montant payé en GNF","Amount paid in GNF"],["Vérifiez le nom de l’article, la quantité et le prix.","Check the item name, quantity and price."],["Pour une vente à crédit, choisissez un client enregistré.","For a credit sale, select a registered customer."],["Pour un paiement mixte, la somme espèces + mobile money doit être égale au total de la vente.","For a mixed payment, cash + mobile money must equal the sale total."],["Stock insuffisant pour","Insufficient stock for"],["Produit ajouté au stock.","Product added to stock."],["Client enregistré.","Customer saved."],["Achat enregistré et stock augmenté.","Purchase saved and stock increased."],["Achat de marchandises enregistré.","Merchandise purchase saved."],["Dépense enregistrée.","Expense saved."],["Dette enregistrée.","Debt saved."],["Saisis le nom du produit.","Enter the product name."],["Ce produit existe déjà. Utilise un achat pour augmenter le stock.","This product already exists. Record a purchase to increase stock."],["Ajoutez d’abord un client.","Add a customer first."],["Ajoutez d’abord une dette en cours.","Add an outstanding debt first."],["Le montant doit être positif.","The amount must be positive."],["Le montant dépasse le solde restant. Enregistrer quand même ?","The amount exceeds the remaining balance. Save anyway?"],["Aucun client","No customer"],["Client inconnu","Unknown customer"],["Dette introuvable.","Debt not found."],["Remboursement introuvable.","Repayment not found."],["Vérifiez les fenêtres pop-up pour imprimer le relevé.","Allow pop-up windows to print the statement."],["Vérifiez les informations saisies.","Check the information entered."],["Espèces","Cash"],["Crédit client","Customer credit"],["Paiement mixte","Mixed payment"],["Alimentation","Food"],["Vêtements / chaussures","Clothing / shoes"],["Cosmétiques","Cosmetics"],["Électronique","Electronics"],["Pièces détachées","Spare parts"],["Quincaillerie","Hardware"],["Maison","Home"],["Autre","Other"],["Loyer","Rent"],["Transport","Transport"],["Salaire","Salary"],["Virement","Bank transfer"],["Remboursement","Repayment"],["À jour","Up to date"]];
+const COMPTIVA_FR_TO_EN=new Map(COMPTIVA_I18N_PAIRS);
+const COMPTIVA_EN_TO_FR=new Map(COMPTIVA_I18N_PAIRS.map(([fr,en])=>[en,fr]));
+let comptivaLanguage='fr';
+function comptivaTranslateTextNode(node){
+  if(!node||!node.nodeValue)return;
+  const raw=node.nodeValue,trimmed=raw.trim();if(!trimmed)return;
+  const dict=comptivaLanguage==='en'?COMPTIVA_FR_TO_EN:COMPTIVA_EN_TO_FR;
+  let translated=dict.get(trimmed);
+  if(!translated){
+    if(comptivaLanguage==='en'&&trimmed.startsWith('Bonjour, '))translated='Hello, '+trimmed.slice(9);
+    else if(comptivaLanguage==='fr'&&trimmed.startsWith('Hello, '))translated='Bonjour, '+trimmed.slice(7);
+    else return;
+  }
+  node.nodeValue=raw.replace(trimmed,translated);
+}
+function comptivaTranslateElement(root){
+  if(!root)return;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  let node;while((node=walker.nextNode())){const parent=node.parentElement;if(parent&&!['SCRIPT','STYLE','TEXTAREA'].includes(parent.tagName))comptivaTranslateTextNode(node)}
+  const attrs=['placeholder','aria-label','title'];
+  const elements=root.querySelectorAll?root.querySelectorAll('*'):[];
+  for(const el of elements){for(const attr of attrs){const value=el.getAttribute(attr);if(!value)continue;const dict=comptivaLanguage==='en'?COMPTIVA_FR_TO_EN:COMPTIVA_EN_TO_FR;if(dict.has(value))el.setAttribute(attr,dict.get(value))}}
+  if(root.nodeType===1){for(const attr of attrs){const value=root.getAttribute&&root.getAttribute(attr);const dict=comptivaLanguage==='en'?COMPTIVA_FR_TO_EN:COMPTIVA_EN_TO_FR;if(value&&dict.has(value))root.setAttribute(attr,dict.get(value))}}
+}
+function setAppLanguage(language){
+  comptivaLanguage=language==='en'?'en':'fr';
+  try{localStorage.setItem('comptiva_language',comptivaLanguage)}catch(e){}
+  document.documentElement.lang=comptivaLanguage;
+  const selector=document.getElementById('appLanguage');if(selector)selector.value=comptivaLanguage;const mobileSelector=document.getElementById('mobileAppLanguage');if(mobileSelector)mobileSelector.value=comptivaLanguage;
+  comptivaTranslateElement(document.body);
+  if(typeof renderAll==='function')renderAll();
+  const title=document.getElementById('topTitle');if(title&&typeof navigate==='function'){const active=document.querySelector('.nav [data-page].active,.mobile-nav [data-page].active');if(active)title.textContent=active.textContent.trim()}
+}
+function printLatestSale(){const item=db.sales.slice().reverse().sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];if(item)printReceipt(item.id);else alert(comptivaLanguage==='en'?'There are no sales to print.':'Aucune vente à imprimer.')}
+function printLatestDebt(){const item=db.debts.slice().reverse().sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];if(item)printDebtStatement(item.id);else alert(comptivaLanguage==='en'?'There are no debts to print.':'Aucune dette à imprimer.')}
+function printLatestPayment(){const item=db.payments.slice().reverse().sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];if(item)printPaymentReceipt(item.id);else alert(comptivaLanguage==='en'?'There are no repayments to print.':'Aucun remboursement à imprimer.')}
+(function initComptivaLanguage(){
+  try{comptivaLanguage=localStorage.getItem('comptiva_language')==='en'?'en':'fr'}catch(e){comptivaLanguage='fr'}
+  document.addEventListener('DOMContentLoaded',()=>setAppLanguage(comptivaLanguage),{once:true});
+  if(document.readyState!=='loading')setAppLanguage(comptivaLanguage);
+  // Traduction dynamique optimisée : traiter uniquement les nœuds modifiés,
+  // sans reparcourir plusieurs fois tout le sous-arbre lors des rendus mobiles.
+  let translationFramePending=false;
+  const pendingTranslationRoots=new Set();
+  const observer=new MutationObserver(records=>{
+    // En français, aucune traduction dynamique n'est nécessaire : ne pas
+    // parcourir le DOM à chaque mise à jour des tableaux et des indicateurs.
+    if(comptivaLanguage!=='en')return;
+    for(const record of records){
+      if(record.addedNodes)record.addedNodes.forEach(node=>{
+        if(node.nodeType===Node.TEXT_NODE)comptivaTranslateTextNode(node);
+        else if(node.nodeType===Node.ELEMENT_NODE)pendingTranslationRoots.add(node);
+      });
+    }
+    if(translationFramePending||!pendingTranslationRoots.size)return;
+    translationFramePending=true;
+    requestAnimationFrame(()=>{
+      translationFramePending=false;
+      const roots=Array.from(pendingTranslationRoots);
+      pendingTranslationRoots.clear();
+      roots.forEach(node=>{if(node.isConnected)comptivaTranslateElement(node)});
+    });
+  });
+  // Les changements de texte seuls sont ignorés : les nouveaux blocs HTML
+  // restent traduits, sans observer en continu chaque compteur et message.
+  observer.observe(document.body,{subtree:true,childList:true});
+})();
+
+// Firebase Auth + Firestore — nouvelle copie de travail COMPTIVA
+// COMPTIVA V15 : écouteur Auth enregistré sans attendre setPersistence ; préparation SESSION en arrière-plan. V12/V13/V14 restent inchangées.
+const krediFirebaseConfig={apiKey:"AIzaSyCaSdPxt35_zhkBbMOlY4s0-2kPtsvGMHw",authDomain:"comptiva-6c3cb.firebaseapp.com",projectId:"comptiva-6c3cb",storageBucket:"comptiva-6c3cb.firebasestorage.app",messagingSenderId:"273024333402",appId:"1:273024333402:web:b106b4a4630773006f4a63"};
+let krediAuth=null,krediStore=null,krediUser=null,krediUnsubscribe=null,krediCloudReady=false,krediApplyingCloud=false,krediSaveTimer=null,krediServerReady=false,krediLocalDirty=false,krediLastWrite='',krediSaveInFlight=false;
+const krediEmptyDB=()=>({clients:[],debts:[],payments:[],sales:[],purchases:[],expenses:[],products:[]});
+function krediStatus(t){['cloudSyncStatus','authCloudStatus'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=t});const loginStatus=document.getElementById('authRuntimeStatus');if(loginStatus&&!document.body.classList.contains('auth-ready')){loginStatus.textContent=t||'';loginStatus.hidden=!t}}
+function krediAuthMessage(t,ok=false){const el=document.getElementById('authMessage');if(el){el.textContent=t||'';el.classList.toggle('ok',!!ok)}}
+function krediFriendlyError(e){const c=e&&e.code||'';const map={'auth/invalid-email':'Adresse e-mail invalide.','auth/user-not-found':'Aucun compte ne correspond à cet e-mail.','auth/wrong-password':'Mot de passe incorrect.','auth/invalid-credential':'E-mail ou mot de passe incorrect.','auth/email-already-in-use':'Cette adresse e-mail possède déjà un compte.','auth/weak-password':'Choisissez un mot de passe d’au moins 6 caractères.','auth/too-many-requests':'Trop de tentatives. Réessayez plus tard.','auth/network-request-failed':'Connexion Internet indisponible. Vérifiez votre réseau.','auth/unauthorized-domain':'Cette adresse du site doit être autorisée dans Firebase Authentication.','auth/operation-not-allowed':'La connexion par e-mail/mot de passe n’est pas activée dans Firebase.','auth/request-timeout':'Firebase Auth ne répond pas après 20 secondes. Vérifiez la connexion Internet ou un éventuel blocage de identitytoolkit.googleapis.com, puis rechargez COMPTIVA.','client-timeout':'La connexion prend plus de temps que prévu. Vérifiez votre connexion Internet puis réessayez. Vos données locales sont conservées.','permission-denied':'Accès Firestore refusé. Vérifiez les règles et le compte connecté.','unavailable':'Firestore indique que le service est indisponible.'};return (map[c]||((e&&e.message)||'Une erreur inconnue est survenue.'))+(c?' [code: '+c+']':'')}
+function krediDiagnosticError(e,phase){const code=(e&&e.code)||'code_absent';const message=(e&&e.message)||String(e||'Erreur sans message');const status=e&&(e.status||e.customData&&e.customData.httpStatus);const name=e&&e.name||'Erreur';return 'DIAGNOSTIC '+phase+' | '+name+' | code='+code+(status?' | HTTP='+status:'')+' | message='+message;}
+function krediShowDiagnostic(e,phase){const detail=krediDiagnosticError(e,phase);krediStatus(detail+' · données locales conservées.');console.error('[COMPTIVA Firebase]',detail,e);}
+window.krediTogglePassword=function(){const p=document.getElementById('cloudPassword'),b=document.querySelector('.toggle-pass');if(!p||!b)return false;const show=p.type==='password';p.type=show?'text':'password';b.textContent=show?'Masquer':'Afficher';b.setAttribute('aria-pressed',show?'true':'false');return show};
+let krediAuthMode='signin';
+function krediSetAuthMode(mode){krediAuthMode=mode;const h=document.getElementById('authHeading'),sub=document.getElementById('authSubtitle'),submit=document.getElementById('authSubmit'),create=document.getElementById('authCreate'),form=document.getElementById('authForm');if(!h||!sub||!submit||!create||!form)return;submit.type='submit';if(mode==='signup'){h.textContent='Créer votre compte COMPTIVA';sub.textContent='Commencez à gérer votre commerce simplement.';submit.textContent='Créer mon compte';create.textContent='J’ai déjà un compte · Se connecter';create.onclick=()=>krediSetAuthMode('signin')}else{h.textContent='Bienvenue sur COMPTIVA';sub.textContent='Connectez-vous pour accéder à votre commerce.';submit.textContent='↪  Se connecter';create.textContent='＋  Première visite ? Créer un compte';create.onclick=()=>krediSetAuthMode('signup')}krediAuthMessage('')}
+const KREDI_CREATOR_UID='ELopCSbMMrSTDEMCzNhchqonGci2';
+function krediIsCreator(){return !!(krediUser&&krediUser.uid===KREDI_CREATOR_UID)}
+function krediShowApp(user){document.body.classList.add('auth-ready');const authScreen=document.getElementById('authScreen');if(authScreen)authScreen.setAttribute('aria-hidden','true');const allowed=!!(user&&user.uid===KREDI_CREATOR_UID);['creatorNav','creatorTopButton'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.toggle('hidden',!allowed)});const legacy=document.getElementById('legacyAdminDemo');if(legacy)legacy.classList.add('hidden');if(typeof navigate==='function')navigate('dashboard');const who=document.getElementById('topTitle');if(who)who.textContent='Tableau de bord';const subtitle=document.querySelector('.topbar .welcome-tagline');if(subtitle)subtitle.textContent='Votre commerce, toujours sous contrôle. · '+(user.email||'Compte connecté');}
+function krediShowLogin(){document.body.classList.remove('auth-ready');const authScreen=document.getElementById('authScreen');if(authScreen)authScreen.removeAttribute('aria-hidden');krediSetAuthMode('signin');}
+async function loadCreatorDirectory(){
+ const list=document.getElementById('creatorMerchantList'),subList=document.getElementById('creatorSubscriptionList');
+ if(!list)return;
+ if(!krediIsCreator()){list.innerHTML='<div class="empty">Accès refusé.</div>';if(subList)subList.innerHTML='';return}
+ if(!krediStore){list.innerHTML='<div class="empty">Firestore n’est pas encore disponible. Réessayez lorsque la synchronisation est prête.</div>';if(subList)subList.innerHTML='<div class="empty">Firestore indisponible.</div>';const st=document.getElementById('creatorDirectoryStatus');if(st)st.textContent='Hors ligne';return}
+ list.innerHTML='<div class="empty">Lecture sécurisée du répertoire…</div>';if(subList)subList.innerHTML='<div class="empty">Lecture des abonnements…</div>';
+ try{
+  const snap=await krediStore.collection('merchantDirectory').get();
+  if(!krediIsCreator())return;
+  const merchants=[];snap.forEach(doc=>merchants.push({uid:doc.id,data:doc.data()||{}}));
+  const rows=merchants.map(({uid,data:d})=>{const created=d.updatedAt&&typeof d.updatedAt.toDate==='function'?d.updatedAt.toDate().toLocaleDateString('fr-FR'):(d.updatedAt?String(d.updatedAt):'—');return '<tr><td>'+esc(d.displayName||'—')+'</td><td>'+esc(d.email||'—')+'</td><td>'+esc(uid)+'</td><td>'+esc(created)+'</td></tr>'});
+  const count=document.getElementById('creatorMerchantCount'),status=document.getElementById('creatorDirectoryStatus');if(count)count.textContent=String(rows.length);if(status)status.textContent='Connecté';
+  list.innerHTML=rows.length?'<table><thead><tr><th>Commerçant</th><th>E-mail</th><th>UID</th><th>Dernière activité</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>':'<div class="empty">Aucun commerçant trouvé dans merchantDirectory.</div>';
+  const subscriptionDocs=await Promise.all(merchants.map(async merchant=>{try{const doc=await krediStore.collection('merchantSubscriptions').doc(merchant.uid).get();return {merchant,exists:doc.exists,data:doc.exists?(doc.data()||{}):{}}}catch(error){return {merchant,error}}}));
+  if(!krediIsCreator())return;
+  const pending=subscriptionDocs.filter(x=>x.error||!x.exists||!['active','paid'].includes(String(x.data.status||'').toLowerCase()));
+  const pendingCount=document.getElementById('creatorPendingSubscriptionCount');if(pendingCount)pendingCount.textContent=String(pending.length);
+  if(subList){
+   const subRows=subscriptionDocs.map(x=>{
+    const d=x.merchant.data||{},sub=x.data||{};
+    let state='En attente',end='—';
+    if(x.error)state='Lecture impossible';
+    else if(!x.exists)state='En attente · aucune fiche';
+    else if(['active','paid'].includes(String(sub.status||'').toLowerCase())){state='Actif';if(sub.paidUntil&&sub.paidUntil.toDate)end=sub.paidUntil.toDate().toLocaleDateString('fr-FR')}
+    else if(sub.status==='trial'){const dt=sub.trialEnd&&sub.trialEnd.toDate?sub.trialEnd.toDate():new Date(sub.trialEnd||0);if(dt instanceof Date&&!isNaN(dt)&&dt>new Date()){state='Essai gratuit';end=dt.toLocaleDateString('fr-FR')}else state='Essai terminé';}
+    else state=String(sub.status||'En attente');
+    return '<tr><td>'+esc(d.displayName||d.email||x.merchant.uid)+'</td><td>'+esc(state)+'</td><td>'+esc(end)+'</td></tr>';
+   });
+   subList.innerHTML=subRows.length?'<table><thead><tr><th>Commerçant</th><th>État</th><th>Échéance</th></tr></thead><tbody>'+subRows.join('')+'</tbody></table>':'<div class="empty">Aucun commerçant répertorié.</div>';
+  }
+ }catch(e){
+  console.error('[COMPTIVA Créateur] Lecture du répertoire ou des abonnements refusée',e);
+  const status=document.getElementById('creatorDirectoryStatus');if(status)status.textContent='Erreur';
+  list.innerHTML='<div class="notice">Impossible de lire le répertoire des commerçants. Code : '+esc(e.code||'erreur')+'</div>';
+  if(subList)subList.innerHTML='<div class="notice">Impossible de lire les abonnements. Vérifiez les règles Firestore merchantSubscriptions. Code : '+esc(e.code||'erreur')+'</div>';
+ }
+}
+const COMPTIVA_PUBLIC_API='https://comptiva-public-api.aichamalal224.workers.dev';
+async function loadCreatorPublicAds(){
+ const list=document.getElementById('creatorPublicAdsList');
+ const status=document.getElementById('creatorPublicAdsStatus');
+ if(!list||!status)return;
+ if(!krediIsCreator()||!krediUser){status.textContent='Accès réservé au compte Créateur.';list.innerHTML='';return}
+ status.textContent='Lecture sécurisée des demandes…';
+ list.innerHTML='<div class="empty">Chargement…</div>';
+ try{
+  const token=await krediUser.getIdToken();
+  const response=await fetch(COMPTIVA_PUBLIC_API+'/api/admin/public-ads',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.ok)throw new Error(result.error||('HTTP '+response.status));
+  if(!krediIsCreator())return;
+  const requests=Array.isArray(result.requests)?result.requests:[];
+  status.textContent=requests.length+' demande(s) enregistrée(s).';
+  if(!requests.length){list.innerHTML='<div class="empty">Aucune demande publicitaire pour le moment.</div>';return}
+  const labels={poster:'Affiche simple',image:'Image professionnelle',video:'Vidéo publicitaire'};
+  const statuses={new:'Nouvelle',in_progress:'En cours',done:'Terminée',refused:'Refusée'};
+  list.innerHTML=requests.map(item=>{
+   const options=Object.keys(statuses).map(key=>'<option value="'+key+'"'+(item.status===key?' selected':'')+'>'+statuses[key]+'</option>').join('');
+   const videoScript=(()=>{const business=String(item.business_name||'Votre commerce').replace(/[\r\n«»"]/g,' ').trim().slice(0,90)||'Votre commerce';const city=String(item.city||'Guinée').replace(/[\r\n«»"]/g,' ').trim().slice(0,70)||'Guinée';const detail=String(item.description||'').replace(/[\r\n«»"]/g,' ').replace(/\s+/g,' ').trim().slice(0,220)||'Des produits et services de qualité pour vous';const phone=String(item.phone||'').replace(/[\r\n«»"]/g,' ').trim().slice(0,40);return 'SCÈNE 1 — '+business+'\nVisuel : Présentation de '+business+' à '+city+'\nVoix : « Bienvenue chez '+business+', votre commerce de proximité à '+city+'. »\n\nSCÈNE 2 — Nos produits et services\nVisuel : '+detail+'\nVoix : « Découvrez nos produits et services : '+detail+'. Nous sommes heureux de vous accueillir. »\n\nSCÈNE 3 — Contactez-nous\nVisuel : '+business+' — '+city+(phone?' — '+phone:'')+'\nVoix : « Retrouvez '+business+' à '+city+'. '+(phone?'Contactez-nous au '+phone+'. ':'')+'À très bientôt ! »';})();
+    const videoAction=(()=>{
+     if(item.format!=='video')return '';
+     const renderId=String(item.video_render_id||'');
+     const renderStatus=String(item.video_render_status||'').toLowerCase();
+     const renderUrl=String(item.video_render_url||'');
+     let actionButton='';
+     let initialStatus='Vérifiez le texte avant de lancer. La génération peut consommer les crédits du compte Creatomate et du service de voix.';
+     let savedLink='';
+     if(renderId&&renderStatus==='succeeded'&&renderUrl){
+      savedLink='<p><b>Vidéo prête :</b> <a href="'+esc(renderUrl)+'" target="_blank" rel="noopener">Ouvrir / télécharger le MP4</a></p>';
+      actionButton='<button class="primary" type="button" onclick="generateCreatorAdVideo(this)">Générer une nouvelle version</button>';
+      initialStatus='Dernier rendu terminé et enregistré.';
+     }else if(renderId&&['planned','processing','queued','running'].includes(renderStatus)){
+      actionButton='<button class="primary" type="button" data-render-id="'+esc(renderId)+'" onclick="checkCreatorAdVideo(this)">Reprendre la vérification</button>';
+      initialStatus='Rendu enregistré · statut : '+esc(renderStatus)+'. Aucune nouvelle génération ne sera lancée.';
+     }else{
+      if(renderId&&renderStatus==='failed')initialStatus='Le dernier rendu a échoué : '+esc(item.video_render_error||'erreur signalée par Creatomate')+'. Vous pouvez vérifier le scénario avant de relancer.';
+      actionButton='<button class="primary" type="button" onclick="generateCreatorAdVideo(this)">Générer la vidéo MP4 avec voix</button>';
+     }
+     return '<div style="margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:10px"><b>Créer la vidéo publicitaire MP4</b>'+savedLink+'<textarea data-ad-video-script rows="9" style="display:block;width:100%;box-sizing:border-box;padding:10px;margin:8px 0;border:1px solid var(--line);border-radius:8px;font-size:13px">'+esc(videoScript)+'</textarea>'+actionButton+'<p data-ad-video-status class="footer" aria-live="polite">'+initialStatus+'</p></div>';
+    })();
+   return '<article class="card" data-ad-id="'+esc(item.id)+'" data-ad-format="'+esc(item.format||'')+'" style="margin-top:12px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><strong>'+esc(item.business_name||'Commerce')+'</strong><span>'+esc(statuses[item.status]||item.status||'Nouvelle')+'</span></div><p><b>Commerçant :</b> '+esc(item.merchant_name||'—')+'<br><b>Téléphone :</b> '+esc(item.phone||'—')+'<br><b>Format :</b> '+esc(labels[item.format]||item.format||'—')+'<br><b>Ville :</b> '+esc(item.city||'—')+'<br><b>Reçue le :</b> '+esc(item.created_at||'—')+'</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(item.description||'')+'</p>'+videoAction+'<label>Statut<select data-ad-status style="display:block;width:100%;padding:10px;margin:6px 0 10px;border:1px solid var(--line);border-radius:8px">'+options+'</select></label><label>Note Créateur<textarea data-ad-note rows="2" maxlength="500" style="display:block;width:100%;padding:10px;margin:6px 0 10px;border:1px solid var(--line);border-radius:8px">'+esc(item.admin_note||'')+'</textarea></label><button class="primary" type="button" onclick="updateCreatorAdRequest(this)">Enregistrer le statut et la note</button></article>';
+  }).join('');
+ }catch(error){
+  console.error('[COMPTIVA Créateur] Chargement demandes PUB',error);
+  status.textContent='Impossible de charger les demandes : '+(error.message||'erreur inconnue');
+  list.innerHTML='<div class="empty">Vérifiez que le Worker est déployé et que vous êtes connecté avec le compte Créateur autorisé.</div>';
+ }
+}
+
+async function pollCreatorAdVideo(card,renderId,button,status,maxAttempts){
+ for(let attempt=0;attempt<(maxAttempts||40);attempt++){
+  if(attempt>0)await new Promise(resolve=>setTimeout(resolve,3000));
+  const checkToken=await krediUser.getIdToken();
+  const check=await fetch(COMPTIVA_PUBLIC_API+'/api/admin/video-renders/'+encodeURIComponent(renderId),{headers:{Authorization:'Bearer '+checkToken},cache:'no-store'});
+  const data=await check.json().catch(()=>({}));
+  if(!check.ok||!data.ok||!data.render)throw new Error(data.error||('Vérification du rendu impossible (HTTP '+check.status+').'));
+  const render=data.render;card.setAttribute('data-render-id',renderId);
+  if(render.status==='succeeded'&&render.url){
+   status.innerHTML='Vidéo prête : <a href="'+esc(render.url)+'" target="_blank" rel="noopener">Ouvrir / télécharger le MP4</a>';
+   button.textContent='Générer une nouvelle version';button.removeAttribute('data-render-id');
+   button.onclick=function(){generateCreatorAdVideo(button)};return true;
+  }
+  if(render.status==='failed'){
+   status.textContent='Le rendu a échoué : '+(render.error_message||'erreur signalée par Creatomate')+'. Vérifiez le scénario avant une nouvelle tentative.';
+   button.textContent='Générer une nouvelle version';button.removeAttribute('data-render-id');
+   button.onclick=function(){generateCreatorAdVideo(button)};return true;
+  }
+  status.textContent='Création en cours… statut : '+String(render.status||'en attente')+'. Le suivi est enregistré.';
+  button.textContent='Vérification en cours…';
+ }
+ status.textContent='La création continue peut-être. Le rendu est enregistré : vous pourrez reprendre sa vérification plus tard sans relancer la génération.';
+ button.disabled=false;button.textContent='Reprendre la vérification';
+ button.setAttribute('data-render-id',renderId);button.onclick=function(){checkCreatorAdVideo(button)};return false;
+}
+async function checkCreatorAdVideo(button){
+ const card=button&&button.closest('[data-ad-id]');
+ if(!card||!krediIsCreator()||!krediUser)return;
+ const renderId=button.getAttribute('data-render-id')||card.getAttribute('data-render-id');
+ const status=card.querySelector('[data-ad-video-status]');
+ if(!renderId||!status)return;
+ button.disabled=true;button.textContent='Vérification…';status.textContent='Reprise du suivi du rendu enregistré…';
+ try{await pollCreatorAdVideo(card,renderId,button,status,40)}
+ catch(error){
+  status.textContent='Vérification impossible : '+(error.message||'erreur inconnue')+'. Le rendu reste enregistré ; réessayez la vérification, sans relancer la génération.';
+  button.textContent='Réessayer la vérification';button.setAttribute('data-render-id',renderId);button.onclick=function(){checkCreatorAdVideo(button)};
+ }finally{button.disabled=false}
+}
+async function generateCreatorAdVideo(button){
+ const card=button&&button.closest('[data-ad-id]');
+ if(!card||!krediIsCreator()||!krediUser)return;
+ const id=card.getAttribute('data-ad-id'),scriptField=card.querySelector('[data-ad-video-script]'),status=card.querySelector('[data-ad-video-status]');
+ if(!id||!scriptField||!status)return;
+ const script=scriptField.value.trim();
+ if(!script){status.textContent='Ajoutez le scénario de la vidéo avant de lancer la génération.';return}
+ if(!confirm('Lancer la génération de cette vidéo MP4 ? Cette opération peut utiliser les crédits Creatomate et la synthèse vocale.'))return;
+ button.disabled=true;button.textContent='Envoi de la demande…';status.textContent='Connexion sécurisée et lancement du rendu…';
+ try{
+  const token=await krediUser.getIdToken();
+  const response=await fetch(COMPTIVA_PUBLIC_API+'/api/admin/public-ads/'+encodeURIComponent(id)+'/video',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({script})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.ok||!result.render||!result.render.id)throw new Error(result.error||('HTTP '+response.status));
+  const renderId=result.render.id;card.setAttribute('data-render-id',renderId);
+  status.textContent=result.persistenceWarning?'Attention : la vidéo a été lancée, mais D1 n’a pas confirmé l’enregistrement du suivi. Conservez cet identifiant : '+renderId:(result.reused?'Un rendu existant a été retrouvé. Vérification en cours…':'Vidéo lancée et identifiant enregistré. Vérification en cours…');
+  button.setAttribute('data-render-id',renderId);button.textContent='Vérification en cours…';button.onclick=function(){checkCreatorAdVideo(button)};
+  await pollCreatorAdVideo(card,renderId,button,status,40);
+ }catch(error){
+  console.error('[COMPTIVA Créateur] Génération vidéo',error);status.textContent='Génération impossible : '+(error.message||'erreur inconnue');
+  button.textContent='Réessayer la génération';button.onclick=function(){generateCreatorAdVideo(button)};
+ }finally{button.disabled=false}
+}
+async function updateCreatorAdRequest(button){
+ const card=button&&button.closest('[data-ad-id]');
+ if(!card||!krediIsCreator()||!krediUser)return;
+ const id=card.getAttribute('data-ad-id');
+ const statusField=card.querySelector('[data-ad-status]');
+ const noteField=card.querySelector('[data-ad-note]');
+ if(!id||!statusField||!noteField)return;
+ button.disabled=true;
+ const original=button.textContent;
+ button.textContent='Enregistrement…';
+ try{
+  const token=await krediUser.getIdToken();
+  const response=await fetch(COMPTIVA_PUBLIC_API+'/api/admin/public-ads/'+encodeURIComponent(id),{
+   method:'PUT',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+   body:JSON.stringify({status:statusField.value,adminNote:noteField.value})
+  });
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.ok)throw new Error(result.error||('HTTP '+response.status));
+  button.textContent='Déjà enregistré';
+  const summary=document.getElementById('creatorPublicAdsStatus');
+  if(summary)summary.textContent=result.campaignWarning
+   ?'Statut et note enregistrés. Les informations de campagne restent à vérifier.'
+   :'Déjà enregistré : le statut et la note Créateur sont à jour.';
+ }catch(error){
+  console.error('[COMPTIVA Créateur] Modification demande PUB',error);
+  button.textContent='Erreur — réessayer';
+  const summary=document.getElementById('creatorPublicAdsStatus');
+  if(summary)summary.textContent='Modification impossible : '+(error.message||'erreur inconnue');
+ }finally{
+  button.disabled=false;
+  if(button.textContent==='Enregistrement…')button.textContent=original;
+ }
+}
+function krediTrackMerchant(user){if(!user||!user.uid||user.uid===KREDI_CREATOR_UID||!krediStore)return;const name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');krediStore.collection('merchantDirectory').doc(user.uid).set({uid:user.uid,email:user.email||'',displayName:name,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(e=>console.warn('[COMPTIVA] Inscription au répertoire commerçant non confirmée :',e));}
+function krediUseAccountStore(uid){STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid;db=loadDB();if(!db||typeof db!=='object'||Array.isArray(db))db={};['sales','clients','debts','payments','purchases','expenses','products'].forEach(key=>{if(!Array.isArray(db[key]))db[key]=[];else db[key]=db[key].filter(row=>row&&typeof row==='object'&&!Array.isArray(row))});subscription=loadSubscription();if(!subscription||typeof subscription!=='object'||Array.isArray(subscription))subscription={};if(!Array.isArray(subscription.requests))subscription.requests=[];if(!subscription.paymentSettings||typeof subscription.paymentSettings!=='object')subscription.paymentSettings={number:'',name:''};}
+function krediRemoteDBIsStructurallyValid(data){
+  if(!data||typeof data!=='object'||Array.isArray(data))return false;
+  if(data.profile!==undefined&&(!data.profile||typeof data.profile!=='object'||Array.isArray(data.profile)||Object.keys(data.profile).some(key=>!['name','phone','address','updatedAt'].includes(key))||['name','phone','address','updatedAt'].some(key=>data.profile[key]!==undefined&&typeof data.profile[key]!=='string')))return false;
+  const base=krediEmptyDB();
+  for(const key of Object.keys(base)){
+    if(data[key]!==undefined&&!Array.isArray(data[key]))return false;
+    const seen=new Set();
+    for(const row of data[key]||[]){
+      if(!row||typeof row!=='object'||Array.isArray(row))return false;
+      if(row.id!==undefined){
+        if(typeof row.id!=='string'||!row.id.trim()||seen.has(row.id))return false;
+        seen.add(row.id);
+      }
+    }
+  }
+  return true;
+}
+function krediRemoteDBIsFinanciallyValid(data){
+  if(!krediRemoteDBIsStructurallyValid(data))return false;
+  const rows=key=>Array.isArray(data[key])?data[key]:[];
+  const finite=(value,min=0)=>typeof value==='number'&&Number.isFinite(value)&&value>=min;
+  const clients=new Set(rows('clients').map(x=>x.id).filter(Boolean));
+  const debts=new Map(rows('debts').filter(x=>x.id).map(x=>[x.id,x]));
+  const sales=new Map(rows('sales').filter(x=>x.id).map(x=>[x.id,x]));
+  const products=new Set(rows('products').map(x=>x.id).filter(Boolean));
+  const paidByDebt=new Map(),linkedSales=new Set();
+  for(const sale of rows('sales')){
+    if(!finite(sale.quantity,Number.MIN_VALUE)||!finite(sale.unitPrice,Number.MIN_VALUE)||!finite(sale.total,Number.MIN_VALUE))return false;
+    const isCredit=sale.saleType==='credit'||(sale.creditAmount!==undefined&&Number(sale.creditAmount)>0);
+    const credit=sale.creditAmount!==undefined?Number(sale.creditAmount):(isCredit?Number(sale.total):0);
+    const paid=sale.paidAmount!==undefined?Number(sale.paidAmount):(isCredit?Number(sale.total)-credit:Number(sale.total));
+    if(!Number.isFinite(paid)||!Number.isFinite(credit)||paid<0||credit<0||Math.abs((paid+credit)-Number(sale.total))>1)return false;
+    if(isCredit&&(!sale.clientId||!clients.has(sale.clientId)))return false;
+    if(sale.stockProductId&&!rows('products').some(p=>p.id===sale.stockProductId))return false;
+  }
+  for(const debt of rows('debts')){
+    if(!finite(debt.amount,Number.MIN_VALUE)||!debt.clientId||!clients.has(debt.clientId))return false;
+    if(debt.saleId){
+      const sale=sales.get(debt.saleId);
+      const linkedCredit=sale&&(sale.creditAmount!==undefined?Number(sale.creditAmount):(sale.saleType==='credit'?Number(sale.total):0));
+      const linkedIsCredit=sale&&(sale.saleType==='credit'||(sale.creditAmount!==undefined&&Number(sale.creditAmount)>0));
+      if(!sale||!linkedIsCredit||sale.clientId!==debt.clientId||!Number.isFinite(linkedCredit)||Math.abs(Number(debt.amount)-linkedCredit)>1||linkedSales.has(debt.saleId))return false;
+      linkedSales.add(debt.saleId);
+    }
+  }
+  for(const payment of rows('payments')){
+    if(!finite(payment.amount,Number.MIN_VALUE)||!payment.debtId||!debts.has(payment.debtId))return false;
+    paidByDebt.set(payment.debtId,(paidByDebt.get(payment.debtId)||0)+payment.amount);
+  }
+  for(const [debtId,totalPaid] of paidByDebt)if(!Number.isFinite(totalPaid)||totalPaid>Number(debts.get(debtId).amount))return false;
+  for(const purchase of rows('purchases')){if(!finite(purchase.amount,Number.MIN_VALUE))return false;if(purchase.productId!==undefined&&(typeof purchase.productId!=='string'||!purchase.productId||!products.has(purchase.productId)))return false;if(purchase.quantity!==undefined&&purchase.quantity!==null&&purchase.quantity!==''&&(!Number.isSafeInteger(purchase.quantity)||purchase.quantity<0))return false;}
+  for(const expense of rows('expenses'))if(!finite(expense.amount,Number.MIN_VALUE))return false;
+  for(const product of rows('products'))for(const field of ['quantity','purchasePrice','salePrice','alertAt'])if(product[field]!==undefined&&product[field]!==null&&product[field]!==''&&!finite(product[field]))return false;
+  return true;
+}
+function krediMergeDatabases(localData,remoteData,preferLocal){
+  const base=krediEmptyDB(),out={...base};
+  for(const key of Object.keys(base)){
+    const localRows=Array.isArray(localData&&localData[key])?localData[key]:[];
+    const remoteRows=Array.isArray(remoteData&&remoteData[key])?remoteData[key]:[];
+    const first=preferLocal?remoteRows:localRows;
+    const second=preferLocal?localRows:remoteRows;
+    const map=new Map();
+    for(const item of first){if(!item||typeof item!=='object'||Array.isArray(item))continue;const k=String(item.id||JSON.stringify(item));map.set(k,item)}
+    for(const item of second){if(!item||typeof item!=='object'||Array.isArray(item))continue;const k=String(item.id||JSON.stringify(item));map.set(k,item)}
+    out[key]=Array.from(map.values());
+  }
+  const localProfile=localData&&localData.profile&&typeof localData.profile==='object'&&!Array.isArray(localData.profile)?localData.profile:null;
+  const remoteProfile=remoteData&&remoteData.profile&&typeof remoteData.profile==='object'&&!Array.isArray(remoteData.profile)?remoteData.profile:null;
+  out.profile=preferLocal?(localProfile||remoteProfile||null):(remoteProfile||localProfile||null);
+  return out;
+}
+async function krediInitFirebase(){try{
+  // V16 : ne jamais laisser l'écran de connexion attendre indéfiniment le chargement des SDK.
+  // La promesse du chargeur est bornée ; en cas d'échec, l'écran affiche un diagnostic exploitable.
+  if(window.__comptivaFirebaseSdkReady){
+    krediStatus('Chargement sécurisé de Firebase…');
+    await Promise.race([
+      window.__comptivaFirebaseSdkReady,
+      new Promise((_,reject)=>setTimeout(()=>reject(new Error('firebase-sdk-startup-timeout: les scripts Firebase n’ont pas répondu après 10 secondes. Vérifiez la connexion Internet, le bloqueur de contenu et le réseau utilisé.')),10000))
+    ]);
+  }
+  if(window.krediSdkLoadError){krediStatus('Chargement Firebase impossible : '+window.krediSdkLoadError+'. Rechargez la page après vérification du réseau.');return}
+  // Authentication doit rester indépendante de Firestore : une panne du SDK
+  // Firestore ne doit jamais empêcher l'ouverture d'une session commerçant.
+  if(window.krediSdkLoadError){krediStatus(window.krediSdkLoadError);return}
+  if(!window.firebase||!firebase.apps||!firebase.initializeApp||!firebase.auth){
+    krediStatus('Firebase App ou Authentication indisponible. Vérifiez le chargement du SDK et Internet.');return;
+  }
+  if(!firebase.apps.length)firebase.initializeApp(krediFirebaseConfig);
+  krediAuth=firebase.auth();
+  if(!krediAuth||typeof krediAuth.onAuthStateChanged!=='function'){
+    krediStatus('Firebase Authentication est chargé, mais son service Auth est indisponible.');return;
+  }
+  // V15 : ne jamais attendre setPersistence avant d'enregistrer onAuthStateChanged.
+  // L'ancien ordre V14 pouvait retarder le démarrage de l'écouteur Auth.
+  // La préparation SESSION est lancée en arrière-plan et bornée à 5 secondes.
+  krediStore=null;
+  window.krediAuthPersistence='SESSION_PENDING';
+  krediStatus('Firebase Auth initialisé · écoute de session en cours…');
+  window.krediAuthPersistencePromise=Promise.resolve();
+  if(firebase.auth.Auth && firebase.auth.Auth.Persistence && typeof krediAuth.setPersistence==='function'){
+    window.krediAuthPersistencePromise=Promise.race([
+      krediAuth.setPersistence(firebase.auth.Auth.Persistence.SESSION),
+      new Promise((_,reject)=>setTimeout(()=>reject(new Error('auth-persistence-timeout')),5000))
+    ]).then(()=>{
+      window.krediAuthPersistence='SESSION';
+      krediStatus('Persistance SESSION prête · Firebase Auth disponible.');
+    }).catch(persistenceError=>{
+      console.warn('[COMPTIVA V15] Persistance SESSION non confirmée ; Auth continue.',persistenceError);
+      window.krediAuthPersistence='SESSION_FALLBACK';
+      krediStatus('Firebase Auth chargé · persistance non confirmée, diagnostic en cours…');
+    });
+  }else{
+    window.krediAuthPersistence='DEFAULT';
+  }
+  let krediAuthStateReceived=false;
+  // Invalide les traitements Auth précédents si la session change pendant une attente asynchrone.
+  let krediAuthGeneration=0;
+  const krediAuthWaitTimer=setTimeout(()=>{
+    if(!krediAuthStateReceived){
+      let storageState='inconnu';
+      try{const testKey='__comptiva_storage_test__';localStorage.setItem(testKey,'1');localStorage.removeItem(testKey);storageState='localStorage-ok'}catch(storageError){storageState='localStorage-bloque-'+(storageError&&storageError.name||'erreur')}
+      const indexedDBState=(typeof indexedDB==='undefined')?'indisponible':'disponible';
+      const onlineState=(typeof navigator!=='undefined'&&typeof navigator.onLine==='boolean')?(navigator.onLine?'oui':'non'):'inconnu';
+      const sdkVersion=(window.firebase&&firebase.SDK_VERSION)||'inconnue';
+      const currentUserState=(krediAuth&&krediAuth.currentUser)?'session-presente':'aucune-session-lue';
+      const appState=(krediAuth&&krediAuth.app&&krediAuth.app.name)||'inconnue';
+      const diagnostic='auth-state-timeout | SDK='+sdkVersion+' | app='+appState+' | reseau-navigateur='+onlineState+' | '+storageState+' | IndexedDB='+indexedDBState+' | currentUser='+currentUserState;
+      krediStatus('Firebase Auth ne termine pas la lecture initiale de session après 15 secondes. Persistance='+window.krediAuthPersistence+'. '+diagnostic+'. Ce délai survient avant la vérification du mot de passe. Les données locales ne sont pas modifiées. Copiez ce diagnostic.');
+      console.error('[COMPTIVA AUTH DIAGNOSTIC]',diagnostic);
+    }
+  },15000);
+  krediAuth.onAuthStateChanged(async user=>{
+    krediAuthStateReceived=true;
+    clearTimeout(krediAuthWaitTimer);
+    // Firebase peut encore livrer son état initial "déconnecté" pendant
+    // qu'une demande de connexion est en cours. Ne pas renvoyer l'utilisateur
+    // à l'accueil dans ce cas ; vérifier aussi l'état courant de Firebase.
+    const activeUser=user||krediAuth.currentUser||null;
+    if(!activeUser&&krediSignInInFlight){
+      krediStatus('Connexion en cours… vérification de la session Firebase.');
+      return;
+    }
+    const authGeneration=++krediAuthGeneration;
+    krediUser=activeUser;krediCloudReady=false;krediServerReady=false;
+    krediLocalDirty=!!(activeUser&&localStorage.getItem('comptiva_pending_'+activeUser.uid)==='1');
+    if(krediUnsubscribe){krediUnsubscribe();krediUnsubscribe=null}
+    if(!activeUser){STORE='comptiva_guest_v1';SUB_STORE='comptiva_guest_subscription_v1';db=krediEmptyDB();subscription=loadSubscription();krediShowLogin();krediStatus('Connexion sécurisée prête.');return}
+    krediUseAccountStore(activeUser.uid);krediShowApp(activeUser);renderAll();
+    // La session Auth est déjà active. La synchronisation attend Firestore en arrière-plan.
+    if(window.__comptivaFirestoreSdkReady){
+      const firestoreReady=await window.__comptivaFirestoreSdkReady;
+      // Une autre connexion/déconnexion a pu survenir pendant l'attente du SDK.
+      if(authGeneration!==krediAuthGeneration||!krediUser||krediUser.uid!==(activeUser&&activeUser.uid))return;
+      if(!firestoreReady){krediStatus('Compte connecté. Firestore est indisponible : vos données restent sur cet appareil et ne sont pas encore synchronisées.');return}
+    }
+    if(!krediStore && firebase.firestore){
+      try{
+        krediStore=firebase.firestore();
+        krediStore.settings({experimentalAutoDetectLongPolling:true});
+        krediStore.enableNetwork().catch(networkError=>console.warn('[COMPTIVA] Réactivation réseau Firestore :',networkError));
+      }catch(storeError){
+        krediStore=null;
+        console.warn('[COMPTIVA] Firestore indisponible, Authentication continue.',storeError);
+      }
+    }
+    if(!krediStore){
+      krediStatus('Compte connecté. Firestore est indisponible : vos données restent sur cet appareil et ne sont pas encore synchronisées.');
+      return;
+    }
+    if(krediIsCreator()){loadCreatorDirectory();loadCreatorPublicAds()}else{krediTrackMerchant(activeUser);krediLoadMerchantSubscription();}
+    krediStatus('Compte connecté. Vérification des données en ligne…');
+    const activeUid=activeUser.uid;
+    const ref=krediStore.collection('users').doc(activeUid).collection('comptivaData').doc('main');
+    let serverProbeFinished=false;
+    const serverProbeTimer=setTimeout(()=>{
+      if(!krediUser||krediUser.uid!==activeUid||krediServerReady||serverProbeFinished)return;
+      krediCloudReady=false;
+      krediStatus('Compte connecté, mais Firestore ne confirme pas encore le serveur. Données locales conservées. Vérifiez Internet et les règles Firestore.');
+    },12000);
+    ref.get({source:'server'}).then(()=>{
+      serverProbeFinished=true;clearTimeout(serverProbeTimer);
+      if(krediUser&&krediUser.uid===activeUid&&!krediServerReady){
+        krediStatus('Serveur Firestore joignable. Vérification de la synchronisation…');
+      }
+    }).catch(err=>{
+      serverProbeFinished=true;clearTimeout(serverProbeTimer);
+      if(krediUser&&krediUser.uid===activeUid&&!krediServerReady){
+        krediCloudReady=false;
+        krediShowDiagnostic(err,'LECTURE SERVEUR users/'+activeUid+'/comptivaData/main | navigator.onLine='+(navigator.onLine?'true':'false'));
+      }
+    });
+    krediUnsubscribe=ref.onSnapshot({includeMetadataChanges:true},async snap=>{
+      if(!krediUser||krediUser.uid!==activeUid)return;
+      if(snap.metadata&&snap.metadata.fromCache){if(!krediServerReady&&!serverProbeFinished){krediCloudReady=false;krediStatus('Connexion au serveur en cours… Les données locales sont conservées.')}return}
+      clearTimeout(serverProbeTimer);
+      krediServerReady=true;
+      const snapshotData=snap.exists?snap.data():null;
+      const remoteData=snap.exists?(snapshotData&&snapshotData.db):krediEmptyDB();
+      if(!krediRemoteDBIsStructurallyValid(remoteData)){
+        krediCloudReady=false;
+        krediStatus('Données reçues de Firebase dans un format incohérent. Aucune fusion automatique effectuée ; les données locales restent intactes. Une vérification est nécessaire.');
+        console.error('[COMPTIVA] Snapshot Firestore refusé : structure de données invalide.');
+        return;
+      }
+      if(!krediRemoteDBIsFinanciallyValid(remoteData)){
+        krediCloudReady=false;
+        krediStatus('Données financières reçues de Firebase incohérentes (ventes, dettes, remboursements ou stock). Aucune fusion effectuée ; les données locales restent intactes. Vérification nécessaire.');
+        console.error('[COMPTIVA] Snapshot Firestore refusé : incohérence financière détectée.');
+        return;
+      }
+      const localData=loadDB();
+      const hasPending=!!(krediLocalDirty||localStorage.getItem('comptiva_pending_'+activeUid)==='1');
+      const merged=krediMergeDatabases(localData,remoteData,hasPending);
+      const mergedText=JSON.stringify(merged),remoteText=JSON.stringify({...krediEmptyDB(),...remoteData});
+      // Toujours libérer le verrou, même si le stockage local ou le rendu échoue.
+      krediApplyingCloud=true;
+      try{
+        localStorage.setItem(STORE,JSON.stringify(merged));
+        db=merged;
+        try{renderAll()}catch(renderError){
+          console.error('[COMPTIVA] Données synchronisées localement, mais affichage non actualisé :',renderError);
+          krediStatus('Données reçues de Firebase et enregistrées localement. Un rafraîchissement de l’interface est nécessaire.');
+        }
+      }catch(storageError){
+        db=localData;
+        krediCloudReady=false;
+        console.error('[COMPTIVA] Réception Firestore non enregistrée localement :',storageError);
+        krediStatus('Données reçues de Firebase, mais stockage local impossible. Les données locales précédentes sont conservées sur cet appareil.');
+        return;
+      }finally{
+        krediApplyingCloud=false;
+      }
+      if(!snap.exists||mergedText!==remoteText){
+        krediLocalDirty=true;localStorage.setItem('comptiva_pending_'+activeUid,'1');
+        krediStatus('Envoi des données locales vers Firebase…');
+        // Une seule file d’écriture doit gérer les sauvegardes. Éviter qu’un
+        // snapshot lance un .set() concurrent avec une sauvegarde déjà en cours.
+        krediQueueCloudSave();
+        return;
+      }
+      krediCloudReady=true;krediLocalDirty=false;localStorage.removeItem('comptiva_pending_'+activeUid);
+      krediStatus(navigator.onLine?'Connecté · données synchronisées':'Hors connexion · données locales disponibles');renderAll();
+    },err=>{clearTimeout(serverProbeTimer);krediCloudReady=false;krediShowDiagnostic(err,'ECOUTE TEMPS REEL users/'+activeUid+'/comptivaData/main | navigator.onLine='+(navigator.onLine?'true':'false'))});
+  },err=>{
+    krediAuthStateReceived=true;
+    clearTimeout(krediAuthWaitTimer);
+    krediShowDiagnostic(err,'ERREUR AUTHENTICATION');
+  });
+  window.addEventListener('online',()=>{if(krediUser){krediStatus('Internet revenu. Reprise de la synchronisation…');clearTimeout(krediSaveTimer);krediSaveTimer=setTimeout(()=>krediQueueCloudSave(),1200)}});
+  window.addEventListener('offline',()=>{if(krediUser)krediStatus('Hors connexion · les changements restent sur cet appareil.')});
+}catch(e){
+  const detail=(e&&e.code?e.code+' · ':'')+(e&&e.message?e.message:'erreur JavaScript');
+  krediStatus('Connexion sécurisée non initialisée : '+detail+' Les données locales ne sont pas modifiées.');
+  console.error('[COMPTIVA] Initialisation Firebase',e);
+}}
+function krediQueueCloudSave(){
+  if(!krediUser||krediApplyingCloud)return;
+  const uid=krediUser.uid;
+  // Marquer la modification avant de vérifier Firestore : si le SDK ou le réseau
+  // est indisponible, le prochain snapshot serveur doit privilégier les données locales.
+  krediLocalDirty=true;
+  try{localStorage.setItem('comptiva_pending_'+uid,'1')}catch(storageError){
+    console.error('[COMPTIVA] Marqueur de synchronisation local impossible :',storageError);
+    krediCloudReady=false;
+    krediStatus('Données modifiées, mais le navigateur ne peut pas mémoriser la file de synchronisation. Gardez cette page ouverte et vérifiez le stockage.');
+    return;
+  }
+  if(!krediStore){
+    krediCloudReady=false;
+    krediStatus('Données enregistrées sur cet appareil · Firebase indisponible, synchronisation en attente.');
+    return;
+  }
+  clearTimeout(krediSaveTimer);
+  if(!navigator.onLine){krediStatus('Hors connexion · données conservées sur cet appareil. Envoi dès le retour d’Internet.');return}
+  if(!krediServerReady){krediStatus('Données enregistrées sur cet appareil · attente de la connexion Firebase…');krediSaveTimer=setTimeout(()=>{if(krediUser&&krediUser.uid===uid)krediQueueCloudSave()},2500);return}
+  if(krediSaveInFlight)return;
+  krediSaveTimer=setTimeout(async()=>{
+    if(!krediUser||krediUser.uid!==uid||!krediServerReady||!navigator.onLine)return;
+    krediSaveInFlight=true;
+    const payload=JSON.stringify(db);
+    try{
+      await krediStore.collection('users').doc(uid).collection('comptivaData').doc('main').set({db:JSON.parse(payload),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+      if(!krediUser||krediUser.uid!==uid)return;
+      krediLastWrite=payload;
+      if(JSON.stringify(db)===payload){
+        krediLocalDirty=false;krediCloudReady=true;localStorage.removeItem('comptiva_pending_'+uid);
+        krediStatus('Synchronisation réussie · données sauvegardées sur Firebase');
+      }else{
+        krediLocalDirty=true;localStorage.setItem('comptiva_pending_'+uid,'1');
+        krediStatus('Nouvelle modification détectée · envoi en cours…');
+      }
+      renderAll();
+    }catch(e){
+      krediCloudReady=false;krediLocalDirty=true;localStorage.setItem('comptiva_pending_'+uid,'1');
+      krediShowDiagnostic(e,'ECRITURE AUTOMATIQUE users/'+uid+'/comptivaData/main');
+    }finally{
+      krediSaveInFlight=false;
+      // Si la session a changé pendant cette écriture, relancer la file
+      // du compte actuellement actif : son UID sera relu par krediQueueCloudSave().
+      if(krediUser&&krediLocalDirty&&navigator.onLine){clearTimeout(krediSaveTimer);krediSaveTimer=setTimeout(()=>krediQueueCloudSave(),1200)}
+    }
+  },650);
+}
+async function krediTestAuthNetwork(){
+  const email=(document.getElementById('cloudEmail')?.value||'').trim();
+  if(!email){krediAuthMessage('Saisissez votre adresse e-mail avant le test. Aucun mot de passe n’est nécessaire pour ce contrôle.');return}
+  const button=document.getElementById('authNetworkTest');
+  if(button)button.disabled=true;
+  krediAuthMessage('Test du réseau vers Firebase Authentication en cours…',true);
+  const controller=(typeof AbortController!=='undefined')?new AbortController():null;
+  const timer=setTimeout(()=>{if(controller)controller.abort()},12000);
+  try{
+    const endpoint='https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key='+encodeURIComponent(krediFirebaseConfig.apiKey);
+    const response=await fetch(endpoint,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({identifier:email,continueUri:"https://"+krediFirebaseConfig.authDomain+"/"}),
+      signal:controller?controller.signal:undefined,
+      cache:'no-store'
+    });
+    const body=await response.json().catch(()=>({}));
+    if(response.ok){
+      const methods=Array.isArray(body.signinMethods)?body.signinMethods.join(', '):'réponse reçue';
+      krediAuthMessage('TEST RÉUSSI · Firebase Authentication répond (HTTP '+response.status+'). Méthodes : '+methods+'. Le réseau atteint Firebase ; le test ne vérifie pas le mot de passe.',true);
+      krediStatus('Test réseau Auth réussi · HTTP '+response.status+' · connexion du compte à tester séparément.');
+    }else{
+      const detail=(body&&body.error&&body.error.message)||('HTTP '+response.status);
+      krediAuthMessage('FIREBASE RÉPOND MAIS REFUSE LA REQUÊTE · '+detail+' · HTTP '+response.status+'. Le réseau fonctionne ; la configuration/API key doit être vérifiée.');
+      krediStatus('Test réseau Auth : réponse Firebase HTTP '+response.status+' · '+detail);
+    }
+  }catch(error){
+    const detail=error&&error.name==='AbortError'?'délai dépassé après 12 secondes':(error&&error.message||String(error));
+    krediAuthMessage('TEST RÉSEAU ÉCHOUÉ · '+detail+'. Aucun mot de passe n’a été envoyé. Vérifiez le réseau ou le blocage de identitytoolkit.googleapis.com.');
+    krediStatus('Test réseau Firebase Auth échoué · '+detail);
+  }finally{
+    clearTimeout(timer);
+    if(button)button.disabled=false;
+  }
+}
+
+function krediHandleLoginClick(){
+  const email=document.getElementById('cloudEmail');
+  const password=document.getElementById('cloudPassword');
+  if(!email||!password){krediAuthMessage('Formulaire de connexion indisponible. Rechargez la page.');return}
+  if(!email.value.trim()||!password.value){krediAuthMessage('Saisissez votre adresse e-mail et votre mot de passe.');return}
+  krediAuthMessage('Demande de connexion envoyée à Firebase…',true);
+  if(krediAuthMode==='signup')krediSignUp();else krediSignIn();
+}
+let krediSignInInFlight=false;
+async function krediSignIn(){
+  if(krediSignInInFlight)return;
+  if(!krediAuth){krediAuthMessage('Le service de connexion n’est pas encore prêt. Attendez le message de connexion sécurisée puis réessayez.');return}
+  const emailInput=document.getElementById('cloudEmail'),passwordInput=document.getElementById('cloudPassword');
+  const email=emailInput?emailInput.value.trim().toLowerCase():'',password=passwordInput?passwordInput.value:'';
+  if(!email||!password){krediAuthMessage('Saisissez votre adresse e-mail et votre mot de passe.');return}
+  const b=document.getElementById('authSubmit'),form=document.getElementById('authForm');
+  krediSignInInFlight=true;
+  if(b){b.disabled=true;b.setAttribute('aria-busy','true')}
+  if(form)form.setAttribute('aria-busy','true');
+  krediAuthMessage('Connexion sécurisée en cours…',true);
+  try{
+    // Attendre la fin réelle du réglage de persistance avant d'envoyer
+    // les identifiants : ne pas lancer deux opérations Auth en concurrence.
+    if(window.krediAuthPersistencePromise)await window.krediAuthPersistencePromise;
+    const authRequest=krediAuth.signInWithEmailAndPassword(email,password);
+    let authRequestTimer;
+    const credential=await Promise.race([
+      authRequest,
+      new Promise((_,reject)=>{
+        authRequestTimer=setTimeout(()=>{
+          const error=new Error('Firebase Authentication ne répond pas après 20 secondes. Vérifiez Internet et le chargement du service identitytoolkit.googleapis.com, puis rechargez la page.');
+          error.code='auth/request-timeout';
+          reject(error);
+        },20000);
+      })
+    ]).finally(()=>clearTimeout(authRequestTimer));
+    if(!credential||!credential.user)throw Object.assign(new Error('Firebase n’a pas retourné de compte utilisateur.'),{code:'auth/no-user'});
+    // L'écouteur onAuthStateChanged est l'unique responsable de l'ouverture
+    // du tableau de bord et du chargement des données. Ne pas initialiser ici
+    // une deuxième fois l'interface : cela provoquait deux renderAll concurrents.
+    krediUser=credential.user;
+    krediAuthMessage('Connexion réussie. Ouverture de votre commerce…',true);
+    krediStatus('Compte connecté. Vérification de la synchronisation en ligne…');
+  }catch(e){
+    console.error('[COMPTIVA] Échec de connexion Firebase Auth :',e);
+    krediAuthMessage(krediFriendlyError(e)+' (code : '+(e&&e.code||'inconnu')+')');
+    krediStatus('Connexion non confirmée. Vos données locales sont conservées.');
+  }finally{
+    krediSignInInFlight=false;
+    if(b){b.disabled=false;b.removeAttribute('aria-busy')}
+    if(form)form.removeAttribute('aria-busy');
+  }
+}
+async function krediSignUp(){if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}const b=document.getElementById('authSubmit');if(b)b.disabled=true;krediAuthMessage('Création du compte en cours…',true);try{const credential=await krediAuth.createUserWithEmailAndPassword(email,password);if(credential&&credential.user){krediUser=credential.user;krediAuthMessage('Compte créé. Ouverture de votre espace…',true)}}catch(e){console.error('[COMPTIVA] Échec de création du compte Firebase Auth :',e);krediAuthMessage(krediFriendlyError(e))}finally{if(b)b.disabled=false}}
+async function krediForgotPassword(){if(!krediAuth){krediAuthMessage('Firebase n’est pas encore chargé.');return}const email=document.getElementById('cloudEmail').value.trim();if(!email){krediAuthMessage('Saisissez votre adresse e-mail pour recevoir le lien de réinitialisation.');return}try{await krediAuth.sendPasswordResetEmail(email);krediAuthMessage('Un lien de réinitialisation a été envoyé si ce compte existe.',true)}catch(e){krediAuthMessage(krediFriendlyError(e))}}
+async function krediSignOut(){if(!krediAuth){krediStatus('Firebase n’est pas initialisé.');return}if(!confirm('Voulez-vous vous déconnecter de votre compte Comptiva ?'))return;try{if(krediSaveTimer)clearTimeout(krediSaveTimer);localStorage.setItem(STORE,JSON.stringify(db));await krediAuth.signOut()}catch(e){alert('Déconnexion impossible : '+krediFriendlyError(e))}}
+window.addEventListener('error',event=>{if(event&&event.message&&event.message!=='Script error.')krediStatus('Erreur JavaScript : '+event.message)});
+// Le formulaire est relié immédiatement, sans attendre le retour du listener Firebase.
+const krediLoginForm=document.getElementById('authForm');
+if(krediLoginForm && !krediLoginForm.dataset.comptivaSubmitBound){
+  krediLoginForm.dataset.comptivaSubmitBound='1';
+  krediLoginForm.addEventListener('submit',function(event){
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const email=document.getElementById('cloudEmail');
+    const password=document.getElementById('cloudPassword');
+    if(!email||!password||!email.value.trim()||!password.value){
+      krediAuthMessage('Saisissez votre adresse e-mail et votre mot de passe.');
+      if(email&&!email.value.trim())email.focus();else if(password)password.focus();
+      return;
+    }
+    if(location.protocol==='file:'){
+      krediAuthMessage('Cette copie est ouverte comme fichier local. La connexion Firebase exige une adresse HTTPS publiée. Ouvrez la version du site COMPTIVA après publication.');
+      krediStatus('Connexion impossible depuis file:// : ouvrez COMPTIVA avec une adresse HTTPS.');
+      return;
+    }
+    if(!krediAuth){
+      krediAuthMessage('Firebase Authentication n’est pas encore prêt. Attendez le message « Connexion sécurisée prête », puis réessayez.');
+      krediStatus('Connexion non démarrée : Firebase Authentication n’est pas prêt.');
+      return;
+    }
+    if(krediAuthMode==='signup')krediSignUp();else krediSignIn();
+  },true);
+}
+// Affiche le mode de connexion dès l’ouverture, même si Firebase tarde à répondre.
+krediSetAuthMode('signin');
+
+let krediFirebaseInitStarted=false;
+function krediStartFirebaseOnce(){
+  if(krediFirebaseInitStarted)return;
+  if(location.protocol==='file:'){krediStatus('Fichier local détecté : pour utiliser Firebase, COMPTIVA doit être ouvert depuis une adresse HTTPS publiée.');}
+  krediFirebaseInitStarted=true;
+  krediInitFirebase().catch(e=>{
+    krediStatus('Initialisation COMPTIVA impossible : '+(e&&e.code?e.code+' · ':'')+(e&&e.message||String(e||'erreur inconnue')));
+  });
+  setTimeout(()=>{
+    if(!krediAuth){
+      krediStatus(window.krediSdkLoadError||'Firebase Auth ne répond pas. Vérifiez Internet et rechargez COMPTIVA.');
+    }
+  },15000);
+}
+if(document.readyState==='complete')krediStartFirebaseOnce();
+else window.addEventListener('load',krediStartFirebaseOnce,{once:true});
+</script>
+</body>
+</html>
