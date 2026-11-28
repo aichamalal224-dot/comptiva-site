@@ -754,7 +754,7 @@ assert.equal(validateStockTransferReceiptEvent(
   bundle, 'seller-B', dispatchedTransfer, partialReceipt1, [],
   { ...destinationStockSnapshot, quantity: Number.MAX_SAFE_INTEGER },
   '2026-11-27T14:03:00.000Z'
-).reason, 'destination_stock_overflow', 'destination stock overflow is rejected');
+).reason, 'invalid_destination_stock_snapshot', 'stock above the safe 0.01 precision range is rejected');
 const reminderTransfer = {
   ...dispatchedTransfer, expectedAt: '2026-11-27T13:00:00.000Z', status: 'in_transit'
 };
@@ -1226,7 +1226,7 @@ assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   { ...firstPurchaseReceipt, id: 'receipt-overflow', idempotencyKey: 'key-overflow' },
   [], { ...purchaseStockSnapshot, quantity: Number.MAX_SAFE_INTEGER },
   '2026-11-28T10:06:00.000Z').reason,
-  'purchase_receipt_quantity_overflow', 'stock increment cannot exceed safe integer range');
+  'purchase_receipt_stock_mismatch', 'stock above the safe 0.01 precision range is rejected');
 
 // Cancellation after a later stock transfer restores the original sale store only.
 const cancellableStockSale = {
@@ -1281,7 +1281,7 @@ assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
   cancellableStockSale, cancellationForStock,
   { ...originalStoreStock, quantity: Number.MAX_SAFE_INTEGER },
   null, [], '2026-11-28T10:07:00.000Z').reason,
-  'sale_cancellation_stock_overflow', 'cancellation cannot overflow stock quantity');
+  'invalid_sale_cancellation_stock_fields', 'stock above the safe 0.01 precision range is rejected');
 
 // Cancellation stock journal must match the exact cancellation and original sale.
 const cancellationMovement = {
@@ -1452,7 +1452,7 @@ assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
 assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
   firstReturn, [], [], { ...returnStock, quantity: Number.MAX_SAFE_INTEGER },
   '2026-11-28T10:06:00.000Z').reason,
-  'sale_return_stock_overflow', 'return stock increment cannot overflow safe integer range');
+  'sale_return_stock_mismatch', 'stock above the safe 0.01 precision range is rejected');
 const creditSaleForReturn = {
   ...saleForReturn, id: 'sale-credit-return', saleType: 'credit',
   paidAmount: 0, creditAmount: 30000, method: 'Crédit client', clientId: 'client-1'
