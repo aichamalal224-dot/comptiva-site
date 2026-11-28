@@ -193,3 +193,6 @@ Correction complémentaire (28 novembre 2026) : le validateur de décrément de 
 ## Correction — ordre chronologique des retours (28 novembre 2026)
 
 Le validateur refuse désormais un historique qui contient un retour daté après le retour en cours de validation, même si les deux dates restent antérieures à l'heure de référence. Cela empêche de valider un nouvel événement « plus ancien » en présence d'un événement ultérieur déjà enregistré. Un test de non-régression couvre ce cas. Le backend doit toujours charger l'historique complet depuis Firestore et sérialiser les retours concurrents dans une transaction ; ce contrôle JavaScript seul ne prévient pas les courses entre appareils.
+
+
+**Vérification après correction chronologique (28 novembre 2026) :** 464 assertions réussies dans le harnais JavaScript isolé (shim de compatibilité pour les assertions et `structuredClone`). Le compteur de sortie du fichier de test a été aligné sur le nombre réellement exécuté. Aucun test navigateur, Node natif, Firebase Emulator, transaction Firestore ou multi-appareils n'a été exécuté.
