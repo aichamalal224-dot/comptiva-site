@@ -1219,7 +1219,8 @@ const originalStoreStock = {
   organizationId: 'org-1', storeId: 'store-A', productId: 'product-1', quantity: 4
 };
 const cancellationStockCheck = validateSaleCancellationStock(bundle, 'owner-1',
-  cancellableStockSale, cancellationForStock, originalStoreStock);
+  cancellableStockSale, cancellationForStock, originalStoreStock,
+  null, [], '2026-11-28T10:07:00.000Z');
 assert.equal(cancellationStockCheck.valid, true, 'owner can prevalidate stock restoration for cancellation');
 assert.equal(cancellationStockCheck.restoredToStoreId, 'store-A',
   'cancelled sale stock returns to original sale store after later transfer');
@@ -1245,14 +1246,15 @@ assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
   'stock cancellation requires a valid prior-return history array');
 assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
   cancellableStockSale, { ...cancellationForStock, storeId: 'store-B' },
-  originalStoreStock).reason,
+  originalStoreStock, null, [], '2026-11-28T10:07:00.000Z').reason,
   'invalid_sale_cancellation_stock_fields', 'cancellation cannot restore to a different store');
 assert.equal(validateSaleCancellationStock(bundle, 'seller-A',
   cancellableStockSale, { ...cancellationForStock, createdBy: 'seller-A' },
   originalStoreStock).valid, false, 'seller cannot restore stock through owner cancellation');
 assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
   cancellableStockSale, cancellationForStock,
-  { ...originalStoreStock, quantity: Number.MAX_SAFE_INTEGER }).reason,
+  { ...originalStoreStock, quantity: Number.MAX_SAFE_INTEGER },
+  null, [], '2026-11-28T10:07:00.000Z').reason,
   'sale_cancellation_stock_overflow', 'cancellation cannot overflow stock quantity');
 
 // Cancellation stock journal must match the exact cancellation and original sale.
