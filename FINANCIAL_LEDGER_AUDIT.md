@@ -79,3 +79,8 @@ Cette correction est locale à l'affichage du rapport. Elle ne modifie ni les en
 L'export CSV inclut maintenant une ligne distincte pour chaque remboursement, avec le client, le montant, le moyen de paiement et la date. Avant de générer le fichier, l'application contrôle les registres de dette et l'ensemble des remboursements ; si une dette est incohérente, si un remboursement est orphelin ou si l'historique présente un doublon, l'export est interrompu avec un message explicite plutôt que de produire un relevé financier incomplet ou trompeur. Les remboursements restent des lignes d'événements séparées des ventes : ils ne sont pas ajoutés au chiffre d'affaires des ventes.
 
 Vérification effectuée : relecture du code GitHub après écriture et contrôle statique de la présence des gardes et des lignes de remboursement. Aucun export réel dans un navigateur, test automatisé, test Firebase ou test multi-appareils n'a été exécuté.
+
+
+## Complément — chronologie des retours de vente (28 novembre 2026)
+
+Le validateur de retour exige désormais une date de création valide pour la vente d'origine et refuse tout retour, nouveau ou historique, horodaté avant cette vente. Deux assertions de régression couvrent le retour courant antidaté et un retour historique antérieur à la vente. Cela évite de valider un remboursement/retour impossible dans l'ordre des événements. Le contrôle reste un pré-contrôle pur : la date de vente et les retours doivent être relus depuis le stockage fiable, et la transaction serveur doit imposer les mêmes invariants.
