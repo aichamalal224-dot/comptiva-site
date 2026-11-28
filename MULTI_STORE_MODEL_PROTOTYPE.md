@@ -135,3 +135,18 @@ Ce point est une incompatibilité confirmée par lecture du code ; il n’est pa
 Trois garde-fous supplémentaires confirment que le prototype refuse explicitement une vente de 1,5 unité, un ajustement de stock de 0,5 et un mouvement de stock de -0,5. Ils complètent les contrôles déjà présents sur les transferts, réceptions et retours.
 
 Ces tests ne déclarent pas les quantités décimales prises en charge : ils empêchent qu'une partie du modèle les accepte par accident alors que les calculs et autres validations restent entiers. La politique de précision et d'arrondi doit être définie avant une prise en charge complète. Les montants financiers en GNF restent distincts des quantités physiques.
+
+ 
+## Audit quantités décimales — primitives préparatoires (28 novembre 2026)
+
+Ajout de primitives pures de quantité à précision fixe de 0,01 unité :
+- conversion quantité ↔ centièmes entiers ;
+- validation des valeurs finies, non négatives/positives selon le contexte et limitées à deux décimales ;
+- addition, soustraction et comparaison via les centièmes entiers, afin d'éviter les erreurs binaires telles que 0,1 + 0,2 ;
+- rejet des dépassements de capacité des entiers sûrs.
+
+Les montants financiers en GNF restent distincts et ne sont pas convertis par ces fonctions.
+
+**Limite importante :** ces primitives sont ajoutées et testées, mais les validateurs métier existants n'ont pas encore tous été migrés vers elles. Le blocage de compatibilité des quantités décimales dans les opérations multi-magasin reste donc ouvert. Ne pas connecter le prototype aux ventes, achats, retours, transferts ou ajustements de stock avant cette migration complète et ses tests de bout en bout.
+
+Exécution dans un environnement JavaScript isolé avec shim de compatibilité pour les assertions : 449 assertions vérifiées. Cela ne constitue pas un test navigateur, Node natif, Firebase Emulator, Firestore ou multi-appareils.
