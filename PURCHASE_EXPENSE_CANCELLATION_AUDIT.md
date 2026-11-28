@@ -237,3 +237,18 @@ Aucun changement Firebase, fusion ou déploiement n'a été effectué.
 **Tests exécutés sur cette passe :** compilation syntaxique des deux scripts inline via le moteur JavaScript (2/2 réussis) ; tests isolés du validateur de rapport achats/dépenses (5/5 réussis : quantité fractionnaire acceptée, quantité négative refusée, montant non entier refusé, identifiants dupliqués refusés, total de dépenses calculé). Ces tests isolés ne remplacent pas un test complet du formulaire dans un navigateur ni un test Firebase.
 
 Le journal de caisse complet, les annulations atomiques et la synchronisation multi-appareils restent non implémentés/non validés. Aucun changement Firebase, fusion ou déploiement.
+
+
+## Revue complémentaire du flux réel dans index.html — 28 novembre 2026
+
+La lecture ciblée des fonctions de rendu et de sauvegarde confirme :
+
+- Les tableaux Ventes, Achats, Dépenses, Remboursements, Dettes et Stock ne présentent pas de commande d'annulation/suppression pour les enregistrements inspectés. Aucune fonction de suppression/annulation des ventes, achats, dépenses, remboursements ou produits n'a été trouvée dans le script principal.
+- Une vente décrémente directement le stock du produit trouvé par nom et crée éventuellement une dette liée à la vente. Un achat reconnu par nom augmente directement le stock. Ces effets sont enregistrés dans le même instantané local global ; aucun journal de mouvements append-only ne permet de reconstituer indépendamment l'historique du stock.
+- Les remboursements ajoutent un enregistrement de paiement, mais aucun parcours de remboursement/contre-écriture financière n'est disponible.
+
+**Décision de correction :** ne pas ajouter un bouton « Annuler » qui supprimerait ou modifierait simplement les lignes. Une annulation isolée risquerait de laisser une dette, un remboursement ou le stock dans un état incohérent. Le prototype de validation existant n'est pas branché à l'application et ne réalise aucune transaction. La correction sûre exige d'abord un backend transactionnel et un journal immuable : événement d'annulation lié à l'opération initiale, motif, auteur, date serveur, clé d'idempotence, contre-mouvement de stock et contre-écriture de caisse/dette selon le cas.
+
+**Écart à réconcilier dans les spécifications :** le formulaire principal autorise maintenant des quantités d'achat décimales (compatibles avec les stocks au poids/volume), tandis que des validations du prototype/document plus ancien décrivent encore des quantités entières. Ne pas réactiver ces validateurs tels quels sans décider explicitement quelles unités de stock acceptent des fractions et harmoniser schéma, tests et interface.
+
+Aucun flux de suppression ou d'annulation n'a été ajouté dans cette passe afin de ne pas créer une fausse sécurité. Aucune donnée n'a été touchée.
