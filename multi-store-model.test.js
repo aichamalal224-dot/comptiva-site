@@ -1443,6 +1443,10 @@ assert.equal(returnCheck.valid, true, 'owner can prevalidate a valid paid-sale r
 assert.equal(returnCheck.remainingReturnableQuantity, 2, 'return tracks remaining returnable quantity');
 assert.equal(returnCheck.refundedAfter, 10000, 'return tracks cumulative cash refund');
 assert.equal(returnCheck.resultingStockQuantity, 6, 'only resellable returned units re-enter stock');
+const decimalBaselineReturn = validateSaleReturn(bundle, 'owner-1', saleForReturn,
+  firstReturn, [], [], { ...returnStock, quantity: 0.1 }, '2026-11-28T10:06:00.000Z');
+assert.equal(decimalBaselineReturn.resultingStockQuantity, 1.1,
+  'return stock restoration uses fixed-point arithmetic on decimal baseline stock');
 assert.equal(returnCheck.fullyReturned, false, 'partial return leaves sale returnable balance');
 const secondReturn = {
   ...firstReturn, id: 'return-2', idempotencyKey: 'return-key-2',
