@@ -112,3 +112,15 @@ La relecture du validateur `validateDebtPayment` a révélé que la comparaison 
 Correction enregistrée sur la branche d'audit : l'horodatage proposé et l'heure de référence sont maintenant analysés et validés avant le parcours de l'historique. Le contrôle chronologique compare ensuite chaque paiement antérieur à cet horodatage déjà validé. Le test existant du remboursement partiel avec un paiement historique couvre le chemin qui déclenchait cette erreur, et le cas d'antidatage reste présent.
 
 **Statut :** correction enregistrée dans le helper isolé ; test présent mais non exécuté dans cet environnement. Aucun changement dans `index.html`, aucun branchement au flux de production, aucune transaction Firestore et aucun déploiement. La transaction serveur reste indispensable pour prévenir les paiements concurrents et garantir l'écriture atomique du paiement, du solde et du mouvement de caisse.
+
+## Intégration ciblée dans l'application — 28 novembre 2026
+
+Une correction limitée a été intégrée directement au flux de saisie de `index.html` :
+
+- Une nouvelle dette doit maintenant avoir un montant GNF entier sûr et positif ; les décimales et valeurs hors plage sont refusées avant l'enregistrement.
+- La date de création et, si renseignée, la date d'échéance doivent être des dates calendaires valides.
+- Un remboursement doit avoir une date calendaire valide avant son ajout à l'historique ; une date invalide est refusée avant la sauvegarde et l'actualisation de la caisse.
+
+Cette intégration utilise le schéma historique réel de l'application (`date`, `debtId`, sans les métadonnées organisation/magasin/auteur du prototype). Elle ne branche donc pas artificiellement `validateDebtPayment` ni `validateDebtPaymentReversal` sur des données incompatibles.
+
+**Non intégré / encore bloquant :** clés d'idempotence durables, auteur et provenance magasin, workflow d'annulation/remboursement, mise à jour atomique dette + paiement + caisse, et protection contre deux appareils qui enregistrent en même temps. Le modèle Firestore actuel reste un document global par UID. Les tests navigateur, multi-appareils et Firebase Emulator ne sont pas exécutés.
