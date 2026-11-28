@@ -179,3 +179,10 @@ Cette validation empêche l'import automatique d'un snapshot contenant un achat 
 **Risque de synchronisation toujours présent :** le document `users/{uid}/comptivaData/main` contient encore la base entière. La fusion locale/distante réunit les lignes par identifiant et choisit une version selon la priorité locale/distante ; elle n'a ni versionnement par enregistrement, ni résolution de conflit métier, ni tombstones de suppression, ni transaction serveur. Une suppression locale peut donc être réintroduite par une copie distante plus ancienne ; deux appareils modifiant le même enregistrement peuvent s'écraser ; des mises à jour concurrentes du stock peuvent perdre une opération. Les correctifs actuels ne doivent pas être présentés comme une synchronisation multi-appareils transactionnelle.
 
 Vérification : contrôle statique de la nouvelle condition de validation. Aucun test automatisé, Firebase Emulator, test réseau concurrent ou test multi-appareils n'a été exécuté.
+
+
+## Correction — permissions exactes des événements d'achat et de dépense (28 novembre 2026)
+
+Le contrôle des événements d'audit associait `purchase.created` à `purchases:read` et `expense.created` à `expenses:read`. Cette correspondance était sémantiquement incorrecte : la création doit être autorisée par `purchases:create` ou `expenses:create`, tandis que les événements de lecture (si ajoutés ultérieurement) relèvent des permissions de lecture. Le mapping du validateur est corrigé pour les deux actions de création.
+
+Cette correction porte uniquement sur le contrat JavaScript du modèle. Elle ne modifie ni les droits Firestore, ni les données, ni les flux de l'application principale. Aucun test automatisé ni test Firebase n'a été exécuté dans cette étape.
