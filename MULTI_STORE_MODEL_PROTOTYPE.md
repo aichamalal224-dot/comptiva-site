@@ -150,3 +150,27 @@ Les montants financiers en GNF restent distincts et ne sont pas convertis par ce
 **Limite importante :** ces primitives sont ajoutées et testées, mais les validateurs métier existants n'ont pas encore tous été migrés vers elles. Le blocage de compatibilité des quantités décimales dans les opérations multi-magasin reste donc ouvert. Ne pas connecter le prototype aux ventes, achats, retours, transferts ou ajustements de stock avant cette migration complète et ses tests de bout en bout.
 
 Exécution dans un environnement JavaScript isolé avec shim de compatibilité pour les assertions : 449 assertions vérifiées. Cela ne constitue pas un test navigateur, Node natif, Firebase Emulator, Firestore ou multi-appareils.
+
+
+## Migration métier partielle des quantités décimales (28 novembre 2026)
+
+Migration vers les primitives de précision fixe (0,01) dans les opérations suivantes :
+- création et débit de transferts, contrôle du stock source ;
+- réception partielle de transferts, ventilation accepté/refusé/endommagé et cumul de l'historique ;
+- décrément de stock lors d'une vente ;
+- création d'achat et réceptions partielles d'achat ;
+- seuils d'alerte de stock ;
+- mouvements de stock et liens de mouvements avec ventes, transferts et réceptions ;
+- ajustements manuels de stock.
+
+Les calculs de stock migrés utilisent les conversions en centièmes entiers pour les additions, soustractions et comparaisons sensibles aux erreurs binaires. Les montants financiers restent en GNF entiers.
+
+Tests ajoutés : débit de transfert 1,50 sur 2,50 ; vente de 1,50 sur 8,00 ; réception partielle de transfert 0,30 (0,20 accepté, 0,10 refusé) ; réception d'achat 1,50 ; ajustement de stock 0,50. L'exécution isolée passe avec **456 assertions**.
+
+**Travail restant avant intégration :**
+- les retours clients et leur ventilation de quantités endommagées/remises en stock nécessitent une migration complète ; les calculs de montant GNF par quantité décimale doivent être définis et arrondis explicitement ;
+- annulation de vente et restauration de stock restent à migrer entièrement ;
+- vérifier tous les validateurs, les données historiques et les opérations UI/API ;
+- tests natifs, navigateur, Firebase Emulator, Firestore transactionnelle et multi-appareils non exécutés.
+
+Ne pas connecter le prototype au flux de production tant que les opérations restantes ne sont pas migrées et testées de bout en bout.
