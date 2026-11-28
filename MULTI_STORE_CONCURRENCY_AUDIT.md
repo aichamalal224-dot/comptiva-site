@@ -186,3 +186,8 @@ Vérification : contrôle statique de la nouvelle condition de validation. Aucun
 Le contrôle des événements d'audit associait `purchase.created` à `purchases:read` et `expense.created` à `expenses:read`. Cette correspondance était sémantiquement incorrecte : la création doit être autorisée par `purchases:create` ou `expenses:create`, tandis que les événements de lecture (si ajoutés ultérieurement) relèvent des permissions de lecture. Le mapping du validateur est corrigé pour les deux actions de création.
 
 Cette correction porte uniquement sur le contrat JavaScript du modèle. Elle ne modifie ni les droits Firestore, ni les données, ni les flux de l'application principale. Aucun test automatisé ni test Firebase n'a été exécuté dans cette étape.
+
+
+### Couverture de non-régression ajoutée
+
+Le fichier `multi-store-model.test.js` contient maintenant trois assertions ciblées supplémentaires : le patron peut produire un événement `purchase.created`, un vendeur ne peut pas produire cet événement, et la création `expense.created` du patron est explicitement couverte. Ces tests vérifient le mapping des permissions corrigé ci-dessus. Ils ont été ajoutés au fichier, mais leur exécution Node n'a pas été confirmée dans cette étape.
