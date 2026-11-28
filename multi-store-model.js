@@ -1655,6 +1655,7 @@ function validateSaleReturnMovementLink(returnRecord, movement) {
       !nonEmptyString(returnRecord.organizationId) ||
       !nonEmptyString(returnRecord.storeId) ||
       !nonEmptyString(returnRecord.productId) ||
+      !Number.isFinite(Date.parse(returnRecord.createdAt)) ||
       !Number.isSafeInteger(returnRecord.restockQuantity) ||
       returnRecord.restockQuantity < 0) {
     return { valid: false, reason: 'invalid_sale_return_movement_context' };
@@ -1673,6 +1674,8 @@ function validateSaleReturnMovementLink(returnRecord, movement) {
       movement.storeId !== returnRecord.storeId ||
       movement.productId !== returnRecord.productId ||
       movement.createdBy !== returnRecord.createdBy ||
+      typeof movement.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(movement.createdAt)) ||
       movement.quantityDelta !== returnRecord.restockQuantity) {
     return { valid: false, reason: 'sale_return_stock_movement_mismatch' };
   }
