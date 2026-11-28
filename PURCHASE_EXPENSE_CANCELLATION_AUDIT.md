@@ -252,3 +252,12 @@ La lecture ciblée des fonctions de rendu et de sauvegarde confirme :
 **Écart à réconcilier dans les spécifications :** le formulaire principal autorise maintenant des quantités d'achat décimales (compatibles avec les stocks au poids/volume), tandis que des validations du prototype/document plus ancien décrivent encore des quantités entières. Ne pas réactiver ces validateurs tels quels sans décider explicitement quelles unités de stock acceptent des fractions et harmoniser schéma, tests et interface.
 
 Aucun flux de suppression ou d'annulation n'a été ajouté dans cette passe afin de ne pas créer une fausse sécurité. Aucune donnée n'a été touchée.
+
+
+## Vérification complémentaire des parcours d'annulation dans l'interface actuelle (29 novembre 2026)
+
+- Relecture du code de l'interface réelle : les listes de ventes, achats et dépenses ne présentent pas de commande d'annulation/suppression dédiée. Aucun gestionnaire opérationnel `cancelPurchase`, `cancelExpense`, `cancelSale` ou équivalent n'a été retrouvé dans le code principal inspecté. Les fonctions de validation d'annulation présentes dans `multi-store-model.js` restent un prototype isolé : elles ne constituent pas une action disponible dans l'application.
+- Conséquence : une erreur de saisie d'achat ou de dépense ne dispose pas encore d'un parcours contrôlé de correction/contre-écriture dans l'interface. Il ne faut pas supprimer directement un enregistrement ni modifier le stock manuellement pour « compenser » une opération historique.
+- Décision : aucune action de suppression ou d'annulation improvisée n'a été ajoutée. Une vraie annulation doit conserver l'opération d'origine et enregistrer une contre-écriture cohérente ; pour un achat avec réception, elle doit également vérifier le stock déjà consommé ou transféré. Pour une dépense, elle doit tracer le motif et l'auteur. Ces opérations doivent être atomiques côté serveur avant d'être activées.
+- Contrôles complémentaires : relecture des gestionnaires de rendu des tables et des fonctions d'enregistrement dans `index.html`. La sauvegarde locale est effectuée après validation du formulaire ; cela ne protège pas contre deux soumissions rapprochées ni contre les conflits de synchronisation entre appareils.
+- Limites : audit statique uniquement. Aucun clic réel dans le navigateur, test de double soumission, test de restauration de stock, test concurrent ou test Firebase n'a été effectué. Aucun code métier ni donnée commerçant n'a été modifié dans cette étape.
