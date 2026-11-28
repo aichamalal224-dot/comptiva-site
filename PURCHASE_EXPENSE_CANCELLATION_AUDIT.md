@@ -201,3 +201,14 @@ Vérifications effectuées : relecture statique du code modifié et confirmation
 **Correction :** la confirmation avertit désormais explicitement qu'une restauration sous compte connecté remplacera également les données cloud de ce compte lors de la prochaine synchronisation Firebase. Elle avertit du risque de perdre les enregistrements plus récents absents du fichier et demande de créer une sauvegarde de sécurité avant de poursuivre.
 
 **Limites :** cette correction rend le consentement plus explicite ; elle ne transforme pas la restauration en fusion, ne crée pas de version cloud immuable et ne fournit pas de retour arrière serveur après synchronisation. La synchronisation reste un instantané complet dans un document unique. Les tests navigateur, Firebase et multi-appareils ne sont pas exécutés.
+
+
+## Correction — dates calendaires locales dans l'interface (28 novembre 2026)
+
+L'audit des rapports a trouvé que le statut « En retard » et les dates initiales des formulaires (dette, vente, achat, dépense, remboursement) utilisaient `new Date().toISOString().slice(0,10)`. Cette expression produit une date UTC et peut afficher ou préremplir la veille dans les fuseaux positifs, notamment en Guinée et en France selon l'heure. Le même défaut affectait la date de rapport lorsqu'aucune date n'était encore sélectionnée.
+
+Correction intégrée dans `index.html` : ces neuf usages fonctionnels utilisent désormais `dayKey(new Date())`, qui construit la date à partir du calendrier local. Le nom de fichier de sauvegarde conserve volontairement sa date UTC, car il ne détermine pas une date métier.
+
+**Audit caisse / rapports :** les rapports séparent bien le chiffre d'affaires des ventes, les sommes encaissées au moment de la vente, les ventes à crédit et les remboursements reçus sur des dettes antérieures. Le total des remboursements est contrôlé à partir des dettes et paiements liés. En revanche, il n'existe toujours pas de journal de caisse complet : achats et dépenses sont des registres distincts, sans contre-écritures immuables, et le « résultat simplifié » du tableau de bord est seulement ventes moins achats moins dépenses. Il ne doit pas être interprété comme un solde de trésorerie ni comme un bénéfice comptable certifié.
+
+**Vérification :** relecture du fichier après écriture et contrôle statique du nombre d'occurrences restantes (une seule, réservée au nom de fichier de sauvegarde). Aucun test automatisé, navigateur, Firebase Emulator, multi-appareils ou transaction financière réelle n'a été exécuté. Aucun changement Firebase, fusion ou déploiement.
