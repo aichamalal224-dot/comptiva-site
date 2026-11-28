@@ -1275,7 +1275,6 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
     return { valid: false, reason: 'receipt_exceeds_ordered_quantity' };
   }
   const receivedMs = Date.parse(receipt.receivedAt);
-  const nowMs = Date.parse(now);
   if (!Number.isFinite(receivedMs) || !Number.isFinite(nowMs) ||
       receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_purchase_receipt_timestamp' };
