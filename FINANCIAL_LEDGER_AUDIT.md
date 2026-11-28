@@ -94,3 +94,8 @@ Le pré-validateur d'annulation exige maintenant une date valide pour la vente s
 ## Complément — chronologie du mouvement de stock d'une annulation (28 novembre 2026)
 
 Le validateur du lien annulation/mouvement exige désormais des dates valides pour la vente source et l'annulation, refuse une annulation antérieure à la vente ou future, et impose que le mouvement de restauration soit daté après l'annulation et pas dans le futur. Trois assertions de régression couvrent ces incohérences. Cette validation reste préliminaire : le serveur doit utiliser une horloge fiable et écrire annulation, caisse/dette et stock dans une transaction atomique avec clé d'idempotence unique.
+
+
+## Complément — remboursement d'un paiement de dette incohérent (28 novembre 2026)
+
+Le validateur d'annulation d'un remboursement de dette refuse désormais un paiement historique individuel dont le montant dépasse le montant initial de la dette. Sans ce contrôle, une donnée historique corrompue pourrait autoriser le remboursement d'une somme supérieure à la dette d'origine. Une assertion de régression couvre ce cas. Le contrôle doit être complété en production par la lecture transactionnelle du paiement, de la dette et de son état de remboursement.
