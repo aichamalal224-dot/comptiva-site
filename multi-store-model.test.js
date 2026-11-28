@@ -644,7 +644,6 @@ assert.equal(validateStockTransferReceiptEvent(
 ).reason, 'transfer_status_receipt_history_mismatch',
   'partially received transfer cannot have a history that already accounts for the full dispatched quantity');
 
-const receiptMovement = {
 const fractionalTransferReceipt = validateStockTransferReceiptEvent(
   bundle, 'seller-B', { ...dispatchedTransfer, quantity: 1.5 },
   { ...partialReceipt1, id: 'receipt-decimal', idempotencyKey: 'receipt-decimal-key',
