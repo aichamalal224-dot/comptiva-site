@@ -656,6 +656,7 @@ assert.equal(fractionalTransferReceipt.remainingToAccountFor, 1.2,
   'decimal partial receipt computes remaining quantity without float drift');
 assert.equal(fractionalTransferReceipt.resultingStockQuantity, 10.2,
   'only accepted decimal quantity is added to destination stock');
+const receiptMovement = {
   id: 'receipt-move-1', idempotencyKey: 'receipt-move-key-1',
   movementType: 'transfer_receipt', operationId: partialReceipt1.id,
   organizationId: partialReceipt1.organizationId, storeId: partialReceipt1.storeId,
