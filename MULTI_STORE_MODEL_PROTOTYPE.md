@@ -104,3 +104,16 @@ Le contrôle de liaison exige désormais les champs d'idempotence et l'horodatag
 ## Liaison retour client / mouvement de stock
 
 Le contrôle de liaison d'un retour exige désormais une date de création valide sur le retour et sur le mouvement de stock associé. Les retours entièrement endommagés restent sans mouvement ; lorsqu'une quantité est remise en stock, un mouvement positif correspondant exactement à cette quantité et au retour source est obligatoire.
+
+
+## Vérification approfondie — intégrité du journal de stock et exécution complète (28 novembre 2026)
+
+- Le validateur des mouvements vérifie désormais aussi les mouvements historiques : type et sens du mouvement, magasin existant dans l'organisation, auteur renseigné, date valide non future, identifiants/clé d'idempotence/opération source uniques. Une ancienne vente qui augmenterait le stock, un mouvement d'un magasin inconnu, un auteur absent ou une date future invalide l'historique fourni.
+- Correction d'une déclaration double de `nowMs` dans le validateur de réception partielle d'achat.
+- Correction du paramètre `now` manquant dans le validateur de restauration de stock après annulation, et contrôle chronologique entre la vente, l'annulation et le mouvement associé.
+- Le lien d'annulation renvoie maintenant l'erreur de provenance explicite si l'auteur de l'annulation est falsifié.
+- Les fixtures de tests ont été corrigées : état d'un transfert partiellement reçu, dates de référence déterministes, type de cible d'un événement dépense, identité du vendeur affecté et métadonnées des mouvements historiques.
+
+**Exécution : 434 assertions réussies** dans le harnais JavaScript isolé de cette branche. Le fichier modèle compile, puis le fichier complet de tests s'exécute avec une couche d'assertions compatible pour `equal`, `deepEqual` et `ok`. Cette exécution ne constitue pas un lancement Node natif, Firebase Emulator, test de navigateur, test de transaction Firestore ou test multi-appareils.
+
+Les mouvements restent un prototype non intégré à `index.html`. La transaction serveur doit encore charger l'opération source et l'historique de confiance, vérifier l'adhésion courante, puis écrire opération, mouvement, stock et événement d'audit atomiquement. Aucun accès Firebase ni aucune donnée de commerçant n'ont été modifiés.
