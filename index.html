@@ -1143,7 +1143,7 @@ function krediRemoteDBIsFinanciallyValid(data){
     paidByDebt.set(payment.debtId,(paidByDebt.get(payment.debtId)||0)+payment.amount);
   }
   for(const [debtId,totalPaid] of paidByDebt)if(!Number.isFinite(totalPaid)||totalPaid>Number(debts.get(debtId).amount))return false;
-  for(const purchase of rows('purchases')){if(!finite(purchase.amount,Number.MIN_VALUE))return false;if(purchase.productId!==undefined&&(typeof purchase.productId!=='string'||!purchase.productId||!products.has(purchase.productId)))return false;if(purchase.quantity!==undefined&&purchase.quantity!==null&&purchase.quantity!==''&&(!Number.isSafeInteger(purchase.quantity)||purchase.quantity<0))return false;}
+  for(const purchase of rows('purchases')){if(!finite(purchase.amount,Number.MIN_VALUE))return false;if(purchase.productId!==undefined&&(typeof purchase.productId!=='string'||!purchase.productId||!products.has(purchase.productId)))return false;if(purchase.quantity!==undefined&&purchase.quantity!==null&&purchase.quantity!==''&&(!Number.isFinite(purchase.quantity)||purchase.quantity<0))return false;}
   for(const expense of rows('expenses'))if(!finite(expense.amount,Number.MIN_VALUE))return false;
   for(const product of rows('products'))for(const field of ['quantity','purchasePrice','salePrice','alertAt'])if(product[field]!==undefined&&product[field]!==null&&product[field]!==''&&!finite(product[field]))return false;
   return true;
