@@ -117,3 +117,15 @@ Le contrôle de liaison d'un retour exige désormais une date de création valid
 **Exécution : 434 assertions réussies** dans le harnais JavaScript isolé de cette branche. Le fichier modèle compile, puis le fichier complet de tests s'exécute avec une couche d'assertions compatible pour `equal`, `deepEqual` et `ok`. Cette exécution ne constitue pas un lancement Node natif, Firebase Emulator, test de navigateur, test de transaction Firestore ou test multi-appareils.
 
 Les mouvements restent un prototype non intégré à `index.html`. La transaction serveur doit encore charger l'opération source et l'historique de confiance, vérifier l'adhésion courante, puis écrire opération, mouvement, stock et événement d'audit atomiquement. Aucun accès Firebase ni aucune donnée de commerçant n'ont été modifiés.
+
+## Point bloquant relevé — quantités décimales et compatibilité avec l’application principale (28 novembre 2026)
+
+L’audit de `index.html` montre que le formulaire de vente accepte une quantité avec un pas de 0,01 et que le formulaire d’achat accepte également des quantités décimales. Le stock produit peut donc contenir des fractions (ex. 1,5 kg).
+
+Le prototype multi-boutiques comporte encore plusieurs contrôles `Number.isSafeInteger` sur les quantités de vente, d’achat, de transfert, de réception, de stock, de retour et sur les deltas du journal de mouvements. Ces contrôles sont plus stricts que le comportement de l’application principale.
+
+**Conséquence :** ne pas brancher le prototype aux opérations de production avant d’avoir défini une représentation décimale commune et corrigé les calculs cumulés (réceptions partielles, retours, transferts, ajustements et journal). Il faut conserver les montants financiers en GNF entiers sûrs, sans confondre quantité physique et montant monétaire.
+
+**Décision de sécurité :** aucune conversion automatique des quantités existantes, aucun changement des données Firebase et aucune intégration silencieuse. Prévoir des tests spécifiques sur 0,1 + 0,2, 1,5 kg, réception partielle, stock insuffisant, retours fractionnaires, rejouabilité/idempotence et dépassement numérique avant toute activation.
+
+Ce point est une incompatibilité confirmée par lecture du code ; il n’est pas encore corrigé dans le prototype.
