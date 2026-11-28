@@ -843,7 +843,7 @@ assert.equal(repaymentCheck.paidAfter, 7000, 'partial repayment updates paid tot
 assert.equal(repaymentCheck.remainingAfter, 3000, 'partial repayment calculates remaining debt');
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
   { ...newPayment, createdAt: '2026-11-27T13:59:00.000Z' },
-  priorPayments, null, '2026-11-27T14:21:00.000Z').reason,
+  priorPayments, null, '2026-11-27T14:03:00.000Z').reason,
   'invalid_existing_payment_history',
   'new repayment cannot be timestamped before an existing debt repayment');
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment, newPayment,
