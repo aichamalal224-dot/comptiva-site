@@ -201,3 +201,8 @@ Le validateur refuse désormais un historique qui contient un retour daté aprè
 ## Correction — chronologie du mouvement de stock d'un retour (28 novembre 2026)
 
 `validateSaleReturnMovementLink` exige désormais un acteur identifié sur le retour, vérifie que le mouvement de stock n'est pas antérieur à l'événement de retour et refuse un mouvement daté après l'heure de référence. Trois tests de non-régression couvrent ces cas. Cette validation reste une prévalidation : l'heure serveur et l'écriture atomique doivent être garanties côté backend.
+
+
+## Correction — horodatage des retours entièrement endommagés (28 novembre 2026)
+
+Le contrôle chronologique est maintenant exécuté avant la branche « aucun mouvement de stock requis ». Ainsi, un retour entièrement endommagé ne peut pas contourner le contrôle d'horodatage simplement parce qu'il ne réintègre aucun article en stock. Un test dédié couvre un retour futur sans mouvement. La validation de l'heure serveur reste une responsabilité du backend.
