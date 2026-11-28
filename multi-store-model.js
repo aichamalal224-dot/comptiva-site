@@ -1660,6 +1660,11 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
       ? { valid: true, reason: 'no_stock_movement_required' }
       : { valid: false, reason: 'unexpected_sale_cancellation_stock_movement' };
   }
+  const nowMs = Date.parse(now);
+  const returnCreatedMs = Date.parse(returnRecord.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(returnCreatedMs)) {
+    return { valid: false, reason: 'invalid_sale_return_movement_context' };
+  }
   if (!isRecord(movement) ||
       !nonEmptyString(movement.id) ||
       !nonEmptyString(movement.idempotencyKey) ||
@@ -1718,12 +1723,13 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
 }
 
 
-function validateSaleReturnMovementLink(returnRecord, movement) {
+function validateSaleReturnMovementLink(returnRecord, movement, now = new Date().toISOString()) {
   if (!isRecord(returnRecord) ||
       !nonEmptyString(returnRecord.id) ||
       !nonEmptyString(returnRecord.organizationId) ||
       !nonEmptyString(returnRecord.storeId) ||
       !nonEmptyString(returnRecord.productId) ||
+      !nonEmptyString(returnRecord.createdBy) ||
       !Number.isFinite(Date.parse(returnRecord.createdAt)) ||
       !Number.isSafeInteger(returnRecord.restockQuantity) ||
       returnRecord.restockQuantity < 0) {
@@ -1745,6 +1751,8 @@ function validateSaleReturnMovementLink(returnRecord, movement) {
       movement.createdBy !== returnRecord.createdBy ||
       typeof movement.createdAt !== 'string' ||
       !Number.isFinite(Date.parse(movement.createdAt)) ||
+      Date.parse(movement.createdAt) < returnCreatedMs ||
+      Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, returnRecord.restockQuantity)) {
     return { valid: false, reason: 'sale_return_stock_movement_mismatch' };
   }
