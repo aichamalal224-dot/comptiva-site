@@ -1154,9 +1154,12 @@ assert.equal(validateSaleCancellation(bundle, 'owner-1',
 assert.equal(validateSaleCancellation(bundle, 'owner-1',
   persistedSaleForCancel, { ...cancellationRecord, storeId: 'store-B' }, null, []).valid,
   false, 'cancellation cannot move across stores');
-assert.equal(validateSaleCancellation(bundle, 'owner-1',
-  { ...persistedSaleForCancel, quantity: 1.5 }, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
-  'invalid_persisted_sale', 'fractional sale quantity cannot be restored to stock');
+const fractionalSaleCancellation = validateSaleCancellation(bundle, 'owner-1',
+  { ...persistedSaleForCancel, quantity: 1.5 }, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z');
+assert.equal(fractionalSaleCancellation.valid, true,
+  'fractional sale quantity can be prevalidated for cancellation');
+assert.equal(fractionalSaleCancellation.stockToRestore, 1.5,
+  'fractional cancellation preserves exact sold quantity');
 assert.equal(validateSaleCancellation(bundle, 'owner-1',
   { ...persistedSaleForCancel, paidAmount: 30000 }, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
   'invalid_persisted_sale_settlement', 'cancellation rejects inconsistent paid and credit totals');
@@ -1276,6 +1279,13 @@ assert.equal(cancellationStockCheck.restoredToStoreId, 'store-A',
   'cancelled sale stock returns to original sale store after later transfer');
 assert.equal(cancellationStockCheck.resultingStockQuantity, 6,
   'cancellation restores exactly the sold quantity to original store');
+const fractionalCancellationStock = validateSaleCancellationStock(bundle, 'owner-1',
+  { ...cancellableStockSale, quantity: 1.5 }, cancellationForStock,
+  { ...originalStoreStock, quantity: 4.25 }, null, [], '2026-11-28T10:07:00.000Z');
+assert.equal(fractionalCancellationStock.valid, true,
+  'fractional sale cancellation stock restoration is accepted');
+assert.equal(fractionalCancellationStock.resultingStockQuantity, 5.75,
+  'fractional cancellation restores stock using fixed-point arithmetic');
 assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
   { ...cancellableStockSale, status: 'cancelled' }, cancellationForStock,
   originalStoreStock).reason, 'sale_already_cancelled',
@@ -1320,6 +1330,10 @@ assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   cancellableStockSale, cancellationForStock, cancellationMovement,
   '2026-11-28T10:07:00.000Z').valid, true,
   'sale cancellation requires its exact positive stock movement');
+assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
+  { ...cancellableStockSale, quantity: 1.5 }, cancellationForStock,
+  { ...cancellationMovement, quantityDelta: 1.5 }, '2026-11-28T10:07:00.000Z').valid, true,
+  'fractional cancellation movement matches the exact sold quantity');
 assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   cancellableStockSale, { ...cancellationForStock, createdAt: '2026-11-28T09:59:00.000Z' },
   cancellationMovement, '2026-11-28T10:07:00.000Z').reason,
@@ -1956,4 +1970,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 456 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 459 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
