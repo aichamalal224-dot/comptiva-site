@@ -226,3 +226,14 @@ Pendant l'audit, la réponse de lecture du connecteur GitHub pour `index.html` �
 **Contrôles effectués :** source complète relue via l'URL brute, longueur 232 866 caractères, fin HTML présente, aucune séquence `\\\\d` restante, neuf dates métier locales, une date UTC conservée pour le nom de sauvegarde, fonctions CSV/restauration retrouvées. Une tentative de compilation statique du deuxième script renvoie encore une erreur de syntaxe « Invalid or unexpected token », également reproduite sur la source antérieure avant restauration ; son emplacement exact n'est pas isolé et elle reste à corriger avant tout déploiement. Aucun test navigateur, métier, Firebase Emulator, multi-appareils ou transaction réelle n'a été exécuté.
 
 Aucun changement Firebase, fusion ou déploiement n'a été effectué.
+
+
+## Correction — cohérence des quantités d'achat et dates métier (28 novembre 2026)
+
+- Les quantités d'achat acceptent maintenant les décimales, cohérentes avec le formulaire (pas de 0,01) et les stocks vendus au poids, au litre ou au mètre. Le validateur de rapport accepte les quantités finies positives ou nulles ; le contrôle de stock vérifie que la quantité actuelle et le résultat de l'ajout restent finis et non négatifs.
+- Les achats et dépenses ne peuvent plus être saisis avec une date future.
+- Une dette ne peut plus être créée à une date future ; si une échéance est indiquée, elle doit être une date valide égale ou postérieure à la création.
+
+**Tests exécutés sur cette passe :** compilation syntaxique des deux scripts inline via le moteur JavaScript (2/2 réussis) ; tests isolés du validateur de rapport achats/dépenses (5/5 réussis : quantité fractionnaire acceptée, quantité négative refusée, montant non entier refusé, identifiants dupliqués refusés, total de dépenses calculé). Ces tests isolés ne remplacent pas un test complet du formulaire dans un navigateur ni un test Firebase.
+
+Le journal de caisse complet, les annulations atomiques et la synchronisation multi-appareils restent non implémentés/non validés. Aucun changement Firebase, fusion ou déploiement.
