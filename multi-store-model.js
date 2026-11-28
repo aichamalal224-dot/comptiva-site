@@ -1381,7 +1381,7 @@ function validateSaleCancellation(bundle, actorUid, persistedSale, cancellation,
  * from trusted storage; the backend must atomically write cancellation,
  * refund/debt reversal, stock increment and audit event.
  */
-function validateSaleCancellationStock(bundle, actorUid, persistedSale, cancellation, stock, existingMovement = null, priorReturns = []) {
+function validateSaleCancellationStock(bundle, actorUid, persistedSale, cancellation, stock, existingMovement = null, priorReturns = [], now = new Date().toISOString()) {
   const modelCheck = validateOrganizationBundle(bundle);
   if (!modelCheck.valid) return { valid: false, reason: 'invalid_organization_model' };
   if (!isRecord(persistedSale) || !isRecord(cancellation) || !isRecord(stock)) {
