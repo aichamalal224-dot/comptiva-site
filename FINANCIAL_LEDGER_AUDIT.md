@@ -84,3 +84,8 @@ Vérification effectuée : relecture du code GitHub après écriture et contrôl
 ## Complément — chronologie des retours de vente (28 novembre 2026)
 
 Le validateur de retour exige désormais une date de création valide pour la vente d'origine et refuse tout retour, nouveau ou historique, horodaté avant cette vente. Deux assertions de régression couvrent le retour courant antidaté et un retour historique antérieur à la vente. Cela évite de valider un remboursement/retour impossible dans l'ordre des événements. Le contrôle reste un pré-contrôle pur : la date de vente et les retours doivent être relus depuis le stockage fiable, et la transaction serveur doit imposer les mêmes invariants.
+
+
+## Complément — chronologie des annulations de vente (28 novembre 2026)
+
+Le pré-validateur d'annulation exige maintenant une date valide pour la vente source et l'annulation. Il refuse une annulation antérieure à la vente, future, ou située à plus de cinq minutes de l'heure de validation fournie. Trois assertions de régression couvrent ces cas (annulation antidatée, future, vente source à date invalide). L'heure de référence doit être fournie par le serveur de confiance en production ; cette fonction reste un pré-contrôle et ne remplace pas une transaction atomique.
