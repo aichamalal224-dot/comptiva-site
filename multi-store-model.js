@@ -1378,7 +1378,7 @@ function validateSaleCancellation(bundle, actorUid, persistedSale, cancellation,
   if (!nonEmptyString(persistedSale.id) ||
       persistedSale.organizationId !== bundle?.organization?.id ||
       !nonEmptyString(persistedSale.storeId) ||
-      !Number.isSafeInteger(persistedSale.quantity) || persistedSale.quantity <= 0 ||
+      !isValidQuantity(persistedSale.quantity, false) ||
       !Number.isSafeInteger(persistedSale.total) || persistedSale.total <= 0) {
     return { valid: false, reason: 'invalid_persisted_sale' };
   }
@@ -1453,12 +1453,12 @@ function validateSaleCancellationStock(bundle, actorUid, persistedSale, cancella
       stock.organizationId !== persistedSale.organizationId ||
       stock.storeId !== persistedSale.storeId || stock.productId !== productId ||
       !isValidQuantity(stock.quantity) ||
-      !Number.isSafeInteger(persistedSale.quantity) || persistedSale.quantity <= 0) {
+      !isValidQuantity(persistedSale.quantity, false)) {
     return { valid: false, reason: 'invalid_sale_cancellation_stock_fields' };
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:cancel', cancellation);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const resultingStockQuantity = stock.quantity + persistedSale.quantity;
+  const resultingStockQuantity = addQuantities(stock.quantity, persistedSale.quantity);
   if (resultingStockQuantity === null) {
     return { valid: false, reason: 'sale_cancellation_stock_overflow' };
   }
@@ -1636,7 +1636,7 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
   if (!nonEmptyString(persistedSale.id) ||
       persistedSale.organizationId !== bundle.organization.id ||
       !nonEmptyString(persistedSale.storeId) ||
-      !Number.isSafeInteger(persistedSale.quantity) || persistedSale.quantity <= 0 ||
+      !isValidQuantity(persistedSale.quantity, false) ||
       cancellation.saleId !== persistedSale.id ||
       cancellation.organizationId !== persistedSale.organizationId ||
       cancellation.storeId !== persistedSale.storeId ||
