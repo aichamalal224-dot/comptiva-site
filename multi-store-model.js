@@ -1607,8 +1607,7 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
       cancellation.organizationId !== persistedSale.organizationId ||
       cancellation.storeId !== persistedSale.storeId ||
       !nonEmptyString(cancellation.id) ||
-      !nonEmptyString(cancellation.idempotencyKey) ||
-      cancellation.createdBy !== actorUid) {
+      !nonEmptyString(cancellation.idempotencyKey)) {
     return { valid: false, reason: 'invalid_sale_cancellation_movement_context' };
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:cancel', cancellation);
