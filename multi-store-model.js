@@ -1101,6 +1101,7 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
     const priorCreatedMs = Date.parse(prior.createdAt);
     const nowForHistoryMs = Date.parse(now);
     if (!Number.isFinite(nowForHistoryMs) || priorCreatedMs > nowForHistoryMs ||
+        priorCreatedMs > createdMs ||
         !authorizeStoreAction(bundle, prior.createdBy, debt.storeId, 'payments:create').allowed) {
       return { valid: false, reason: 'invalid_existing_payment_history' };
     }
