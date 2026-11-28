@@ -860,6 +860,28 @@ assert.equal(validateSaleSettlement({
   method: 'Paiement mixte', cashPart: 4000, mobilePart: 3000
 }).valid, true, 'mixed sale split reconciles to amount received');
 assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0,
+  method: 'Espèces', cashPart: 0, mobilePart: 0
+}).valid, true, 'legacy cash sale zero placeholders remain compatible');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0,
+  method: 'Espèces', cashPart: 12000, mobilePart: 0
+}).valid, true, 'cash sale split matches the cash tender');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0,
+  method: 'Espèces', cashPart: 0, mobilePart: 12000
+}).reason, 'invalid_payment_components',
+  'cash sale cannot be reported as mobile money');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0,
+  method: 'Orange Money', cashPart: 12000, mobilePart: 0
+}).reason, 'invalid_payment_components',
+  'Orange Money sale cannot be reported as cash');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0,
+  method: 'Mobile Money', cashPart: 0, mobilePart: 12000
+}).valid, true, 'mobile money split matches a mobile tender');
+assert.equal(validateSaleSettlement({
   saleType: 'paid', total: 12000, paidAmount: 7000, creditAmount: 4000,
   method: 'Paiement mixte', cashPart: 4000, mobilePart: 3000
 }).valid, false, 'sale paid plus credit must equal total');
@@ -2008,4 +2030,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 468 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 473 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
