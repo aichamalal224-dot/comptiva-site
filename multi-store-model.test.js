@@ -676,7 +676,7 @@ const partialReceipt2 = {
   receivedAt: '2026-11-27T14:04:00.000Z'
 };
 const partialCheck2 = validateStockTransferReceiptEvent(
-  bundle, 'seller-B', dispatchedTransfer, partialReceipt2, [partialReceipt1],
+  bundle, 'seller-B', { ...dispatchedTransfer, status: 'partially_received' }, partialReceipt2, [partialReceipt1],
   { ...destinationStockSnapshot, quantity: 12 }, '2026-11-27T14:05:00.000Z'
 );
 assert.equal(partialCheck2.valid, true, 'second receipt event can complete a partial transfer');
