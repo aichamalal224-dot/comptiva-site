@@ -618,7 +618,7 @@ function validateStockTransferCreation(bundle, actorUid, transfer, now = new Dat
       (existingMovement !== null && existingMovement !== undefined) ||
       transfer.organizationId !== bundle.organization.id ||
       !nonEmptyString(transfer.productId) ||
-      !Number.isSafeInteger(transfer.quantity) || transfer.quantity <= 0 ||
+      !isValidQuantity(transfer.quantity, false) ||
       transfer.status !== 'pending_dispatch' || transfer.createdBy !== actorUid) {
     return { valid: false, reason: 'invalid_transfer_fields' };
   }
@@ -656,12 +656,12 @@ function validateStockTransferDispatch(bundle, actorUid, transfer, sourceStock, 
       sourceStore.organizationId !== bundle.organization.id ||
       destinationStore.organizationId !== bundle.organization.id ||
       !nonEmptyString(transfer.productId) ||
-      !Number.isSafeInteger(transfer.quantity) || transfer.quantity <= 0 ||
+      !isValidQuantity(transfer.quantity, false) ||
       transfer.status !== 'pending_dispatch' || transfer.createdBy !== actorUid ||
       sourceStock.organizationId !== transfer.organizationId ||
       sourceStock.storeId !== transfer.fromStoreId ||
       sourceStock.productId !== transfer.productId ||
-      !Number.isSafeInteger(sourceStock.quantity) || sourceStock.quantity < 0) {
+      !isValidQuantity(sourceStock.quantity)) {
     return { valid: false, reason: 'invalid_transfer_dispatch_fields' };
   }
   const nowMs = Date.parse(now);
@@ -678,7 +678,7 @@ function validateStockTransferDispatch(bundle, actorUid, transfer, sourceStock, 
     valid: true,
     reason: 'stock_transfer_dispatch_prevalidated',
     debitedQuantity: transfer.quantity,
-    resultingSourceStockQuantity: sourceStock.quantity - transfer.quantity,
+    resultingSourceStockQuantity: subtractQuantities(sourceStock.quantity, transfer.quantity),
     resultingStatus: 'in_transit',
     dispatchedAt: now
   };
@@ -733,8 +733,7 @@ function validateStockTransferReceipt(bundle, actorUid, previousTransfer, receip
  * product/store and must be maintained by an authorized owner.
  */
 function classifyStoreStockAlert(stock) {
-  if (!isRecord(stock) || !Number.isSafeInteger(stock.quantity) ||
-      stock.quantity < 0 || !Number.isSafeInteger(stock.alertAt) || stock.alertAt < 0) {
+  if (!isRecord(stock) || !isValidQuantity(stock.quantity) || !isValidQuantity(stock.alertAt)) {
     return { valid: false, level: 'unknown', label: 'Donnée de stock à vérifier' };
   }
   if (stock.quantity === 0) {
@@ -823,7 +822,7 @@ function validateStockTransferReceiptEvent(
       sourceStore.organizationId !== bundle.organization.id ||
       destinationStore.organizationId !== bundle.organization.id ||
       !nonEmptyString(transfer.productId) ||
-      !Number.isSafeInteger(transfer.quantity) || transfer.quantity <= 0 ||
+      !isValidQuantity(transfer.quantity, false) ||
       !['in_transit', 'partially_received'].includes(transfer.status)) {
     return { valid: false, reason: 'invalid_transfer_state' };
   }
@@ -833,7 +832,7 @@ function validateStockTransferReceiptEvent(
       destinationStock.organizationId !== transfer.organizationId ||
       destinationStock.storeId !== transfer.toStoreId ||
       destinationStock.productId !== transfer.productId ||
-      !Number.isSafeInteger(destinationStock.quantity) || destinationStock.quantity < 0) {
+      !isValidQuantity(destinationStock.quantity)) {
     return { valid: false, reason: 'invalid_destination_stock_snapshot' };
   }
   const nowMs = Date.parse(now);
@@ -852,11 +851,11 @@ function validateStockTransferReceiptEvent(
         event.productId !== transfer.productId ||
         !nonEmptyString(event.id) || !nonEmptyString(event.idempotencyKey) ||
         seenIds.has(event.id) || seenKeys.has(event.idempotencyKey) ||
-        !Number.isSafeInteger(event.quantity) || event.quantity <= 0 ||
-        !Number.isSafeInteger(event.acceptedQuantity) || event.acceptedQuantity < 0 ||
-        !Number.isSafeInteger(event.refusedQuantity) || event.refusedQuantity < 0 ||
-        !Number.isSafeInteger(event.damagedQuantity) || event.damagedQuantity < 0 ||
-        event.acceptedQuantity + event.refusedQuantity + event.damagedQuantity !== event.quantity ||
+        !isValidQuantity(event.quantity, false) ||
+        !isValidQuantity(event.acceptedQuantity) ||
+        !isValidQuantity(event.refusedQuantity) ||
+        !isValidQuantity(event.damagedQuantity) ||
+        !quantitiesEqual(addQuantities(addQuantities(event.acceptedQuantity, event.refusedQuantity), event.damagedQuantity), event.quantity) ||
         !nonEmptyString(event.receivedBy) || !Number.isFinite(Date.parse(event.receivedAt)) ||
         Date.parse(event.receivedAt) > nowMs) {
       return { valid: false, reason: 'invalid_receipt_history' };
@@ -882,11 +881,11 @@ function validateStockTransferReceiptEvent(
       receipt.transferId !== transfer.id || receipt.organizationId !== transfer.organizationId ||
       receipt.storeId !== transfer.toStoreId || receipt.fromStoreId !== transfer.fromStoreId ||
       receipt.toStoreId !== transfer.toStoreId || receipt.productId !== transfer.productId ||
-      !Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0 ||
-      !Number.isSafeInteger(receipt.acceptedQuantity) || receipt.acceptedQuantity < 0 ||
-      !Number.isSafeInteger(receipt.refusedQuantity) || receipt.refusedQuantity < 0 ||
-      !Number.isSafeInteger(receipt.damagedQuantity) || receipt.damagedQuantity < 0 ||
-      receipt.acceptedQuantity + receipt.refusedQuantity + receipt.damagedQuantity !== receipt.quantity ||
+      !isValidQuantity(receipt.quantity, false) ||
+      !isValidQuantity(receipt.acceptedQuantity) ||
+      !isValidQuantity(receipt.refusedQuantity) ||
+      !isValidQuantity(receipt.damagedQuantity) ||
+      !quantitiesEqual(addQuantities(addQuantities(receipt.acceptedQuantity, receipt.refusedQuantity), receipt.damagedQuantity), receipt.quantity) ||
       receipt.receivedBy !== actorUid) {
     return { valid: false, reason: 'transfer_receipt_mismatch_or_replay' };
   }
@@ -903,11 +902,11 @@ function validateStockTransferReceiptEvent(
       accounted > transfer.quantity) {
     return { valid: false, reason: 'receipt_exceeds_transfer_quantity' };
   }
-  const resultingStockQuantity = destinationStock.quantity + receipt.acceptedQuantity;
-  if (!Number.isSafeInteger(resultingStockQuantity)) {
+  const resultingStockQuantity = addQuantities(destinationStock.quantity, receipt.acceptedQuantity);
+  if (resultingStockQuantity === null) {
     return { valid: false, reason: 'destination_stock_overflow' };
   }
-  const remainingToAccountFor = transfer.quantity - accounted;
+  const remainingToAccountFor = subtractQuantities(transfer.quantity, accounted);
   const resultingStatus = remainingToAccountFor > 0 ? 'partially_received' :
     (accepted === 0 && refused > 0 ? 'refused' :
       (refused > 0 || damaged > 0 ? 'received_with_issues' : 'received'));
@@ -929,7 +928,7 @@ function validateStockTransferDispatchMovementLink(transfer, movement) {
   if (!isRecord(transfer) || !nonEmptyString(transfer.id) ||
       !nonEmptyString(transfer.organizationId) || !nonEmptyString(transfer.fromStoreId) ||
       !nonEmptyString(transfer.productId) || !nonEmptyString(transfer.createdBy) ||
-      !Number.isSafeInteger(transfer.quantity) || transfer.quantity <= 0) {
+      !isValidQuantity(transfer.quantity, false)) {
     return { valid: false, reason: 'invalid_transfer_dispatch_movement_context' };
   }
   if (!isRecord(movement) || !nonEmptyString(movement.id) ||
@@ -940,7 +939,7 @@ function validateStockTransferDispatchMovementLink(transfer, movement) {
       movement.storeId !== transfer.fromStoreId ||
       movement.productId !== transfer.productId ||
       movement.createdBy !== transfer.createdBy ||
-      movement.quantityDelta !== -transfer.quantity) {
+      !quantitiesEqual(movement.quantityDelta, -transfer.quantity)) {
     return { valid: false, reason: 'transfer_dispatch_movement_mismatch' };
   }
   return { valid: true, reason: 'transfer_dispatch_movement_linked' };
@@ -956,7 +955,7 @@ function validateStockTransferReceiptMovementLink(receipt, movement) {
       !nonEmptyString(receipt.fromStoreId) || !nonEmptyString(receipt.toStoreId) ||
       receipt.storeId !== receipt.toStoreId || !nonEmptyString(receipt.storeId) ||
       !nonEmptyString(receipt.productId) || !nonEmptyString(receipt.receivedBy) ||
-      !Number.isSafeInteger(receipt.acceptedQuantity) || receipt.acceptedQuantity < 0) {
+      !isValidQuantity(receipt.acceptedQuantity)) {
     return { valid: false, reason: 'invalid_transfer_receipt_movement_context' };
   }
   if (receipt.acceptedQuantity === 0) {
@@ -972,7 +971,7 @@ function validateStockTransferReceiptMovementLink(receipt, movement) {
       movement.storeId !== receipt.storeId ||
       movement.productId !== receipt.productId ||
       movement.createdBy !== receipt.receivedBy ||
-      movement.quantityDelta !== receipt.acceptedQuantity) {
+      !quantitiesEqual(movement.quantityDelta, receipt.acceptedQuantity)) {
     return { valid: false, reason: 'transfer_receipt_movement_mismatch' };
   }
   return { valid: true, reason: 'transfer_receipt_movement_linked' };
@@ -1019,7 +1018,7 @@ function validateSaleStockDecrement(bundle, actorUid, sale, stock, existingMovem
     return { valid: false, reason: 'invalid_sale_stock_context' };
   }
   if (!nonEmptyString(sale.id) || !nonEmptyString(sale.productId) ||
-      !Number.isSafeInteger(sale.quantity) || sale.quantity <= 0 ||
+      !isValidQuantity(sale.quantity, false) ||
       !Number.isSafeInteger(stock.quantity) ||
       sale.organizationId !== bundle?.organization?.id ||
       stock.organizationId !== sale.organizationId ||
@@ -1047,7 +1046,7 @@ function validateSaleStockDecrement(bundle, actorUid, sale, stock, existingMovem
   return {
     valid: true,
     reason: 'sale_stock_decrement_prevalidated',
-    remainingQuantity: stock.quantity - sale.quantity
+    remainingQuantity: subtractQuantities(stock.quantity, sale.quantity)
   };
 }
 
@@ -1229,7 +1228,7 @@ function validatePurchaseRecord(bundle, actorUid, purchase) {
   if (!isRecord(purchase)) return { valid: false, reason: 'purchase_not_object' };
   if (!nonEmptyString(purchase.item) ||
       !Number.isSafeInteger(purchase.amount) || purchase.amount <= 0 ||
-      !Number.isSafeInteger(purchase.quantity) || purchase.quantity <= 0 ||
+      !isValidQuantity(purchase.quantity, false) ||
       !nonEmptyString(purchase.method)) {
     return { valid: false, reason: 'invalid_purchase_fields' };
   }
@@ -1264,12 +1263,12 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
       receipt.storeId !== purchase.storeId ||
       receipt.productId !== purchase.productId ||
       receipt.receivedBy !== actorUid ||
-      !Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0) {
+      !isValidQuantity(receipt.quantity, false)) {
     return { valid: false, reason: 'invalid_purchase_receipt_fields' };
   }
   if (stock.organizationId !== purchase.organizationId ||
       stock.storeId !== purchase.storeId || stock.productId !== purchase.productId ||
-      !Number.isSafeInteger(stock.quantity) || stock.quantity < 0) {
+      !isValidQuantity(stock.quantity)) {
     return { valid: false, reason: 'purchase_receipt_stock_mismatch' };
   }
   const nowMs = Date.parse(now);
@@ -1287,7 +1286,7 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
         !nonEmptyString(prior.receivedBy) ||
         !Number.isFinite(Date.parse(prior.receivedAt)) ||
         Date.parse(prior.receivedAt) > nowMs ||
-        !Number.isSafeInteger(prior.quantity) || prior.quantity <= 0 ||
+        !isValidQuantity(prior.quantity, false) ||
         seenIds.has(prior.id) || seenKeys.has(prior.idempotencyKey)) {
       return { valid: false, reason: 'invalid_or_duplicate_prior_purchase_receipt' };
     }
@@ -1317,8 +1316,8 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
   const permission = authorizeStoreAction(bundle, actorUid, purchase.storeId, 'purchases:create');
   if (!permission.allowed) return { valid: false, reason: permission.reason };
   const totalReceived = alreadyReceived + receipt.quantity;
-  const resultingStockQuantity = stock.quantity + receipt.quantity;
-  if (!Number.isSafeInteger(totalReceived) || !Number.isSafeInteger(resultingStockQuantity)) {
+  const resultingStockQuantity = addQuantities(stock.quantity, receipt.quantity);
+  if (!Number.isSafeInteger(totalReceived) || resultingStockQuantity === null) {
     return { valid: false, reason: 'purchase_receipt_quantity_overflow' };
   }
   return {
@@ -1453,14 +1452,14 @@ function validateSaleCancellationStock(bundle, actorUid, persistedSale, cancella
       cancellation.createdBy !== actorUid ||
       stock.organizationId !== persistedSale.organizationId ||
       stock.storeId !== persistedSale.storeId || stock.productId !== productId ||
-      !Number.isSafeInteger(stock.quantity) || stock.quantity < 0 ||
+      !isValidQuantity(stock.quantity) ||
       !Number.isSafeInteger(persistedSale.quantity) || persistedSale.quantity <= 0) {
     return { valid: false, reason: 'invalid_sale_cancellation_stock_fields' };
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:cancel', cancellation);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
   const resultingStockQuantity = stock.quantity + persistedSale.quantity;
-  if (!Number.isSafeInteger(resultingStockQuantity)) {
+  if (resultingStockQuantity === null) {
     return { valid: false, reason: 'sale_cancellation_stock_overflow' };
   }
   return {
@@ -1532,7 +1531,7 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
   }
   if (stock.organizationId !== persistedSale.organizationId ||
       stock.storeId !== persistedSale.storeId || stock.productId !== persistedSale.productId ||
-      !Number.isSafeInteger(stock.quantity) || stock.quantity < 0) {
+      !isValidQuantity(stock.quantity)) {
     return { valid: false, reason: 'sale_return_stock_mismatch' };
   }
   const seenIds = new Set(), seenKeys = new Set();
@@ -1542,7 +1541,7 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
         prior.organizationId !== persistedSale.organizationId ||
         prior.storeId !== persistedSale.storeId || prior.productId !== persistedSale.productId ||
         !nonEmptyString(prior.id) || !nonEmptyString(prior.idempotencyKey) ||
-        !Number.isSafeInteger(prior.quantity) || prior.quantity <= 0 ||
+        !isValidQuantity(prior.quantity, false) ||
         !Number.isSafeInteger(prior.amount) || prior.amount <= 0 ||
         !Number.isSafeInteger(prior.cashRefundAmount) || prior.cashRefundAmount < 0 ||
         !Number.isSafeInteger(prior.creditReductionAmount) || prior.creditReductionAmount < 0 ||
@@ -1595,7 +1594,7 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
     return { valid: false, reason: 'return_exceeds_unreturned_sale_value' };
   }
   const resultingStockQuantity = stock.quantity + returnRecord.restockQuantity;
-  if (!Number.isSafeInteger(resultingStockQuantity)) {
+  if (resultingStockQuantity === null) {
     return { valid: false, reason: 'sale_return_stock_overflow' };
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:return', returnRecord);
@@ -1673,7 +1672,7 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
       !Number.isFinite(Date.parse(movement.createdAt)) ||
       Date.parse(movement.createdAt) < cancellationCreatedMs ||
       Date.parse(movement.createdAt) > nowMs ||
-      movement.quantityDelta !== persistedSale.quantity) {
+      !quantitiesEqual(movement.quantityDelta, persistedSale.quantity)) {
     return { valid: false, reason: 'sale_cancellation_stock_movement_mismatch' };
   }
   return { valid: true, reason: 'sale_cancellation_stock_movement_linked' };
@@ -1698,7 +1697,7 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
       !nonEmptyString(receipt.receivedBy) ||
       !nonEmptyString(receipt.idempotencyKey) ||
       !Number.isFinite(Date.parse(receipt.receivedAt)) ||
-      !Number.isSafeInteger(receipt.quantity) || receipt.quantity <= 0) {
+      !isValidQuantity(receipt.quantity, false)) {
     return { valid: false, reason: 'invalid_purchase_receipt_movement_context' };
   }
   if (!isRecord(movement) || !nonEmptyString(movement.id) ||
@@ -1711,7 +1710,7 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
       movement.createdBy !== receipt.receivedBy ||
       typeof movement.createdAt !== 'string' ||
       !Number.isFinite(Date.parse(movement.createdAt)) ||
-      movement.quantityDelta !== receipt.quantity) {
+      !quantitiesEqual(movement.quantityDelta, receipt.quantity)) {
     return { valid: false, reason: 'purchase_receipt_movement_mismatch' };
   }
   return { valid: true, reason: 'purchase_receipt_movement_linked' };
@@ -1745,7 +1744,7 @@ function validateSaleReturnMovementLink(returnRecord, movement) {
       movement.createdBy !== returnRecord.createdBy ||
       typeof movement.createdAt !== 'string' ||
       !Number.isFinite(Date.parse(movement.createdAt)) ||
-      movement.quantityDelta !== returnRecord.restockQuantity) {
+      !quantitiesEqual(movement.quantityDelta, returnRecord.restockQuantity)) {
     return { valid: false, reason: 'sale_return_stock_movement_mismatch' };
   }
   return { valid: true, reason: 'sale_return_stock_movement_linked' };
@@ -1852,7 +1851,7 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
       !bundle.stores.some(store => store.id === movement.storeId &&
         store.organizationId === movement.organizationId) ||
       !nonEmptyString(movement.productId) ||
-      !Number.isSafeInteger(movement.quantityDelta) || movement.quantityDelta === 0 ||
+      !isValidQuantity(Math.abs(movement.quantityDelta), false) ||
       (definition.sign !== 0 && Math.sign(movement.quantityDelta) !== definition.sign) ||
       !nonEmptyString(movement.createdBy) || movement.createdBy !== actorUid ||
       typeof movement.createdAt !== 'string' || !Number.isFinite(Date.parse(movement.createdAt))) {
@@ -1870,7 +1869,7 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
           store.organizationId === prior.organizationId) ||
         !nonEmptyString(prior.productId) ||
         prior.organizationId !== movement.organizationId ||
-        !Number.isSafeInteger(prior.quantityDelta) || prior.quantityDelta === 0 ||
+        !isValidQuantity(Math.abs(prior.quantityDelta), false) ||
         (priorDefinition.sign !== 0 && Math.sign(prior.quantityDelta) !== priorDefinition.sign) ||
         !nonEmptyString(prior.createdBy) ||
         !Number.isFinite(priorCreatedMs) || priorCreatedMs > nowMs ||
@@ -1913,8 +1912,8 @@ function validateStockAdjustment(bundle, actorUid, adjustment, stock, existingMo
       adjustment.storeId !== stock.storeId ||
       adjustment.productId !== stock.productId ||
       stock.organizationId !== adjustment.organizationId ||
-      !Number.isSafeInteger(adjustment.delta) || adjustment.delta === 0 ||
-      !Number.isSafeInteger(stock.quantity) || stock.quantity < 0 ||
+      !isValidQuantity(Math.abs(adjustment.delta), false) ||
+      !isValidQuantity(stock.quantity) ||
       !Number.isSafeInteger(stock.quantity + adjustment.delta) ||
       stock.quantity + adjustment.delta < 0 ||
       !nonEmptyString(adjustment.reason) ||
