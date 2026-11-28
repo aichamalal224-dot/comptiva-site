@@ -129,3 +129,9 @@ Le prototype multi-boutiques comporte encore plusieurs contrôles `Number.isSafe
 **Décision de sécurité :** aucune conversion automatique des quantités existantes, aucun changement des données Firebase et aucune intégration silencieuse. Prévoir des tests spécifiques sur 0,1 + 0,2, 1,5 kg, réception partielle, stock insuffisant, retours fractionnaires, rejouabilité/idempotence et dépassement numérique avant toute activation.
 
 Ce point est une incompatibilité confirmée par lecture du code ; il n’est pas encore corrigé dans le prototype.
+
+## Tests de non-régression — refus temporaire des quantités fractionnaires dans le prototype (28 novembre 2026)
+
+Trois garde-fous supplémentaires confirment que le prototype refuse explicitement une vente de 1,5 unité, un ajustement de stock de 0,5 et un mouvement de stock de -0,5. Ils complètent les contrôles déjà présents sur les transferts, réceptions et retours.
+
+Ces tests ne déclarent pas les quantités décimales prises en charge : ils empêchent qu'une partie du modèle les accepte par accident alors que les calculs et autres validations restent entiers. La politique de précision et d'arrondi doit être définie avant une prise en charge complète. Les montants financiers en GNF restent distincts des quantités physiques.
