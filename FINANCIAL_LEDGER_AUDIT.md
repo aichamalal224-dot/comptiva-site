@@ -150,3 +150,10 @@ Dans le script principal index.html, les listes des ventes, achats, dépenses, r
 Ne pas confondre l'existence de helpers de validation dans multi-store-model.js avec une fonction de production : ils calculent des décisions, mais n'écrivent ni contre-écriture ni remboursement. Un flux d'annulation devra préserver l'opération d'origine et enregistrer une nouvelle opération inverse, avec contrôle d'idempotence et rapprochement des moyens de paiement. Les remboursements déjà partiellement effectués doivent être traités par un parcours explicite, jamais par simple suppression de la vente ou de la dette.
 
 Aucun correctif de suppression superficiel n'a été introduit. Les contre-écritures restent bloquées jusqu'à la disponibilité d'un backend transactionnel et des tests de concurrence.
+
+
+## Correction — validation des reçus de remboursement (29 novembre 2026)
+
+La fonction `paymentReceiptDetails` contrôlait seulement le format textuel `AAAA-MM-JJ` des dates de l'historique. Une date impossible mais conforme à cette expression pouvait donc être acceptée pour produire un reçu. Le contrôle utilise maintenant `debtLedger(debt)`, qui valide les dates calendaires réelles, les identifiants de paiements uniques, les montants GNF sûrs et l'absence de dépassement de la dette. Le total utilisé sur le reçu provient du résultat validé du registre plutôt que d'une somme recalculée séparément.
+
+Vérification effectuée : relecture du fichier après écriture, confirmation de l'appel à `debtLedger`, du blocage si le registre est invalide et de l'utilisation de son total. Aucun test navigateur, impression réelle, test automatisé dédié ou test Firebase n'a été exécuté. Cette correction fiabilise le contrôle préalable du reçu, mais ne constitue pas un journal financier transactionnel ni une protection contre les écritures concurrentes.
