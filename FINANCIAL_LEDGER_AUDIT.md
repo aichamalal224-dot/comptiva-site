@@ -124,3 +124,13 @@ Une correction limitée a été intégrée directement au flux de saisie de `ind
 Cette intégration utilise le schéma historique réel de l'application (`date`, `debtId`, sans les métadonnées organisation/magasin/auteur du prototype). Elle ne branche donc pas artificiellement `validateDebtPayment` ni `validateDebtPaymentReversal` sur des données incompatibles.
 
 **Non intégré / encore bloquant :** clés d'idempotence durables, auteur et provenance magasin, workflow d'annulation/remboursement, mise à jour atomique dette + paiement + caisse, et protection contre deux appareils qui enregistrent en même temps. Le modèle Firestore actuel reste un document global par UID. Les tests navigateur, multi-appareils et Firebase Emulator ne sont pas exécutés.
+
+
+## Intégration dans le flux réel — chronologie des remboursements (28 novembre 2026)
+
+Le flux de saisie des remboursements dans `index.html` vérifie maintenant également que :
+- la date de la dette source est valide et ne vient pas après le remboursement ;
+- le remboursement n'est pas daté dans le futur ;
+- un nouveau remboursement n'est pas antidaté avant le remboursement le plus récent déjà enregistré pour cette dette.
+
+Cette garde est intégrée au formulaire réellement utilisé par l'application et s'ajoute aux contrôles de montant, de solde et de date déjà présents. Elle ne constitue pas une protection contre les écritures concurrentes : l'application conserve un stockage local et une synchronisation de document global par UID. Les paiements simultanés sur plusieurs appareils nécessitent encore une transaction serveur avec clé d'idempotence. Vérification effectuée : relecture du code GitHub après écriture. Aucun test automatisé, navigateur ou Firebase Emulator n'a été exécuté.
