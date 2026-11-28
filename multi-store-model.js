@@ -1170,10 +1170,13 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'payments:reverse', reversal);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const nowMs = Date.parse(now), createdMs = Date.parse(reversal.createdAt);
+  const nowMs = Date.parse(now);
+  const createdMs = Date.parse(reversal.createdAt);
+  const paymentCreatedMs = Date.parse(payment.createdAt);
   if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
-      createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000 ||
-      Date.parse(payment.createdAt) > nowMs) {
+      !Number.isFinite(paymentCreatedMs) ||
+      createdMs < paymentCreatedMs || createdMs > nowMs ||
+      nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_payment_reversal_timestamp' };
   }
   return {
