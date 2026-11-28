@@ -1297,15 +1297,15 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
     }
     seenIds.add(prior.id);
     seenKeys.add(prior.idempotencyKey);
-    alreadyReceived += prior.quantity;
-    if (!Number.isSafeInteger(alreadyReceived) || alreadyReceived > purchase.quantity) {
+    alreadyReceived = addQuantities(alreadyReceived, prior.quantity);
+    if (quantityToUnits(alreadyReceived) === null || quantityToUnits(alreadyReceived) > quantityToUnits(purchase.quantity)) {
       return { valid: false, reason: 'prior_receipts_exceed_purchase_quantity' };
     }
   }
   if (seenIds.has(receipt.id) || seenKeys.has(receipt.idempotencyKey)) {
     return { valid: false, reason: 'purchase_receipt_already_applied' };
   }
-  if (alreadyReceived + receipt.quantity > purchase.quantity) {
+  if (quantityToUnits(addQuantities(alreadyReceived, receipt.quantity)) > quantityToUnits(purchase.quantity)) {
     return { valid: false, reason: 'receipt_exceeds_ordered_quantity' };
   }
   const receivedMs = Date.parse(receipt.receivedAt);
@@ -1315,18 +1315,18 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
   }
   const permission = authorizeStoreAction(bundle, actorUid, purchase.storeId, 'purchases:create');
   if (!permission.allowed) return { valid: false, reason: permission.reason };
-  const totalReceived = alreadyReceived + receipt.quantity;
+  const totalReceived = addQuantities(alreadyReceived, receipt.quantity);
   const resultingStockQuantity = addQuantities(stock.quantity, receipt.quantity);
-  if (!Number.isSafeInteger(totalReceived) || resultingStockQuantity === null) {
+  if (quantityToUnits(totalReceived) === null || resultingStockQuantity === null) {
     return { valid: false, reason: 'purchase_receipt_quantity_overflow' };
   }
   return {
     valid: true,
     reason: 'purchase_stock_receipt_prevalidated',
     totalReceived,
-    remainingToReceive: purchase.quantity - totalReceived,
+    remainingToReceive: subtractQuantities(purchase.quantity, totalReceived),
     resultingStockQuantity,
-    fullyReceived: totalReceived === purchase.quantity
+    fullyReceived: quantitiesEqual(totalReceived, purchase.quantity)
   };
 }
 
