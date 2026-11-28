@@ -1679,8 +1679,10 @@ function validateAuditEvent(bundle, actorUid, event, now = new Date().toISOStrin
       ? (event.action === 'expense.created' ? 'expenses:create' : 'expenses:read')
       : event.action.startsWith('stock.adjusted')
         ? 'stock:adjust'
-        : event.action.startsWith('sale.cancelled')
-          ? 'sales:cancel'
+        : event.action === 'sale.returned'
+          ? 'sales:return'
+          : event.action.startsWith('sale.cancelled')
+            ? 'sales:cancel'
           : event.action.startsWith('sale.updated')
             ? 'sales:update'
             : event.action.startsWith('product.')
