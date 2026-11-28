@@ -174,3 +174,13 @@ Tests ajoutés : débit de transfert 1,50 sur 2,50 ; vente de 1,50 sur 8,00 ; r�
 - tests natifs, navigateur, Firebase Emulator, Firestore transactionnelle et multi-appareils non exécutés.
 
 Ne pas connecter le prototype au flux de production tant que les opérations restantes ne sont pas migrées et testées de bout en bout.
+
+
+### Annulation de vente : quantités décimales (28 novembre 2026)
+
+- Les validateurs d'annulation acceptent maintenant les quantités physiques à 0,01 près, au lieu d'exiger un entier.
+- La restauration du stock utilise l'arithmétique fixe en centi-unités (`addQuantities`), ce qui évite les erreurs binaires telles que 0,1 + 0,2.
+- Le lien du mouvement d'annulation compare la quantité restaurée à la quantité vendue avec `quantitiesEqual`.
+- Trois tests supplémentaires couvrent l'annulation d'une vente de 1,50 unité, la restauration de 4,25 à 5,75 unités et la correspondance du mouvement de 1,50.
+- Les montants financiers restent en GNF entiers. Cette correction concerne le modèle multi-magasin prototype ; elle ne branche pas encore ce modèle aux opérations de l'application en production.
+
