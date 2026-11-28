@@ -85,3 +85,12 @@ Les droits vendeur `transfers:read` et `transfers:receive` permettent au vendeur
 Le validateur des événements de réception vérifie maintenant que le transfert persistant référence un magasin source et un magasin destinataire distincts, tous deux existants et rattachés à l'organisation courante. Une réception ne peut donc plus être prévalidée à partir d'un transfert sans magasin source, avec un magasin source inconnu ou avec le même magasin comme origine et destination.
 
 Cinq tests de non-régression couvrent les magasins source/destination absents ou identiques, la source falsifiée dans l'historique et un événement historique daté dans le futur. Ils sont présents dans le fichier de test, mais leur exécution complète n'a pas encore été réalisée. La transaction serveur doit toujours relire le transfert et l'adhésion courante, vérifier l'historique et écrire réception, stock et audit de façon atomique.
+
+
+## Correction — unicité de l'opération source dans le journal de stock (28 novembre 2026)
+
+Le contrôle anti-rejeu des mouvements de stock vérifiait déjà les identifiants de mouvement et les clés d'idempotence, mais ne contrôlait pas le couple type de mouvement / opération source. Une même opération pouvait donc être représentée par un second mouvement avec un nouvel identifiant et une nouvelle clé. L'historique fourni pouvait également contenir des mouvements sans référence à l'opération source, ce qui affaiblissait le contrôle.
+
+Le validateur exige maintenant, pour chaque mouvement historique, un type reconnu, un operationId, un magasin, un produit et un delta entier non nul. Il refuse les doublons d'opération pour un même type de mouvement, en plus des doublons d'identifiant et de clé d'idempotence. Deux assertions supplémentaires couvrent le rejeu sous un nouvel identifiant et l'historique sans référence source.
+
+Cette correction durcit le contrat du journal ; elle ne prouve toujours pas que l'historique transmis est complet ni que l'opération source existe et correspond au mouvement. Le backend doit charger l'opération depuis Firestore, vérifier les liens propres à chaque type (vente, retour, achat, ajustement, expédition ou réception), puis appliquer opération, mouvement et stock dans une transaction atomique. Les tests complets n'ont pas été exécutés dans cette étape.
