@@ -863,17 +863,17 @@ function validateStockTransferReceiptEvent(
     const priorPermission = authorizeStoreAction(bundle, event.receivedBy, transfer.toStoreId, 'transfers:receive');
     if (!priorPermission.allowed) return { valid: false, reason: 'invalid_receipt_history_actor' };
     seenIds.add(event.id); seenKeys.add(event.idempotencyKey);
-    priorAccounted += event.quantity;
-    priorAccepted += event.acceptedQuantity;
-    priorRefused += event.refusedQuantity;
-    priorDamaged += event.damagedQuantity;
-    if (![priorAccounted, priorAccepted, priorRefused, priorDamaged].every(Number.isSafeInteger)) {
+    priorAccounted = addQuantities(priorAccounted, event.quantity);
+    priorAccepted = addQuantities(priorAccepted, event.acceptedQuantity);
+    priorRefused = addQuantities(priorRefused, event.refusedQuantity);
+    priorDamaged = addQuantities(priorDamaged, event.damagedQuantity);
+    if ([priorAccounted, priorAccepted, priorRefused, priorDamaged].some(value => quantityToUnits(value) === null)) {
       return { valid: false, reason: 'receipt_history_overflow' };
     }
   }
   if ((transfer.status === 'in_transit' && priorAccounted !== 0) ||
       (transfer.status === 'partially_received' &&
-       (priorAccounted === 0 || priorAccounted >= transfer.quantity))) {
+       (priorAccounted === 0 || quantityToUnits(priorAccounted) >= quantityToUnits(transfer.quantity)))) {
     return { valid: false, reason: 'transfer_status_receipt_history_mismatch' };
   }
   if (!nonEmptyString(receipt.id) || !nonEmptyString(receipt.idempotencyKey) ||
@@ -894,12 +894,12 @@ function validateStockTransferReceiptEvent(
       receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
-  const accounted = priorAccounted + receipt.quantity;
-  const accepted = priorAccepted + receipt.acceptedQuantity;
-  const refused = priorRefused + receipt.refusedQuantity;
-  const damaged = priorDamaged + receipt.damagedQuantity;
-  if (![accounted, accepted, refused, damaged].every(Number.isSafeInteger) ||
-      accounted > transfer.quantity) {
+  const accounted = addQuantities(priorAccounted, receipt.quantity);
+  const accepted = addQuantities(priorAccepted, receipt.acceptedQuantity);
+  const refused = addQuantities(priorRefused, receipt.refusedQuantity);
+  const damaged = addQuantities(priorDamaged, receipt.damagedQuantity);
+  if ([accounted, accepted, refused, damaged].some(value => quantityToUnits(value) === null) ||
+      quantityToUnits(accounted) > quantityToUnits(transfer.quantity)) {
     return { valid: false, reason: 'receipt_exceeds_transfer_quantity' };
   }
   const resultingStockQuantity = addQuantities(destinationStock.quantity, receipt.acceptedQuantity);
