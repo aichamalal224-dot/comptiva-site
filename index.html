@@ -557,7 +557,7 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
  function jsStringArg(value){return JSON.stringify(String(value??'')).replace(/[&<>\u0027\u2028\u2029]/g,c=>({'&':'\\u0026','<':'\\u003c','>':'\\u003e',"'":'\\u0027','\u2028':'\\u2028','\u2029':'\\u2029'}[c]))}
 function money(n){let value=Number(n);return Number.isFinite(value)?Math.round(value).toLocaleString('fr-FR')+' GNF':'—'}
 function dateFmt(s){if(!s)return '—';let d=new Date(String(s)+'T00:00:00');return isNaN(d.getTime())?'Date invalide':d.toLocaleDateString('fr-FR')}
-function clientName(cid){return db.clients.find(c=>c.id===cid)?.name||'Client supprimé/inconnu'}
+function clientName(cid){return db.clients.find(c=>c&&typeof c==='object'&&!Array.isArray(c)&&c.id===cid)?.name||'Client supprimé/inconnu'}
 function debtLedger(d){
 if(!d||typeof d.id!=='string'||!d.id||db.debts.filter(x=>x&&x.id===d.id).length!==1)return{valid:false,paid:NaN,remaining:NaN};
 const total=Number(d.amount);
