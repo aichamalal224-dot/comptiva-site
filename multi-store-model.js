@@ -2041,7 +2041,13 @@ function projectSellerRecord(record, allowedFields) {
   if (!isRecord(record)) return null;
   const safe = {};
   for (const field of allowedFields) {
-    if (Object.prototype.hasOwnProperty.call(record, field)) safe[field] = record[field];
+    if (!Object.prototype.hasOwnProperty.call(record, field)) continue;
+    const value = record[field];
+    // These projections are flat operational records, not arbitrary metadata
+    // containers. Do not pass nested objects/arrays through an allowed key.
+    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
+      safe[field] = value;
+    }
   }
   return safe;
 }
