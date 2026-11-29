@@ -602,9 +602,9 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
  function jsStringArg(value){return JSON.stringify(String(value??'')).replace(/[&<>\u0027\u2028\u2029]/g,c=>({'&':'\\u0026','<':'\\u003c','>':'\\u003e',"'":'\\u0027','\u2028':'\\u2028','\u2029':'\\u2029'}[c]))}
 function money(n){let value=Number(n);return Number.isFinite(value)?Math.round(value).toLocaleString('fr-FR')+' GNF':'—'}
 function dateFmt(s){if(!s)return '—';let d=new Date(String(s)+'T00:00:00');return isNaN(d.getTime())?'Date invalide':d.toLocaleDateString('fr-FR')}
-function clientName(cid){return db.clients.find(c=>c&&typeof c==='object'&&!Array.isArray(c)&&c.id===cid)?.name||'Client supprimé/inconnu'}
+function clientName(cid){return (Array.isArray(db.clients)?db.clients:[]).find(c=>c&&typeof c==='object'&&!Array.isArray(c)&&c.id===cid)?.name||'Client supprimé/inconnu'}
 function debtLedger(d){
-if(!d||typeof d.id!=='string'||!d.id||db.debts.filter(x=>x&&x.id===d.id).length!==1)return{valid:false,paid:NaN,remaining:NaN};
+if(!Array.isArray(db.debts)||!Array.isArray(db.payments)||!d||typeof d.id!=='string'||!d.id||db.debts.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)&&x.id===d.id).length!==1)return{valid:false,paid:NaN,remaining:NaN};
 const total=Number(d.amount);
 if(!Number.isSafeInteger(total)||total<=0)return{valid:false,paid:NaN,remaining:NaN};
 const history=db.payments.filter(p=>p&&p.debtId===d.id),seen=new Set();let paid=0;
@@ -634,7 +634,7 @@ return{valid:true,total,count};
 }
 function isValidDateKey(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const d=new Date(value+'T00:00:00');return !Number.isNaN(d.getTime())&&d.getFullYear()===Number(value.slice(0,4))&&d.getMonth()+1===Number(value.slice(5,7))&&d.getDate()===Number(value.slice(8,10))}
 function purchaseExpenseSummary(records,kind,dateFilter){if(!Array.isArray(records))return{valid:false,total:NaN,count:0};let total=0,count=0;const ids=new Set();for(const record of records){if(!record||typeof record!=='object'||Array.isArray(record)||typeof record.id!=='string'||!record.id||ids.has(record.id)||!Number.isSafeInteger(Number(record.amount))||Number(record.amount)<=0||!isValidDateKey(record.date))return{valid:false,total:NaN,count};ids.add(record.id);if(kind==='purchase'){const q=Number(record.quantity??0);if(!Number.isFinite(q)||q<0)return{valid:false,total:NaN,count}}if(dateFilter===undefined||record.date===dateFilter||(typeof dateFilter==='string'&&dateFilter.length===7&&record.date.slice(0,7)===dateFilter)){total+=Number(record.amount);count++;if(!Number.isSafeInteger(total))return{valid:false,total:NaN,count}}}return{valid:true,total,count}}
-function paidFor(debtId){const matches=db.debts.filter(d=>d&&d.id===debtId);return matches.length===1?debtLedger(matches[0]).paid:NaN}
+function paidFor(debtId){const matches=(Array.isArray(db.debts)?db.debts:[]).filter(d=>d&&typeof d==='object'&&!Array.isArray(d)&&d.id===debtId);return matches.length===1?debtLedger(matches[0]).paid:NaN}
 function balance(d){const ledger=debtLedger(d);return ledger.valid?ledger.remaining:NaN}
 function status(d){let b=balance(d),label=!Number.isFinite(b)||b<0?'À vérifier':b===0?'Soldé':d.due&&d.due<dayKey(new Date())?'En retard':'En cours',kind=label==='Soldé'?'paid':label==='En retard'||label==='À vérifier'?'overdue':'pending';return '<span class="pill '+kind+'">'+label+'</span>'}
 function flash(msg,duration=3200){let el=document.getElementById('flash');if(!el)return;el.textContent=msg;el.classList.remove('hidden');clearTimeout(window.comptivaFlashTimer);window.comptivaFlashTimer=setTimeout(()=>el.classList.add('hidden'),duration)}
