@@ -1105,7 +1105,7 @@ async function updateCreatorAdRequest(button){
 function krediTrackMerchant(user){if(!user||!user.uid||user.uid===KREDI_CREATOR_UID||!krediStore)return;const name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');krediStore.collection('merchantDirectory').doc(user.uid).set({uid:user.uid,email:user.email||'',displayName:name,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(e=>console.warn('[COMPTIVA] Inscription au répertoire commerçant non confirmée :',e));}
 function krediUseAccountStore(uid){
   STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid;krediRecoveryBlocked=false;
-  const rawLocal=localStorage.getItem(STORE);db=loadDB();if(!db||typeof db!=='object'||Array.isArray(db))db={};
+  let rawLocal=null;try{rawLocal=localStorage.getItem(STORE)}catch(readError){krediRecoveryBlocked=true;console.error('[COMPTIVA] Lecture du stockage local impossible ; sauvegardes bloquées.',readError);krediStatus('PROTECTION DES DONNÉES : le stockage local est inaccessible. Aucune sauvegarde ne sera écrasée. Vérifiez les autorisations et le stockage du navigateur.')}db=loadDB();if(!db||typeof db!=='object'||Array.isArray(db))db={};
   const tables=['sales','clients','debts','payments','purchases','expenses','products'];
   const malformed=tables.some(key=>Array.isArray(db[key])&&db[key].some(row=>!row||typeof row!=='object'||Array.isArray(row)));
   if(malformed){
