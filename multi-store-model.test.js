@@ -2262,5 +2262,16 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
 assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
+assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
+  { ...supplierOrder, updatedAt: '2026-11-28T12:00:30.000Z' },
+  { ...supplierAccepted, updatedAt: '2026-11-28T12:00:00.000Z' },
+  [], '2026-11-28T12:01:00.000Z').reason,
+  'order_transition_timestamp_regression',
+  'order transition cannot be dated before the previous persisted order update');
+assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
+  { ...supplierOrder, updatedAt: '2026-11-28T12:00:00.000Z' },
+  { ...supplierAccepted, updatedAt: '2026-11-28T12:00:00.000Z' },
+  [], '2026-11-28T12:01:00.000Z').valid,
+  true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 520 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 522 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
