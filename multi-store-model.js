@@ -132,7 +132,7 @@ function validateOrganizationBundle(bundle) {
     return { valid: false, errors };
   }
 
-  if (stores.length < 2 || stores.length > 5) {
+  if (stores.length < 1 || stores.length > 5) {
     errors.push('organization_store_count_out_of_range');
   }
 
