@@ -265,7 +265,7 @@ export default {
       const paymentStatus = clean(body.paymentStatus, 20) || "pending";
       const startDate = clean(body.startDate, 10);
       const endDate = clean(body.endDate, 10);
-      const validDate = value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value);
+      const validDate = value => { if (!value) return true; if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const date = new Date(value + "T00:00:00.000Z"); return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value; };
       if (!["new", "in_progress", "done", "refused"].includes(status)) {
         return json({ error: "Statut non autorisé." }, 400, origin);
       }
@@ -274,7 +274,7 @@ export default {
           (agreedPrice !== null && (!Number.isSafeInteger(agreedPrice) || agreedPrice < 0)) ||
           !["draft", "sent", "accepted", "refused"].includes(quoteStatus) ||
           !["pending", "received"].includes(paymentStatus) ||
-          !validDate(startDate) || !validDate(endDate))) {
+          !validDate(startDate) || !validDate(endDate) || (startDate && endDate && endDate < startDate))) {
         return json({ error: "Informations de campagne invalides." }, 400, origin);
       }
       try {
