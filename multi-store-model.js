@@ -253,6 +253,7 @@ function validateOperationRecord(bundle, actorUid, action, record) {
     if (typeof record.createdAt !== 'string' || !Number.isFinite(Date.parse(record.createdAt))) {
     return { valid: false, reason: 'invalid_creation_timestamp' };
   }
+  const createdAtMs = Date.parse(record.createdAt);
   const hasUpdatedBy = record.updatedBy !== undefined;
   const hasUpdatedAt = record.updatedAt !== undefined;
   if (hasUpdatedBy !== hasUpdatedAt) {
@@ -265,6 +266,9 @@ function validateOperationRecord(bundle, actorUid, action, record) {
       (!nonEmptyString(record.updatedBy) || typeof record.updatedAt !== 'string' ||
        !Number.isFinite(Date.parse(record.updatedAt)))) {
     return { valid: false, reason: 'invalid_update_provenance' };
+  }
+  if (hasUpdatedBy && Date.parse(record.updatedAt) < createdAtMs) {
+    return { valid: false, reason: 'update_timestamp_before_creation' };
   }
   if ((hasUpdatedBy ? record.updatedBy : record.createdBy) !== actorUid) {
     return { valid: false, reason: 'actor_provenance_mismatch' };
@@ -297,6 +301,13 @@ function validateOperationUpdate(bundle, actorUid, action, previousRecord, nextR
       typeof nextRecord.updatedAt !== 'string' ||
       !Number.isFinite(Date.parse(nextRecord.updatedAt))) {
     return { valid: false, reason: 'invalid_update_actor_or_timestamp' };
+  }
+  const previousTimestamp = previousRecord.updatedAt ?? previousRecord.createdAt;
+  if (typeof previousTimestamp !== 'string' || !Number.isFinite(Date.parse(previousTimestamp))) {
+    return { valid: false, reason: 'invalid_persisted_operation_timestamp' };
+  }
+  if (Date.parse(nextRecord.updatedAt) < Date.parse(previousTimestamp)) {
+    return { valid: false, reason: 'update_timestamp_regression' };
   }
   return validateOperationRecord(bundle, actorUid, action, nextRecord);
 }
