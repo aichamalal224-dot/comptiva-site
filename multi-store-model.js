@@ -766,6 +766,9 @@ function projectOwnerSellerPresence(
   if (!seller || seller.role !== 'seller' || seller.organizationId !== bundle.organization.id) {
     return { valid: false, reason: 'seller_not_found' };
   }
+  if (seller.status !== 'active') {
+    return { valid: false, reason: 'seller_not_active' };
+  }
   if (!isRecord(presence) || presence.uid !== sellerUid ||
       presence.organizationId !== bundle.organization.id) {
     return { valid: false, reason: 'invalid_presence_record' };
