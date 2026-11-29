@@ -1190,6 +1190,19 @@ assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, true,
   'owner can prevalidate exact repayment refund with explicit channel');
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, true,
+  'owner may reverse a valid historical seller payment');
+const suspendedSellerBundle = { ...bundle, members: bundle.members.map(member =>
+  member.uid === 'seller-A' ? { ...member, status: 'suspended' } : member
+) };
+assert.equal(validateDebtPaymentReversal(suspendedSellerBundle, 'owner-1', debtForPayment,
+  priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, true,
+  'owner may reverse a valid payment after its seller is suspended');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  { ...priorPayments[0], createdBy: 'seller-unknown' }, reversalRecord, [],
+  '2026-11-27T14:31:00.000Z').reason, 'invalid_original_payment_actor',
+  'refund rejects an original payment whose creator is not a member');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   { ...priorPayments[0], createdAt: '2026-11-27T14:31:00.000Z' },
   { ...reversalRecord, createdAt: '2026-11-27T14:30:00.000Z' }, [],
   '2026-11-27T14:31:00.000Z').reason,
