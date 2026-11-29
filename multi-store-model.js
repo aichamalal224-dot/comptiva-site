@@ -718,8 +718,7 @@ function validateStockTransferReceipt(bundle, actorUid, previousTransfer, receip
   }
   const receivedMs = Date.parse(receipt.receivedAt);
   if (!Number.isFinite(receivedMs) ||
-      receivedMs > nowMs || receivedMs < lastPriorReceivedMs ||
-      nowMs - receivedMs > 5 * 60 * 1000) {
+      receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
   const permission = authorizeStoreAction(bundle, actorUid, previousTransfer.toStoreId, 'transfers:receive');
@@ -895,7 +894,8 @@ function validateStockTransferReceiptEvent(
   }
   const receivedMs = Date.parse(receipt.receivedAt);
   if (!Number.isFinite(receivedMs) ||
-      receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
+      receivedMs > nowMs || receivedMs < lastPriorReceivedMs ||
+      nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
   const accounted = addQuantities(priorAccounted, receipt.quantity);
