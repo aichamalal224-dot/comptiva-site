@@ -1395,6 +1395,7 @@ async function krediInitFirebase(){try{
         return;
       }
       const localData=loadDB();
+      if(krediRecoveryBlocked){krediCloudReady=false;krediLocalDirty=true;krediStatus('Fusion Firebase bloquée : les données locales sont illisibles ou incomplètes. Aucune donnée locale ou cloud ne sera remplacée. Exportez ou récupérez les données avant toute réparation.');console.error('[COMPTIVA] Fusion Firestore interrompue : stockage local protégé par krediRecoveryBlocked.');return}
       let snapshotPendingMarker=null,snapshotPendingReadFailed=false;try{snapshotPendingMarker=localStorage.getItem('comptiva_pending_'+activeUid)}catch(storageError){snapshotPendingReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur avant fusion impossible ; priorité aux données locales.',storageError)}const hasPending=!!(krediLocalDirty||snapshotPendingMarker==='1'||snapshotPendingReadFailed);if(snapshotPendingReadFailed)krediLocalDirty=true;
       const merged=krediMergeDatabases(localData,remoteData,hasPending||!snap.exists);
       const mergedText=JSON.stringify(merged),remoteText=JSON.stringify({...krediEmptyDB(),...remoteData});
