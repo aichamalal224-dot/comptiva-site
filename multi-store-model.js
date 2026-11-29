@@ -1762,7 +1762,7 @@ function validateSaleReturnMovementLink(returnRecord, movement, now = new Date()
       !nonEmptyString(returnRecord.productId) ||
       !nonEmptyString(returnRecord.createdBy) ||
       !Number.isFinite(Date.parse(returnRecord.createdAt)) ||
-      !Number.isSafeInteger(returnRecord.restockQuantity) ||
+      !isValidQuantity(returnRecord.restockQuantity) ||
       returnRecord.restockQuantity < 0) {
     return { valid: false, reason: 'invalid_sale_return_movement_context' };
   }
