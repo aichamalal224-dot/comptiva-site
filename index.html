@@ -1274,6 +1274,7 @@ function krediRemoteDBIsFinanciallyValid(data){
     if((sale.saleType!==undefined&&!['paid','credit'].includes(sale.saleType))||!saleAmountsValid(sale))return false;
     if(!isValidDateKey(sale.date)||sale.date>dayKey(new Date()))return false;
     if(!finite(sale.quantity,Number.MIN_VALUE)||!comptivaValidStockQuantity(sale.quantity)||!finite(sale.unitPrice,Number.MIN_VALUE)||!Number.isSafeInteger(sale.unitPrice)||!finite(sale.total,Number.MIN_VALUE)||!Number.isSafeInteger(sale.total))return false;
+    for(const field of ['paidAmount','creditAmount'])if(sale[field]!==undefined&&sale[field]!==null&&sale[field]!==''&&typeof sale[field]!=='number')return false;
     const isCredit=sale.saleType==='credit'||(sale.creditAmount!==undefined&&Number(sale.creditAmount)>0);
     const credit=sale.creditAmount!==undefined?Number(sale.creditAmount):(isCredit?Number(sale.total):0);
     const paid=sale.paidAmount!==undefined?Number(sale.paidAmount):(isCredit?Number(sale.total)-credit:Number(sale.total));
