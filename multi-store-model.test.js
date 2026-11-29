@@ -828,6 +828,15 @@ assert.equal(partialCheck2.totalAccepted, 3, 'receipt history accumulates accept
 assert.equal(partialCheck2.totalRefused, 1, 'receipt history accumulates refused quantity');
 assert.equal(partialCheck2.totalDamaged, 1, 'receipt history accumulates damaged quantity');
 assert.equal(partialCheck2.resultingStockQuantity, 13, 'damaged and refused units never enter stock');
+const suspendedHistoricalSellerBundle = structuredClone(bundle);
+suspendedHistoricalSellerBundle.members.find(member => member.uid === 'seller-B').status = 'suspended';
+assert.equal(validateStockTransferReceiptEvent(
+  suspendedHistoricalSellerBundle, 'owner-1',
+  { ...dispatchedTransfer, status: 'partially_received' },
+  { ...partialReceipt2, receivedBy: 'owner-1' }, [partialReceipt1],
+  { ...destinationStockSnapshot, quantity: 12 }, '2026-11-27T14:05:00.000Z'
+).valid, true,
+  'suspending a seller does not invalidate their previously recorded partial receipt');
 assert.equal(validateStockTransferReceiptEvent(
   bundle, 'seller-B', { ...dispatchedTransfer, status: 'partially_received' },
   { ...partialReceipt2, receivedAt: '2026-11-27T14:01:00.000Z' }, [partialReceipt1],
@@ -2416,4 +2425,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 549 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
+console.log('PASS: 550 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
