@@ -1247,6 +1247,7 @@ function krediRemoteDBIsStructurallyValid(data){
   return true;
 }
 function krediSaleClientReferenceValid(sale,clients){return !!sale&&(sale.clientId===undefined||sale.clientId===null||sale.clientId===''||clients.has(sale.clientId))}
+function krediPurchaseProductReferenceValid(purchase,products){return !!purchase&&(purchase.productId===undefined||purchase.productId===null||purchase.productId===''||(typeof purchase.productId==='string'&&products.has(purchase.productId)))}
 function krediRemoteDBIsFinanciallyValid(data){
   if(!krediRemoteDBIsStructurallyValid(data))return false;
   const rows=key=>Array.isArray(data[key])?data[key]:[];
@@ -1295,7 +1296,7 @@ function krediRemoteDBIsFinanciallyValid(data){
     paidByDebt.set(payment.debtId,(paidByDebt.get(payment.debtId)||0)+payment.amount);
   }
   for(const [debtId,totalPaid] of paidByDebt)if(!Number.isSafeInteger(totalPaid)||totalPaid>Number(debts.get(debtId).amount))return false;
-  for(const purchase of rows('purchases')){if(!isValidDateKey(purchase.date)||purchase.date>dayKey(new Date())||!finite(purchase.amount,Number.MIN_VALUE)||!Number.isSafeInteger(purchase.amount)||(purchase.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Crédit fournisseur','Autre'].includes(purchase.method)))return false;if(purchase.productId!==undefined&&(typeof purchase.productId!=='string'||!purchase.productId||!products.has(purchase.productId)))return false;if(purchase.quantity!==undefined&&purchase.quantity!==null&&purchase.quantity!==''&&(!Number.isFinite(purchase.quantity)||!comptivaValidStockQuantity(purchase.quantity)))return false;}
+  for(const purchase of rows('purchases')){if(!isValidDateKey(purchase.date)||purchase.date>dayKey(new Date())||!finite(purchase.amount,Number.MIN_VALUE)||!Number.isSafeInteger(purchase.amount)||(purchase.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Crédit fournisseur','Autre'].includes(purchase.method)))return false;if(!krediPurchaseProductReferenceValid(purchase,products))return false;if(purchase.quantity!==undefined&&purchase.quantity!==null&&purchase.quantity!==''&&(!Number.isFinite(purchase.quantity)||!comptivaValidStockQuantity(purchase.quantity)))return false;}
   for(const expense of rows('expenses'))if(!isValidDateKey(expense.date)||expense.date>dayKey(new Date())||!finite(expense.amount,Number.MIN_VALUE)||!Number.isSafeInteger(expense.amount)||(expense.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Autre'].includes(expense.method)))return false;
   for(const product of rows('products')){for(const field of ['quantity','purchasePrice','salePrice','alertAt'])if(product[field]!==undefined&&product[field]!==null&&product[field]!==''&&!finite(product[field]))return false;for(const field of ['purchasePrice','salePrice'])if(product[field]!==undefined&&product[field]!==null&&product[field]!==''&&!Number.isSafeInteger(product[field]))return false;for(const field of ['quantity','alertAt'])if(product[field]!==undefined&&product[field]!==null&&product[field]!==''&&!comptivaValidStockQuantity(product[field]))return false;}
   return true;
