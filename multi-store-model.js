@@ -1026,7 +1026,21 @@ function validateStockTransferReceiptMovementLink(receipt, movement) {
 function buildStockTransferReminderSuggestion(
   bundle, transfer, sellerUid, now = new Date().toISOString(), graceMinutes = 60
 ) {
-  if (!isRecord(transfer) || !Number.isSafeInteger(graceMinutes) || graceMinutes < 0) {
+  const modelCheck = validateOrganizationBundle(bundle);
+  if (!modelCheck.valid) {
+    return { eligible: false, reason: 'invalid_organization_model' };
+  }
+  if (!isRecord(transfer) || !nonEmptyString(transfer.id) ||
+      transfer.organizationId !== bundle.organization.id ||
+      !nonEmptyString(transfer.fromStoreId) ||
+      !nonEmptyString(transfer.toStoreId) ||
+      transfer.fromStoreId === transfer.toStoreId ||
+      !bundle.stores.some(store => store.id === transfer.fromStoreId &&
+        store.organizationId === bundle.organization.id) ||
+      !bundle.stores.some(store => store.id === transfer.toStoreId &&
+        store.organizationId === bundle.organization.id) ||
+      !nonEmptyString(transfer.productId) ||
+      !Number.isSafeInteger(graceMinutes) || graceMinutes < 0) {
     return { eligible: false, reason: 'invalid_reminder_context' };
   }
   if (!['in_transit', 'partially_received'].includes(transfer.status) ||
