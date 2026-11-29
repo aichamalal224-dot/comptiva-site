@@ -1821,7 +1821,7 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
  * used as the movement operationId because one purchase may be received in
  * multiple partial deliveries.
  */
-function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
+function validatePurchaseReceiptMovementLink(purchase, receipt, movement, now = new Date().toISOString()) {
   if (!isRecord(purchase) || !isRecord(receipt) ||
       !nonEmptyString(purchase.id) || !nonEmptyString(purchase.organizationId) ||
       !nonEmptyString(purchase.storeId) || !nonEmptyString(purchase.productId) ||
@@ -1836,6 +1836,11 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
       !isValidQuantity(receipt.quantity, false)) {
     return { valid: false, reason: 'invalid_purchase_receipt_movement_context' };
   }
+  const receiptMs = Date.parse(receipt.receivedAt);
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) {
+    return { valid: false, reason: 'invalid_purchase_receipt_movement_context' };
+  }
   if (!isRecord(movement) || !nonEmptyString(movement.id) ||
       !nonEmptyString(movement.idempotencyKey) ||
       movement.movementType !== 'purchase_receipt' ||
@@ -1846,6 +1851,8 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement) {
       movement.createdBy !== receipt.receivedBy ||
       typeof movement.createdAt !== 'string' ||
       !Number.isFinite(Date.parse(movement.createdAt)) ||
+      Date.parse(movement.createdAt) < receiptMs ||
+      Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, receipt.quantity)) {
     return { valid: false, reason: 'purchase_receipt_movement_mismatch' };
   }
