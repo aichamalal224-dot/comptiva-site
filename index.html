@@ -1246,6 +1246,7 @@ function krediRemoteDBIsStructurallyValid(data){
   }
   return true;
 }
+function krediSaleClientReferenceValid(sale,clients){return !!sale&&sale.clientId!==undefined&&sale.clientId!==null&&sale.clientId!==''?!clients.has(sale.clientId):true}
 function krediRemoteDBIsFinanciallyValid(data){
   if(!krediRemoteDBIsStructurallyValid(data))return false;
   const rows=key=>Array.isArray(data[key])?data[key]:[];
@@ -1272,6 +1273,7 @@ function krediRemoteDBIsFinanciallyValid(data){
     const credit=sale.creditAmount!==undefined?Number(sale.creditAmount):(isCredit?Number(sale.total):0);
     const paid=sale.paidAmount!==undefined?Number(sale.paidAmount):(isCredit?Number(sale.total)-credit:Number(sale.total));
     if(!Number.isSafeInteger(paid)||!Number.isSafeInteger(credit)||paid<0||credit<0||!Number.isSafeInteger(paid+credit)||paid+credit!==Number(sale.total))return false;
+    if(!krediSaleClientReferenceValid(sale,clients))return false;
     if(isCredit&&(!sale.clientId||!clients.has(sale.clientId)))return false;
     if(sale.stockProductId&&!rows('products').some(p=>p.id===sale.stockProductId))return false;
   }
