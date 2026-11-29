@@ -906,6 +906,19 @@ assert.equal(validateSaleSettlement({
   clientId: 'client-1'
 }).valid, false, 'credit-only sale cannot silently include a payment');
 assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0
+}).reason, 'invalid_sale_payment_method', 'paid sale cannot omit its payment method');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0, method: 'Cheque'
+}).reason, 'invalid_sale_payment_method', 'unsupported payment method is rejected');
+assert.equal(validateSaleSettlement({
+  saleType: 'credit', total: 12000, paidAmount: 0, creditAmount: 12000,
+  clientId: 'client-1', method: 'Espèces'
+}).reason, 'invalid_sale_payment_method', 'credit sale cannot be classified as cash');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0, method: 'Crédit client'
+}).reason, 'invalid_sale_payment_method', 'paid sale cannot be classified as customer credit');
+assert.equal(validateSaleSettlement({
   saleType: 'paid', total: 12000.5, paidAmount: 12000.5, creditAmount: 0
 }).valid, false, 'GNF ledger amounts must be safe integer values');
 
