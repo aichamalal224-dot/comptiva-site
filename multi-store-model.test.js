@@ -21,6 +21,7 @@ const {
   classifyStoreStockAlert,
   projectOwnerSellerPresence,
   validateSaleStockDecrement,
+  validateSaleStockDecrementMovementLink,
   validateSaleSettlement,
   validateDebtPayment,
   validateDebtPaymentReversal,
@@ -1573,6 +1574,38 @@ assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   'unexpected_sale_cancellation_stock_movement',
   'sale without a stock product cannot create a stock movement');
 
+// The persisted sale must match its exact negative ledger movement.
+const saleStockMovement = {
+  id: 'movement-sale-link-1', idempotencyKey: 'movement-sale-link-key-1',
+  organizationId: 'org-1', storeId: 'store-A', productId: 'product-1',
+  movementType: 'sale_decrement', operationId: saleForStock.id,
+  quantityDelta: -saleForStock.quantity, createdBy: saleForStock.createdBy,
+  createdAt: '2026-11-27T14:10:30.000Z'
+};
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock, saleStockMovement,
+  '2026-11-27T14:11:00.000Z').valid, true,
+  'sale links to its exact negative stock movement');
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
+  { ...saleStockMovement, quantityDelta: -2 },
+  '2026-11-27T14:11:00.000Z').valid, false,
+  'sale movement quantity must exactly match sold quantity');
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
+  { ...saleStockMovement, operationId: 'another-sale' },
+  '2026-11-27T14:11:00.000Z').valid, false,
+  'sale movement must reference the exact sale ID');
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
+  { ...saleStockMovement, storeId: 'store-B' },
+  '2026-11-27T14:11:00.000Z').valid, false,
+  'sale movement cannot affect another store');
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
+  { ...saleStockMovement, createdAt: '2026-11-27T14:09:00.000Z' },
+  '2026-11-27T14:11:00.000Z').valid, false,
+  'sale movement cannot predate its source sale');
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
+  { ...saleStockMovement, createdBy: 'seller-B' },
+  '2026-11-27T14:11:00.000Z').valid, false,
+  'sale movement must preserve the sale actor');
+
 // Customer returns: quantity, refund/credit reduction and restock are bounded.
 const saleForReturn = {
   id: 'sale-return-1', organizationId: 'org-1', storeId: 'store-A',
@@ -2312,4 +2345,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 530 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 536 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
