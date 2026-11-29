@@ -1077,13 +1077,19 @@ function validateSaleSettlement(sale) {
   } else {
     return { valid: false, reason: 'unknown_sale_type' };
   }
+  // Older persisted sales may omit method; the UI historically displays them
+  // as cash (or customer credit). Preserve that legacy interpretation only
+  // when the field is absent, while rejecting explicit unknown/empty values.
+  const effectiveMethod = sale.method === undefined
+    ? (sale.saleType === 'credit' ? 'Crédit client' : 'Espèces')
+    : sale.method;
   const allowedMethods = sale.saleType === 'credit'
     ? ['Crédit client']
     : ['Espèces', 'Orange Money', 'Mobile Money', 'Paiement mixte'];
-  if (!allowedMethods.includes(sale.method)) {
+  if (!allowedMethods.includes(effectiveMethod)) {
     return { valid: false, reason: 'invalid_sale_payment_method' };
   }
-  if (sale.method === 'Paiement mixte') {
+  if (effectiveMethod === 'Paiement mixte') {
     if (![sale.cashPart, sale.mobilePart].every(Number.isSafeInteger) ||
         sale.cashPart < 0 || sale.mobilePart < 0 ||
         sale.cashPart + sale.mobilePart !== paid || paid <= 0) {
@@ -1099,8 +1105,8 @@ function validateSaleSettlement(sale) {
     // against the selected tender so cash/mobile reports cannot be inverted.
     const emptyPlaceholders = sale.cashPart === 0 && sale.mobilePart === 0;
     const matchesSelectedMethod =
-      (sale.method === 'Espèces' && sale.cashPart === paid && sale.mobilePart === 0) ||
-      ((sale.method === 'Orange Money' || sale.method === 'Mobile Money') &&
+      (effectiveMethod === 'Espèces' && sale.cashPart === paid && sale.mobilePart === 0) ||
+      ((effectiveMethod === 'Orange Money' || effectiveMethod === 'Mobile Money') &&
         sale.cashPart === 0 && sale.mobilePart === paid) ||
       (sale.saleType === 'credit' && sale.cashPart === 0 && sale.mobilePart === 0);
     if (!emptyPlaceholders && !matchesSelectedMethod) {
