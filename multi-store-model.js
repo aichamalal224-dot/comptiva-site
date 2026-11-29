@@ -1112,6 +1112,49 @@ function validateSaleStockDecrement(bundle, actorUid, sale, stock, existingMovem
 
 
 /**
+ * Link a persisted sale to exactly one negative stock-ledger movement.
+ * This verifies provenance and quantity agreement; atomic persistence remains
+ * the responsibility of the trusted Firestore transaction.
+ */
+function validateSaleStockDecrementMovementLink(sale, movement, now = new Date().toISOString()) {
+  if (!isRecord(sale) ||
+      !nonEmptyString(sale.id) ||
+      !nonEmptyString(sale.idempotencyKey) ||
+      !nonEmptyString(sale.organizationId) ||
+      !nonEmptyString(sale.storeId) ||
+      !nonEmptyString(sale.productId) ||
+      !nonEmptyString(sale.createdBy) ||
+      !isValidQuantity(sale.quantity, false) ||
+      typeof sale.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(sale.createdAt))) {
+    return { valid: false, reason: 'invalid_sale_stock_movement_context' };
+  }
+  const nowMs = Date.parse(now);
+  const saleCreatedMs = Date.parse(sale.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) || saleCreatedMs > nowMs) {
+    return { valid: false, reason: 'invalid_sale_stock_movement_context' };
+  }
+  if (!isRecord(movement) ||
+      !nonEmptyString(movement.id) ||
+      !nonEmptyString(movement.idempotencyKey) ||
+      movement.movementType !== 'sale_decrement' ||
+      movement.operationId !== sale.id ||
+      movement.organizationId !== sale.organizationId ||
+      movement.storeId !== sale.storeId ||
+      movement.productId !== sale.productId ||
+      movement.createdBy !== sale.createdBy ||
+      typeof movement.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      Date.parse(movement.createdAt) < saleCreatedMs ||
+      Date.parse(movement.createdAt) > nowMs ||
+      !quantitiesEqual(movement.quantityDelta, -sale.quantity)) {
+    return { valid: false, reason: 'sale_stock_movement_mismatch' };
+  }
+  return { valid: true, reason: 'sale_stock_movement_linked' };
+}
+
+
+/**
  * Validate the financial split of a sale before persistence.
  * Amounts are GNF integers; this does not replace server-side validation.
  */
@@ -2270,6 +2313,7 @@ const api = {
   validateStockTransferReceiptMovementLink,
   buildStockTransferReminderSuggestion,
   validateSaleStockDecrement,
+  validateSaleStockDecrementMovementLink,
   validateSaleSettlement,
   validateDebtPayment,
   validateDebtPaymentReversal,
