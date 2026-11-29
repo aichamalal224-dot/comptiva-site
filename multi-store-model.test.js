@@ -398,9 +398,13 @@ assert.equal(validateSellerOperationalProduct({
 
 const acceptanceInvite = { ...validInvite, tokenHash: 'sha256:example-hash' };
 assert.equal(modelAcceptance(bundle, acceptanceInvite, {
-  uid: 'seller-new', email: 'seller.new@example.com'
+  uid: 'seller-new', email: 'seller.new@example.com', emailVerified: true
 }, 'sha256:example-hash', '2026-11-27T14:00:00.000Z').valid, true,
   'matching authenticated identity and token can accept pending invitation');
+assert.equal(modelAcceptance(bundle, acceptanceInvite, {
+  uid: 'seller-unverified', email: 'seller.new@example.com', emailVerified: false
+}, 'sha256:example-hash', '2026-11-27T14:00:00.000Z').valid, false,
+  'unverified email cannot accept seller invitation');
 assert.equal(modelAcceptance(bundle, acceptanceInvite, {
   uid: 'seller-new', email: 'attacker@example.com'
 }, 'sha256:example-hash', '2026-11-27T14:00:00.000Z').valid, false,
