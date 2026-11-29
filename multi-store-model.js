@@ -569,6 +569,9 @@ function validateSellerStoreAssignment(bundle, actorUid, targetUid, nextStoreIds
   if (!target || target.organizationId !== bundle.organization.id || target.role !== 'seller') {
     return { valid: false, reason: 'seller_member_not_found' };
   }
+  if (target.status !== 'active') {
+    return { valid: false, reason: 'seller_not_active' };
+  }
   if (!Array.isArray(nextStoreIds) || nextStoreIds.length === 0 ||
       nextStoreIds.some(id => !nonEmptyString(id)) ||
       new Set(nextStoreIds).size !== nextStoreIds.length ||
