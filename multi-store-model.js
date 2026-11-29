@@ -873,7 +873,9 @@ function validateStockTransferReceiptEvent(
     return { valid: false, reason: 'invalid_destination_stock_snapshot' };
   }
   const nowMs = Date.parse(now);
-  if (!Number.isFinite(nowMs)) {
+  const dispatchedMs = transfer.dispatchedAt === undefined ? null : Date.parse(transfer.dispatchedAt);
+  if (!Number.isFinite(nowMs) ||
+      (dispatchedMs !== null && (!Number.isFinite(dispatchedMs) || dispatchedMs > nowMs))) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
   const seenIds = new Set();
@@ -896,6 +898,7 @@ function validateStockTransferReceiptEvent(
         !quantitiesEqual(addQuantities(addQuantities(event.acceptedQuantity, event.refusedQuantity), event.damagedQuantity), event.quantity) ||
         !nonEmptyString(event.receivedBy) || !Number.isFinite(Date.parse(event.receivedAt)) ||
         Date.parse(event.receivedAt) > nowMs ||
+        (dispatchedMs !== null && Date.parse(event.receivedAt) < dispatchedMs) ||
         Date.parse(event.receivedAt) < lastPriorReceivedMs) {
       return { valid: false, reason: 'invalid_receipt_history' };
     }
@@ -931,7 +934,9 @@ function validateStockTransferReceiptEvent(
   }
   const receivedMs = Date.parse(receipt.receivedAt);
   if (!Number.isFinite(receivedMs) ||
-      receivedMs > nowMs || receivedMs < lastPriorReceivedMs ||
+      receivedMs > nowMs ||
+      (dispatchedMs !== null && receivedMs < dispatchedMs) ||
+      receivedMs < lastPriorReceivedMs ||
       nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
