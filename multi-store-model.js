@@ -2039,6 +2039,49 @@ function validateStockAdjustment(bundle, actorUid, adjustment, stock, existingMo
 
 
 /**
+ * Bind an inventory adjustment to its one immutable ledger movement.
+ * Both validators must pass; this link prevents a valid adjustment record
+ * from being paired with a different quantity or direction in the stock ledger.
+ */
+function validateStockAdjustmentMovementLink(adjustment, movement, now = new Date().toISOString()) {
+  if (!isRecord(adjustment) ||
+      !nonEmptyString(adjustment.id) ||
+      !nonEmptyString(adjustment.organizationId) ||
+      !nonEmptyString(adjustment.storeId) ||
+      !nonEmptyString(adjustment.productId) ||
+      !nonEmptyString(adjustment.createdBy) ||
+      typeof adjustment.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(adjustment.createdAt)) ||
+      typeof adjustment.delta !== 'number' ||
+      !isValidQuantity(Math.abs(adjustment.delta), false)) {
+    return { valid: false, reason: 'invalid_stock_adjustment_movement_context' };
+  }
+  const nowMs = Date.parse(now);
+  const adjustmentMs = Date.parse(adjustment.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(adjustmentMs) || adjustmentMs > nowMs) {
+    return { valid: false, reason: 'invalid_stock_adjustment_movement_context' };
+  }
+  if (!isRecord(movement) ||
+      !nonEmptyString(movement.id) ||
+      !nonEmptyString(movement.idempotencyKey) ||
+      movement.movementType !== 'stock_adjustment' ||
+      movement.operationId !== adjustment.id ||
+      movement.organizationId !== adjustment.organizationId ||
+      movement.storeId !== adjustment.storeId ||
+      movement.productId !== adjustment.productId ||
+      movement.createdBy !== adjustment.createdBy ||
+      typeof movement.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      Date.parse(movement.createdAt) < adjustmentMs ||
+      Date.parse(movement.createdAt) > nowMs ||
+      !quantitiesEqual(movement.quantityDelta, adjustment.delta)) {
+    return { valid: false, reason: 'stock_adjustment_movement_mismatch' };
+  }
+  return { valid: true, reason: 'stock_adjustment_movement_linked' };
+}
+
+
+/**
  * Validate a seller-readable operational record. Financial cost/profit fields
  * are forbidden at every nesting level; this is a schema guard, not access control.
  */
@@ -2241,6 +2284,7 @@ const api = {
   validateAuditEvent,
   validateStockMovementRecord,
   validateStockAdjustment,
+  validateStockAdjustmentMovementLink,
   validateBusinessOrderTransition,
   classifyStoreStockAlert,
   projectOwnerSellerPresence,
