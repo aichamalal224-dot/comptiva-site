@@ -162,6 +162,7 @@ function validateOrganizationBundle(bundle) {
     if (member.role === 'owner') {
       ownerCount++;
       if (member.uid !== org.ownerUid) errors.push('owner_uid_mismatch');
+      if (member.status !== 'active') errors.push('owner_member_not_active');
     } else {
       if (member.uid === org.ownerUid) errors.push('owner_cannot_be_seller');
       if (member.storeIds.length === 0) errors.push('seller_without_store_assignment');
