@@ -1398,8 +1398,13 @@ function krediQueueCloudSave(){
       }
       renderAll();
     }catch(e){
-      krediCloudReady=false;krediLocalDirty=true;localStorage.setItem('comptiva_pending_'+uid,'1');
-      krediShowDiagnostic(e,'ECRITURE AUTOMATIQUE users/'+uid+'/comptivaData/main');
+      if(krediUser&&krediUser.uid===uid){
+        krediCloudReady=false;krediLocalDirty=true;
+        try{localStorage.setItem('comptiva_pending_'+uid,'1')}catch(markerError){console.error('[COMPTIVA] Marqueur de synchronisation après échec impossible :',markerError)}
+        krediShowDiagnostic(e,'ECRITURE AUTOMATIQUE users/'+uid+'/comptivaData/main');
+      }else{
+        console.warn('[COMPTIVA] Écriture Firestore échouée après changement de session. Le compte concerné conserve son marqueur de synchronisation en attente.',e);
+      }
     }finally{
       krediSaveInFlight=false;
       // Si la session a changé pendant cette écriture, relancer la file
