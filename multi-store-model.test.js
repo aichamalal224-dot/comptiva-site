@@ -67,6 +67,19 @@ const bundle = {
 };
 
 assert.equal(validateOrganizationBundle(bundle).valid, true, 'valid organization model');
+const oneStoreOrganization = structuredClone(bundle);
+oneStoreOrganization.stores = oneStoreOrganization.stores.slice(0, 1);
+assert.equal(validateOrganizationBundle(oneStoreOrganization).errors.includes('organization_store_count_out_of_range'), true,
+  'patron organization requires at least two stores');
+const sixStoreOrganization = structuredClone(bundle);
+sixStoreOrganization.stores.push(
+  { id: 'store-C', organizationId: 'org-1', status: 'active' },
+  { id: 'store-D', organizationId: 'org-1', status: 'active' },
+  { id: 'store-E', organizationId: 'org-1', status: 'active' },
+  { id: 'store-F', organizationId: 'org-1', status: 'active' }
+);
+assert.equal(validateOrganizationBundle(sixStoreOrganization).errors.includes('organization_store_count_out_of_range'), true,
+  'patron organization cannot exceed five stores');
 
 // Fixed-point quantity primitives: two decimal places, safe against binary-float drift.
 assert.equal(quantityToUnits(1.5), 150, '1.5 units convert to fixed-point hundredths');
