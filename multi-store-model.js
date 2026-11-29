@@ -718,7 +718,8 @@ function validateStockTransferReceipt(bundle, actorUid, previousTransfer, receip
   }
   const receivedMs = Date.parse(receipt.receivedAt);
   if (!Number.isFinite(receivedMs) ||
-      receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
+      receivedMs > nowMs || receivedMs < lastPriorReceivedMs ||
+      nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
   const permission = authorizeStoreAction(bundle, actorUid, previousTransfer.toStoreId, 'transfers:receive');
@@ -842,6 +843,7 @@ function validateStockTransferReceiptEvent(
   const seenIds = new Set();
   const seenKeys = new Set();
   let priorAccounted = 0, priorAccepted = 0, priorRefused = 0, priorDamaged = 0;
+  let lastPriorReceivedMs = -Infinity;
   for (const event of priorReceipts) {
     if (!isRecord(event) || event.transferId !== transfer.id ||
         event.organizationId !== transfer.organizationId ||
@@ -857,12 +859,14 @@ function validateStockTransferReceiptEvent(
         !isValidQuantity(event.damagedQuantity) ||
         !quantitiesEqual(addQuantities(addQuantities(event.acceptedQuantity, event.refusedQuantity), event.damagedQuantity), event.quantity) ||
         !nonEmptyString(event.receivedBy) || !Number.isFinite(Date.parse(event.receivedAt)) ||
-        Date.parse(event.receivedAt) > nowMs) {
+        Date.parse(event.receivedAt) > nowMs ||
+        Date.parse(event.receivedAt) < lastPriorReceivedMs) {
       return { valid: false, reason: 'invalid_receipt_history' };
     }
     const priorPermission = authorizeStoreAction(bundle, event.receivedBy, transfer.toStoreId, 'transfers:receive');
     if (!priorPermission.allowed) return { valid: false, reason: 'invalid_receipt_history_actor' };
     seenIds.add(event.id); seenKeys.add(event.idempotencyKey);
+    lastPriorReceivedMs = Date.parse(event.receivedAt);
     priorAccounted = addQuantities(priorAccounted, event.quantity);
     priorAccepted = addQuantities(priorAccepted, event.acceptedQuantity);
     priorRefused = addQuantities(priorRefused, event.refusedQuantity);
