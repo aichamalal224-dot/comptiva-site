@@ -2360,6 +2360,20 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
     updatedBy: 'owner-1', transitionId: 'task-event-4', idempotencyKey: 'task-key-4' },
   [], '2026-11-28T12:01:00.000Z').valid, false,
   'owner cannot assign a store A task to seller assigned only to store B');
+assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
+  { ...taskBase, status: 'unknown_state' },
+  { ...taskAccept, status: 'cancelled', assignedSellerUid: 'seller-A',
+    updatedBy: 'owner-1', transitionId: 'task-event-invalid-from',
+    idempotencyKey: 'task-key-invalid-from' },
+  [], '2026-11-28T12:01:00.000Z').valid, false,
+  'owner cannot cancel a work order whose persisted status is unknown');
+assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
+  { ...taskBase, status: 'draft' },
+  { ...taskAccept, status: 'unknown_state', assignedSellerUid: 'seller-A',
+    updatedBy: 'owner-1', transitionId: 'task-event-invalid-to',
+    idempotencyKey: 'task-key-invalid-to' },
+  [], '2026-11-28T12:01:00.000Z').valid, false,
+  'work order cannot transition into an unknown status');
 const supplierOrder = {
   id: 'supplier-order-1', workflowType: 'supplier_order',
   organizationId: 'org-1', storeId: 'store-A', status: 'submitted',
@@ -2402,4 +2416,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 547 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
+console.log('PASS: 549 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
