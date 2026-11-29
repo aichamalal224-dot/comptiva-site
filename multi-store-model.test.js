@@ -1935,6 +1935,23 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
     createdAt: '2026-11-28T11:02:00.000Z' }],
   '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_history', 'future historical movement is rejected');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'later-same-stock', idempotencyKey: 'later-same-stock-key',
+    operationId: 'later-same-stock-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T11:00:30.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'stock_movement_timestamp_regression',
+  'new movement cannot predate the latest movement for the same store and product');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'later-other-product', idempotencyKey: 'later-other-product-key',
+    operationId: 'later-other-product-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-oil', quantityDelta: -1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T11:00:30.000Z' }],
+  '2026-11-28T11:01:00.000Z').valid,
+  true, 'movement chronology is independent for another product');
 
 // Each partial purchase receipt must credit stock exactly once and only in its store.
 const purchaseReceiptForMovement = {
@@ -2359,4 +2376,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 538 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
+console.log('PASS: 540 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
