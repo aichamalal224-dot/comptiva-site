@@ -1826,6 +1826,66 @@ assert.equal(validatePurchaseReceiptMovementLink(
   purchaseReceiptMovement).valid, false,
   'purchase receipt must match the purchased product');
 
+// Fractional sale returns use the same 0.01-unit precision as the stock ledger.
+// GNF amounts remain safe integers and fractional values that produce sub-GNF
+// amounts are rejected instead of being rounded silently.
+const fractionalSale = {
+  ...saleForReturn, id: 'sale-return-fractional', quantity: 1.5,
+  total: 15000, paidAmount: 15000, unitPrice: 10000
+};
+const fractionalReturn = {
+  ...firstReturn, id: 'return-fractional-1', idempotencyKey: 'return-fractional-key-1',
+  saleId: fractionalSale.id, quantity: 0.25, amount: 2500,
+  cashRefundAmount: 2500, restockQuantity: 0.2, damagedQuantity: 0.05
+};
+assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
+  fractionalReturn, [], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
+  true, 'fractional sale return of 0.25 units is accepted');
+const priorFractionalReturn = {
+  ...fractionalReturn, id: 'return-fractional-prior',
+  idempotencyKey: 'return-fractional-prior-key', quantity: 0.5,
+  amount: 5000, cashRefundAmount: 5000, restockQuantity: 0.5, damagedQuantity: 0
+};
+assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
+  { ...fractionalReturn, quantity: 0.75, amount: 7500,
+    cashRefundAmount: 7500, restockQuantity: 0.75, damagedQuantity: 0 },
+  [priorFractionalReturn], [], returnStock, '2026-11-28T10:06:00.000Z').returnedQuantityAfter,
+  1.25, 'fractional prior and current returns aggregate without binary precision drift');
+assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
+  { ...fractionalReturn, quantity: 0.26, amount: 2600,
+    cashRefundAmount: 2600, restockQuantity: 0.26, damagedQuantity: 0 },
+  [priorFractionalReturn], [], returnStock, '2026-11-28T10:06:00.000Z').remainingReturnableQuantity,
+  0.74, 'fractional remaining returnable quantity is calculated in integer hundredths');
+assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
+  { ...fractionalReturn, quantity: 0.25, amount: 2501,
+    cashRefundAmount: 2501, restockQuantity: 0.25, damagedQuantity: 0 },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'return_exceeds_unreturned_sale_value', 'fractional return cannot refund above its GNF unit-price value');
+assert.equal(validateSaleReturn(bundle, 'owner-1',
+  { ...fractionalSale, quantity: 0.0001 },
+  fractionalReturn, [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_persisted_sale_for_return', 'sale quantity finer than 0.01 is rejected');
+assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
+  { ...fractionalReturn, quantity: 0.255, amount: 2550,
+    cashRefundAmount: 2550, restockQuantity: 0.255, damagedQuantity: 0 },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_fields', 'return quantity finer than 0.01 is rejected');
+assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
+  { ...fractionalReturn, quantity: 0.25, amount: 2500,
+    cashRefundAmount: 2500, restockQuantity: 0.15, damagedQuantity: 0.05 },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_fields', 'fractional restock and damaged quantities must exactly sum to returned quantity');
+assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
+  { ...fractionalReturn, quantity: 0.25, amount: 2500,
+    cashRefundAmount: 2500, restockQuantity: 0.25, damagedQuantity: 0 },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
+  true, 'fully resellable fractional return is accepted');
+assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
+  { ...fractionalReturn, quantity: 0.25, amount: 2500,
+    cashRefundAmount: 2500, restockQuantity: 0, damagedQuantity: 0.25 },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
+  true, 'fully damaged fractional return is accepted without restoring stock');
+
 // A customer return must map to exactly its resellable stock quantity.
 const returnMovement = {
   id: 'movement-return-1', idempotencyKey: 'movement-return-key-1',
@@ -2087,4 +2147,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 487 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 495 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
