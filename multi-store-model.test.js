@@ -943,6 +943,18 @@ const repaymentCheck = validateDebtPayment(bundle, 'seller-A', debtForPayment,
 assert.equal(repaymentCheck.valid, true, 'assigned seller can record valid partial repayment');
 assert.equal(repaymentCheck.paidAfter, 7000, 'partial repayment updates paid total accurately');
 assert.equal(repaymentCheck.remainingAfter, 3000, 'partial repayment calculates remaining debt');
+assert.equal(validateDebtPayment(bundle, 'seller-A',
+  { ...debtForPayment, paidAmount: 4000 }, newPayment, priorPayments, null,
+  '2026-11-27T14:21:00.000Z').reason,
+  'debt_balance_mismatch', 'stored paid total must match trusted repayment history');
+assert.equal(validateDebtPayment(bundle, 'seller-A',
+  { ...debtForPayment, remaining: 8000 }, newPayment, priorPayments, null,
+  '2026-11-27T14:21:00.000Z').reason,
+  'debt_balance_mismatch', 'stored remaining balance must match trusted repayment history');
+assert.equal(validateDebtPayment(bundle, 'seller-A',
+  { ...debtForPayment, paidAmount: 3000, remaining: 7000 }, newPayment, priorPayments, null,
+  '2026-11-27T14:21:00.000Z').valid,
+  true, 'consistent stored debt totals remain accepted');
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
   { ...newPayment, createdAt: '2026-11-27T13:59:00.000Z' },
   priorPayments, null, '2026-11-27T14:03:00.000Z').reason,
