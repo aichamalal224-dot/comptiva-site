@@ -407,7 +407,13 @@ function projectSellerProduct(product) {
   const allowedFields = ['id', 'name', 'category', 'sku', 'quantity', 'salePrice', 'alertAt'];
   const safe = {};
   for (const field of allowedFields) {
-    if (Object.prototype.hasOwnProperty.call(product, field)) safe[field] = product[field];
+    if (!Object.prototype.hasOwnProperty.call(product, field)) continue;
+    const value = product[field];
+    // A whitelisted key must not smuggle nested metadata into the seller view.
+    // Product view fields are scalar values; nested objects/arrays are omitted.
+    if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
+      safe[field] = value;
+    }
   }
   return safe;
 }
