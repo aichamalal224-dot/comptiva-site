@@ -596,10 +596,17 @@ const dispatchMovement = {
   movementType: 'transfer_dispatch', operationId: transfer.id,
   organizationId: transfer.organizationId, storeId: transfer.fromStoreId,
   productId: transfer.productId, createdBy: transfer.createdBy,
+  createdAt: '2026-11-27T14:00:00.000Z',
   quantityDelta: -transfer.quantity
 };
 assert.equal(validateStockTransferDispatchMovementLink(transfer, dispatchMovement).valid, true,
   'dispatch movement is linked to the exact transfer and source debit');
+assert.equal(validateStockTransferDispatchMovementLink(transfer,
+  { ...dispatchMovement, createdAt: '2026-11-27T13:59:59.000Z' }).valid, false,
+  'dispatch movement cannot predate transfer creation');
+assert.equal(validateStockTransferDispatchMovementLink(transfer,
+  { ...dispatchMovement, createdAt: 'not-a-date' }).valid, false,
+  'dispatch movement requires a valid creation timestamp');
 assert.equal(validateStockTransferDispatchMovementLink(transfer,
   { ...dispatchMovement, quantityDelta: -4 }).valid, false,
   'dispatch movement cannot debit a different quantity');
@@ -742,10 +749,17 @@ const receiptMovement = {
   movementType: 'transfer_receipt', operationId: partialReceipt1.id,
   organizationId: partialReceipt1.organizationId, storeId: partialReceipt1.storeId,
   productId: partialReceipt1.productId, createdBy: partialReceipt1.receivedBy,
+  createdAt: '2026-11-27T14:02:00.000Z',
   quantityDelta: partialReceipt1.acceptedQuantity
 };
 assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1, receiptMovement).valid, true,
   'receipt movement credits exactly the accepted quantity in destination store');
+assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1,
+  { ...receiptMovement, createdAt: '2026-11-27T14:01:59.000Z' }).valid, false,
+  'receipt movement cannot predate the receipt event');
+assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1,
+  { ...receiptMovement, createdAt: 'invalid-date' }).valid, false,
+  'receipt movement requires a valid creation timestamp');
 assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1,
   { ...receiptMovement, quantityDelta: 3 }).valid, false,
   'receipt movement cannot credit refused or damaged units');
