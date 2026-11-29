@@ -1178,6 +1178,12 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
       return { valid: false, reason: 'existing_payments_exceed_debt' };
     }
   }
+  if ((debt.paidAmount !== undefined &&
+       (!Number.isSafeInteger(debt.paidAmount) || debt.paidAmount !== paid)) ||
+      (debt.remaining !== undefined &&
+       (!Number.isSafeInteger(debt.remaining) || debt.remaining !== debt.amount - paid))) {
+    return { valid: false, reason: 'debt_balance_mismatch' };
+  }
   if (seen.has(payment.id) || seenIdempotencyKeys.has(payment.idempotencyKey)) {
     return { valid: false, reason: 'payment_already_applied' };
   }
