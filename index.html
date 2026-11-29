@@ -1339,7 +1339,6 @@ async function krediInitFirebase(){try{
         krediApplyingCloud=false;
       }
       if(!snap.exists||mergedText!==remoteText){
-        krediLocalDirty=true;localStorage.setItem('comptiva_pending_'+activeUid,'1');
         krediStatus('Envoi des données locales vers Firebase…');
         // Une seule file d’écriture doit gérer les sauvegardes. Éviter qu’un
         // snapshot lance un .set() concurrent avec une sauvegarde déjà en cours.
