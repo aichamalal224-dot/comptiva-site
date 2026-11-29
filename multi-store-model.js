@@ -486,7 +486,7 @@ function validateSellerInvitationAcceptance(bundle, invitation, identity, suppli
       bundle.members.some(member => member.uid === identity.uid)) {
     return { valid: false, reason: 'identity_already_member_or_invalid' };
   }
-  if (!email || email !== invitation.email ||
+  if (identity.emailVerified !== true || !email || email !== invitation.email ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { valid: false, reason: 'authenticated_email_mismatch' };
   }
