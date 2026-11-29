@@ -1109,9 +1109,10 @@ function krediUseAccountStore(uid){
   const tables=['sales','clients','debts','payments','purchases','expenses','products'];
   let invalidLocal=false;if(typeof rawLocal==='string'){try{const parsedRaw=JSON.parse(rawLocal);invalidLocal=!parsedRaw||typeof parsedRaw!=='object'||Array.isArray(parsedRaw)}catch(parseError){invalidLocal=true}}const malformed=invalidLocal||tables.some(key=>Array.isArray(db[key])&&db[key].some(row=>!row||typeof row!=='object'||Array.isArray(row)));
   if(malformed){
-    let recoveryKey='comptiva_recovery_v1_'+uid+'_'+Date.now().toString(36);while(localStorage.getItem(recoveryKey)!==null)recoveryKey+='x';
+    let recoveryKey='comptiva_recovery_v1_'+uid+'_'+Date.now().toString(36);
     try{
       if(typeof rawLocal!=='string')throw new Error('source-locale-absente');
+      while(localStorage.getItem(recoveryKey)!==null)recoveryKey+='x';
       localStorage.setItem(recoveryKey,JSON.stringify({app:'COMPTIVA',type:'pre-cleanup-recovery',uid,createdAt:new Date().toISOString(),store:STORE,raw:rawLocal}));
       console.warn('[COMPTIVA] Données mal formées mises à l’abri avant nettoyage :',recoveryKey);
     }catch(recoveryError){
