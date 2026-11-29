@@ -2046,6 +2046,7 @@ function validateStockAdjustment(bundle, actorUid, adjustment, stock, existingMo
 function validateStockAdjustmentMovementLink(adjustment, movement, now = new Date().toISOString()) {
   if (!isRecord(adjustment) ||
       !nonEmptyString(adjustment.id) ||
+      !nonEmptyString(adjustment.idempotencyKey) ||
       !nonEmptyString(adjustment.organizationId) ||
       !nonEmptyString(adjustment.storeId) ||
       !nonEmptyString(adjustment.productId) ||
