@@ -907,7 +907,10 @@ assert.equal(validateSaleSettlement({
 }).valid, false, 'credit-only sale cannot silently include a payment');
 assert.equal(validateSaleSettlement({
   saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0
-}).reason, 'invalid_sale_payment_method', 'paid sale cannot omit its payment method');
+}).valid, true, 'legacy paid sale without method keeps the historical cash fallback');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0, method: ''
+}).reason, 'invalid_sale_payment_method', 'explicit empty payment method is rejected');
 assert.equal(validateSaleSettlement({
   saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0, method: 'Cheque'
 }).reason, 'invalid_sale_payment_method', 'unsupported payment method is rejected');
