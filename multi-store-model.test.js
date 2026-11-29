@@ -877,6 +877,18 @@ assert.equal(buildStockTransferReminderSuggestion(
   bundle, { ...reminderTransfer, expectedAt: '2026-11-27T14:30:00.000Z' },
   'seller-B', '2026-11-27T15:00:00.000Z', 60
 ).eligible, false, 'reminder respects configured grace period');
+assert.equal(buildStockTransferReminderSuggestion(
+  bundle, { ...reminderTransfer, organizationId: 'org-other' },
+  'seller-B', '2026-11-27T15:00:00.000Z', 60
+).reason, 'invalid_reminder_context', 'reminder rejects a transfer from another organization');
+assert.equal(buildStockTransferReminderSuggestion(
+  bundle, { ...reminderTransfer, toStoreId: 'store-unrelated' },
+  'seller-B', '2026-11-27T15:00:00.000Z', 60
+).reason, 'invalid_reminder_context', 'reminder rejects a destination store outside the organization');
+assert.equal(buildStockTransferReminderSuggestion(
+  bundle, { ...reminderTransfer, id: '' },
+  'seller-B', '2026-11-27T15:00:00.000Z', 60
+).reason, 'invalid_reminder_context', 'reminder requires a persisted transfer identifier');
 
 
 // Sale stock decrement: pre-validation, replay protection and stock bounds.
@@ -2251,4 +2263,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 517 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 520 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
