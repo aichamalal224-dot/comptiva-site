@@ -69,6 +69,14 @@ const bundle = {
 };
 
 assert.equal(validateOrganizationBundle(bundle).valid, true, 'valid organization model');
+const suspendedOwnerOrganization = structuredClone(bundle);
+suspendedOwnerOrganization.members[0].status = 'suspended';
+assert.equal(validateOrganizationBundle(suspendedOwnerOrganization).errors.includes('owner_member_not_active'), true,
+  'active organization rejects a suspended owner membership');
+const invitedOwnerOrganization = structuredClone(bundle);
+invitedOwnerOrganization.members[0].status = 'invited';
+assert.equal(validateOrganizationBundle(invitedOwnerOrganization).errors.includes('owner_member_not_active'), true,
+  'active organization rejects an invited owner membership');
 const oneStoreOrganization = structuredClone(bundle);
 oneStoreOrganization.stores = oneStoreOrganization.stores.slice(0, 1);
 assert.equal(validateOrganizationBundle(oneStoreOrganization).errors.includes('organization_store_count_out_of_range'), true,
@@ -2425,4 +2433,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 550 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
+console.log('PASS: 552 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
