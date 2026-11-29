@@ -174,7 +174,10 @@ function validateOrganizationBundle(bundle) {
 
     if (member.permissions !== undefined &&
         (!Array.isArray(member.permissions) ||
-         member.permissions.some(p => typeof p !== 'string' || !p.trim()))) {
+         member.permissions.some(p => typeof p !== 'string' || !p.trim()) ||
+         new Set(member.permissions).size !== member.permissions.length ||
+         (member.role === 'seller' &&
+          member.permissions.some(p => !SELLER_DEFAULT_ACTIONS.includes(p))))) {
       errors.push('invalid_member_permissions');
     }
   }
