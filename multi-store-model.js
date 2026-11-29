@@ -2244,7 +2244,13 @@ function validateBusinessOrderTransition(bundle, actorUid, previous, next,
   const modelCheck = validateOrganizationBundle(bundle);
   if (!modelCheck.valid) return { valid: false, reason: 'invalid_organization_model' };
   const type = previous.workflowType;
+  const validStatuses = type === 'patron_task'
+    ? ['draft', 'assigned', 'accepted', 'refused', 'in_progress', 'completed', 'cancelled']
+    : type === 'supplier_order'
+      ? ['draft', 'submitted', 'supplier_accepted', 'supplier_refused', 'partially_received', 'received']
+      : [];
   if (!['patron_task', 'supplier_order'].includes(type) ||
+      !validStatuses.includes(previous.status) || !validStatuses.includes(next.status) ||
       next.workflowType !== type ||
       !nonEmptyString(previous.id) || next.orderId !== previous.id ||
       previous.organizationId !== bundle.organization.id ||
