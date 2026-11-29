@@ -2198,6 +2198,18 @@ assert.equal(validateAuditEvent(bundle, 'owner-1',
   { ...auditEvent, actorUid: 'owner-1', action: 'purchase.created', targetType: 'purchase' },
   '2026-11-28T11:00:30.000Z').valid, true,
   'owner purchase creation event requires and receives purchases:create');
+assert.equal(validateAuditEvent(bundle, 'owner-1',
+  { ...auditEvent, actorUid: 'owner-1', action: 'debt.created', targetType: 'debt' },
+  '2026-11-28T11:00:30.000Z').valid, true,
+  'owner debt event must target a debt record');
+assert.equal(validateAuditEvent(bundle, 'owner-1',
+  { ...auditEvent, actorUid: 'owner-1', action: 'debt.created', targetType: 'sale' },
+  '2026-11-28T11:00:30.000Z').reason,
+  'invalid_audit_event_fields', 'debt audit event cannot target an unrelated sale record');
+assert.equal(validateAuditEvent(bundle, 'owner-1',
+  { ...auditEvent, actorUid: 'owner-1', action: 'payment.reversed', targetType: 'debt' },
+  '2026-11-28T11:00:30.000Z').reason,
+  'invalid_audit_event_fields', 'payment reversal audit event must target a payment record');
 assert.equal(validateAuditEvent(bundle, 'seller-A',
   { ...auditEvent, action: 'purchase.created', targetType: 'purchase' },
   '2026-11-28T11:00:30.000Z').valid, false,
