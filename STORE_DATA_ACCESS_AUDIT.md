@@ -97,3 +97,36 @@ Ne pas activer ni inviter de vendeurs sur la base de l'interface actuelle. Masqu
 - [ ] Tests Emulator et comptes réels patron/vendeur : non réalisés.
 
 Aucune modification de l'application ni des règles Firebase n'a été faite pendant cette passe. Cette mise à jour documente le risque confirmé ; elle ne prétend pas le corriger.
+
+
+## 9. Audit du flux réel de synchronisation des données — 29 novembre 2026
+
+Inspection directe du flux Firebase et du stockage local dans `index.html` (HEAD de branche vérifié : `4b3e3275a90b4b0fa3486f10ec28a8c6cd80389b`) :
+
+- Le compte commerçant utilise un document unique : `users/{uid}/comptivaData/main`.
+- Le champ `db` de ce document contient l'ensemble des tables métier sérialisées, dont `products`, `sales`, `debts`, `payments`, `purchases` et `expenses`.
+- `krediQueueCloudSave()` sérialise tout l'objet `db`, puis effectue un `.set({db: ...})` sur ce document. Ce n'est pas une transaction Firestore qui fusionne les opérations métier concurrentes.
+- L'écoute `onSnapshot` fusionne les lignes locales et distantes par identifiant, mais cette fusion est une stratégie de synchronisation client ; elle ne protège pas deux appareils qui écrivent simultanément des versions complètes du document.
+- Le marqueur local `comptiva_pending_{uid}` protège certaines fusions au retour en ligne sur un appareil. Il ne constitue pas un verrou distribué entre plusieurs appareils et ne résout pas les écritures concurrentes.
+- Le coût d'achat `purchasePrice` demeure dans chaque objet produit et donc dans le même document cloud que les données opérationnelles.
+- Le modèle multi-magasins prototype n'est pas branché à ce chemin de sauvegarde : aucune séparation par magasin, vendeur ou sous-document opérationnel/financier n'est réalisée ici.
+
+### Risques confirmés
+
+1. **Concurrence multi-appareils :** deux sessions peuvent charger le même état, modifier des lignes différentes puis remplacer successivement le document complet. Une écriture tardive peut ainsi effacer des changements de l'autre session.
+2. **Accès vendeur :** donner accès au document actuel donnerait potentiellement accès à toutes les tables et aux coûts d'achat. Une simple dissimulation dans l'interface ne serait pas une autorisation.
+3. **Partage patron/vendeurs :** ce schéma de snapshot global n'est pas adapté à plusieurs vendeurs actifs dans plusieurs magasins sans refonte de la persistance.
+
+### Décision technique
+
+Ne pas activer les vendeurs sur le document global actuel. La prochaine correction applicative doit être conçue comme une migration versionnée : données opérationnelles par organisation/magasin, données financières réservées au patron, écritures métier atomiques/idempotentes et règles Firestore testées. Ne pas convertir automatiquement les documents existants ni changer le chemin de sauvegarde avant d'avoir les règles actives, le schéma de production et un plan de migration avec sauvegarde et retour arrière.
+
+### Vérifications exécutées
+
+- [x] Relecture du flux local, du document Firestore, de `onSnapshot` et de la file d'écriture.
+- [x] Relecture du modèle multi-magasins et relance de sa suite logique : **555 assertions réussies**.
+- [ ] Tests de concurrence sur Firestore Emulator : non exécutés, configuration absente du dépôt.
+- [ ] Vérification des règles Firestore réellement déployées : impossible depuis ce dépôt.
+- [ ] Migration et intégration patron/vendeur dans l'application principale : non réalisées.
+
+Cette section documente une limite réelle de synchronisation ; elle ne prétend pas la corriger.
