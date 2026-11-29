@@ -79,8 +79,12 @@ assert.equal(validateOrganizationBundle(invitedOwnerOrganization).errors.include
   'active organization rejects an invited owner membership');
 const oneStoreOrganization = structuredClone(bundle);
 oneStoreOrganization.stores = oneStoreOrganization.stores.slice(0, 1);
-assert.equal(validateOrganizationBundle(oneStoreOrganization).errors.includes('organization_store_count_out_of_range'), true,
-  'patron organization requires at least two stores');
+assert.equal(validateOrganizationBundle(oneStoreOrganization).valid, true,
+  'a standard merchant organization can operate with one store');
+const noStoreOrganization = structuredClone(bundle);
+noStoreOrganization.stores = [];
+assert.equal(validateOrganizationBundle(noStoreOrganization).errors.includes('organization_store_count_out_of_range'), true,
+  'an organization must have at least one store');
 const sixStoreOrganization = structuredClone(bundle);
 sixStoreOrganization.stores.push(
   { id: 'store-C', organizationId: 'org-1', status: 'active' },
@@ -2433,4 +2437,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 552 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
+console.log('PASS: 553 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
