@@ -777,6 +777,16 @@ assert.equal(validateStockTransferReceiptEvent(
 ).reason, 'invalid_transfer_state',
   'receipt rejects a transfer whose source store is not in the organization');
 assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', { ...dispatchedTransfer, dispatchedAt: '2026-11-27T14:03:00.000Z' },
+  partialReceipt1, [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
+).reason, 'invalid_receipt_timestamp',
+  'receipt timestamp cannot predate the persisted dispatch timestamp');
+assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', { ...dispatchedTransfer, dispatchedAt: '2026-11-27T14:01:00.000Z' },
+  partialReceipt1, [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
+).valid, true,
+  'receipt timestamp at or after dispatch remains valid');
+assert.equal(validateStockTransferReceiptEvent(
   bundle, 'seller-B', { ...dispatchedTransfer, fromStoreId: 'store-B' },
   partialReceipt1, [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
 ).reason, 'invalid_transfer_state',
