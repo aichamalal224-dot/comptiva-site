@@ -1068,6 +1068,18 @@ assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   '2026-11-27T14:31:00.000Z').reason,
   'payment_already_reversed', 'a repayment cannot be refunded twice');
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  { ...priorPayments[0], status: 'reversed' }, reversalRecord, [],
+  '2026-11-27T14:31:00.000Z').reason,
+  'invalid_original_payment', 'payment marked reversed cannot be refunded when reversal history is missing');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  { ...priorPayments[0], reversedAt: '2026-11-27T14:30:00.000Z' }, reversalRecord, [],
+  '2026-11-27T14:31:00.000Z').reason,
+  'invalid_original_payment', 'payment with a reversal timestamp cannot be refunded again');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  { ...priorPayments[0], reversalId: 'reversal-existing' }, reversalRecord, [],
+  '2026-11-27T14:31:00.000Z').reason,
+  'invalid_original_payment', 'payment linked to a reversal record cannot be refunded again');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   priorPayments[0], { ...reversalRecord, createdBy: 'seller-A' }, [],
   '2026-11-27T14:31:00.000Z').valid, false, 'refund actor cannot be forged');
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
