@@ -615,6 +615,14 @@ const dispatchMovement = {
 assert.equal(validateStockTransferDispatchMovementLink(transfer, dispatchMovement).valid, true,
   'dispatch movement is linked to the exact transfer and source debit');
 assert.equal(validateStockTransferDispatchMovementLink(transfer,
+  { ...dispatchMovement, createdAt: '2026-11-27T14:02:00.000Z' },
+  '2026-11-27T14:01:00.000Z').valid, false,
+  'dispatch movement cannot be dated in the future');
+assert.equal(validateStockTransferDispatchMovementLink(
+  { ...transfer, createdAt: '2026-11-27T14:02:00.000Z' }, dispatchMovement,
+  '2026-11-27T14:01:00.000Z').valid, false,
+  'transfer creation itself cannot be dated in the future');
+assert.equal(validateStockTransferDispatchMovementLink(transfer,
   { ...dispatchMovement, createdAt: '2026-11-27T13:59:59.000Z' }).valid, false,
   'dispatch movement cannot predate transfer creation');
 assert.equal(validateStockTransferDispatchMovementLink(transfer,
@@ -767,6 +775,13 @@ const receiptMovement = {
 };
 assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1, receiptMovement).valid, true,
   'receipt movement credits exactly the accepted quantity in destination store');
+assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1, receiptMovement,
+  '2026-11-27T14:01:00.000Z').valid, false,
+  'receipt movement cannot be dated in the future');
+assert.equal(validateStockTransferReceiptMovementLink(
+  { ...partialReceipt1, receivedAt: '2026-11-27T14:04:00.000Z' }, receiptMovement,
+  '2026-11-27T14:03:00.000Z').valid, false,
+  'receipt event itself cannot be dated in the future');
 assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1,
   { ...receiptMovement, createdAt: '2026-11-27T14:01:59.000Z' }).valid, false,
   'receipt movement cannot predate the receipt event');
@@ -2448,4 +2463,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 555 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
+console.log('PASS: 559 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
