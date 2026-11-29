@@ -974,7 +974,8 @@ function validateStockTransferDispatchMovementLink(transfer, movement) {
   if (!isRecord(transfer) || !nonEmptyString(transfer.id) ||
       !nonEmptyString(transfer.organizationId) || !nonEmptyString(transfer.fromStoreId) ||
       !nonEmptyString(transfer.productId) || !nonEmptyString(transfer.createdBy) ||
-      !isValidQuantity(transfer.quantity, false)) {
+      !isValidQuantity(transfer.quantity, false) ||
+      typeof transfer.createdAt !== 'string' || !Number.isFinite(Date.parse(transfer.createdAt))) {
     return { valid: false, reason: 'invalid_transfer_dispatch_movement_context' };
   }
   if (!isRecord(movement) || !nonEmptyString(movement.id) ||
@@ -985,6 +986,9 @@ function validateStockTransferDispatchMovementLink(transfer, movement) {
       movement.storeId !== transfer.fromStoreId ||
       movement.productId !== transfer.productId ||
       movement.createdBy !== transfer.createdBy ||
+      typeof movement.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      Date.parse(movement.createdAt) < Date.parse(transfer.createdAt) ||
       !quantitiesEqual(movement.quantityDelta, -transfer.quantity)) {
     return { valid: false, reason: 'transfer_dispatch_movement_mismatch' };
   }
@@ -1001,6 +1005,7 @@ function validateStockTransferReceiptMovementLink(receipt, movement) {
       !nonEmptyString(receipt.fromStoreId) || !nonEmptyString(receipt.toStoreId) ||
       receipt.storeId !== receipt.toStoreId || !nonEmptyString(receipt.storeId) ||
       !nonEmptyString(receipt.productId) || !nonEmptyString(receipt.receivedBy) ||
+      typeof receipt.receivedAt !== 'string' || !Number.isFinite(Date.parse(receipt.receivedAt)) ||
       !isValidQuantity(receipt.acceptedQuantity)) {
     return { valid: false, reason: 'invalid_transfer_receipt_movement_context' };
   }
@@ -1017,6 +1022,9 @@ function validateStockTransferReceiptMovementLink(receipt, movement) {
       movement.storeId !== receipt.storeId ||
       movement.productId !== receipt.productId ||
       movement.createdBy !== receipt.receivedBy ||
+      typeof movement.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      Date.parse(movement.createdAt) < Date.parse(receipt.receivedAt) ||
       !quantitiesEqual(movement.quantityDelta, receipt.acceptedQuantity)) {
     return { valid: false, reason: 'transfer_receipt_movement_mismatch' };
   }
