@@ -1272,6 +1272,8 @@ function krediRemoteDBIsFinanciallyValid(data){
   }
   for(const payment of rows('payments')){
     if(!finite(payment.amount,Number.MIN_VALUE)||!Number.isSafeInteger(payment.amount)||!payment.debtId||!debts.has(payment.debtId)||(payment.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Virement','Autre'].includes(payment.method)))return false;
+    const linkedDebt=debts.get(payment.debtId);
+    if(!isValidDateKey(linkedDebt.date)||!isValidDateKey(payment.date)||payment.date<linkedDebt.date||payment.date>dayKey(new Date()))return false;
     paidByDebt.set(payment.debtId,(paidByDebt.get(payment.debtId)||0)+payment.amount);
   }
   for(const [debtId,totalPaid] of paidByDebt)if(!Number.isSafeInteger(totalPaid)||totalPaid>Number(debts.get(debtId).amount))return false;
