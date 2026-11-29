@@ -401,6 +401,9 @@ assert.equal(validateSellerReactivation(suspendedWithoutStore, 'owner-1', 'selle
 assert.equal(validateSellerStoreAssignment(bundle, 'owner-1', 'seller-A', ['store-A', 'store-B'],
   '2026-11-27T15:10:00.000Z').valid, true,
   'owner can assign seller to multiple active stores');
+assert.equal(validateSellerStoreAssignment(suspendedSellerBundle, 'owner-1', 'seller-A', ['store-A'],
+  '2026-11-27T15:10:00.000Z').reason, 'seller_not_active',
+  'owner cannot assign stores to a suspended seller');
 assert.equal(validateSellerStoreAssignment(bundle, 'seller-A', 'seller-B', ['store-A'],
   '2026-11-27T15:10:00.000Z').reason, 'owner_only',
   'seller cannot change store assignments');
