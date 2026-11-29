@@ -79,6 +79,7 @@ assert.equal(validateOrganizationBundle(invitedOwnerOrganization).errors.include
   'active organization rejects an invited owner membership');
 const oneStoreOrganization = structuredClone(bundle);
 oneStoreOrganization.stores = oneStoreOrganization.stores.slice(0, 1);
+oneStoreOrganization.members[2].storeIds = ['store-A'];
 assert.equal(validateOrganizationBundle(oneStoreOrganization).valid, true,
   'a standard merchant organization can operate with one store');
 const noStoreOrganization = structuredClone(bundle);
