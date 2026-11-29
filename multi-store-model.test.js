@@ -1897,6 +1897,18 @@ const returnMovement = {
 };
 assert.equal(validateSaleReturnMovementLink(firstReturn, returnMovement).valid, true,
   'resellable returned units require one matching positive stock movement');
+const fractionalReturn = { ...firstReturn, id: 'return-fractional',
+  restockQuantity: 0.25, damagedQuantity: 0, quantity: 0.25 };
+const fractionalReturnMovement = { ...returnMovement, id: 'return-movement-fractional',
+  operationId: fractionalReturn.id, quantityDelta: 0.25 };
+assert.equal(validateSaleReturnMovementLink(fractionalReturn,
+  fractionalReturnMovement, '2026-11-28T10:06:00.000Z').valid, true,
+  'fractional resellable return quantity links to its stock movement');
+assert.equal(validateSaleReturnMovementLink(
+  { ...fractionalReturn, restockQuantity: 0.001 }, fractionalReturnMovement,
+  '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_movement_context',
+  'sale return movement link rejects precision below one hundredth');
 assert.equal(validateSaleReturnMovementLink(firstReturn,
   { ...returnMovement, createdAt: '2026-11-28T10:04:59.000Z' },
   '2026-11-28T10:06:00.000Z').reason,
@@ -2147,4 +2159,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 496 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 498 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
