@@ -1268,7 +1268,7 @@ async function krediInitFirebase(){try{
     }
     const authGeneration=++krediAuthGeneration;
     krediUser=activeUser;krediCloudReady=false;krediServerReady=false;
-    krediLocalDirty=!!(activeUser&&localStorage.getItem('comptiva_pending_'+activeUser.uid)==='1');
+    let pendingMarker=null,pendingMarkerReadFailed=false;if(activeUser){try{pendingMarker=localStorage.getItem('comptiva_pending_'+activeUser.uid)}catch(storageError){pendingMarkerReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur de synchronisation impossible ; priorité aux données locales.',storageError)}}krediLocalDirty=!!(activeUser&&(pendingMarker==='1'||pendingMarkerReadFailed));if(pendingMarkerReadFailed)krediStatus('Stockage local inaccessible pour le marqueur de synchronisation. Les données locales sont protégées et aucune fusion risquée ne sera forcée.');
     if(krediUnsubscribe){krediUnsubscribe();krediUnsubscribe=null}
     if(!activeUser){STORE='comptiva_guest_v1';SUB_STORE='comptiva_guest_subscription_v1';db=krediEmptyDB();subscription=loadSubscription();krediShowLogin();krediStatus('Connexion sécurisée prête.');return}
     krediUseAccountStore(activeUser.uid);krediShowApp(activeUser);renderAll();
@@ -1335,7 +1335,7 @@ async function krediInitFirebase(){try{
         return;
       }
       const localData=loadDB();
-      const hasPending=!!(krediLocalDirty||localStorage.getItem('comptiva_pending_'+activeUid)==='1');
+      let snapshotPendingMarker=null,snapshotPendingReadFailed=false;try{snapshotPendingMarker=localStorage.getItem('comptiva_pending_'+activeUid)}catch(storageError){snapshotPendingReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur avant fusion impossible ; priorité aux données locales.',storageError)}const hasPending=!!(krediLocalDirty||snapshotPendingMarker==='1'||snapshotPendingReadFailed);if(snapshotPendingReadFailed)krediLocalDirty=true;
       const merged=krediMergeDatabases(localData,remoteData,hasPending||!snap.exists);
       const mergedText=JSON.stringify(merged),remoteText=JSON.stringify({...krediEmptyDB(),...remoteData});
       // Toujours libérer le verrou, même si le stockage local ou le rendu échoue.
@@ -1363,8 +1363,7 @@ async function krediInitFirebase(){try{
         krediQueueCloudSave();
         return;
       }
-      krediCloudReady=true;krediLocalDirty=false;localStorage.removeItem('comptiva_pending_'+activeUid);
-      krediStatus(navigator.onLine?'Connecté · données synchronisées':'Hors connexion · données locales disponibles');renderAll();
+      try{localStorage.removeItem('comptiva_pending_'+activeUid);krediCloudReady=true;krediLocalDirty=false;krediStatus(navigator.onLine?'Connecté · données synchronisées':'Hors connexion · données locales disponibles')}catch(storageError){krediCloudReady=false;krediLocalDirty=true;krediStatus('Données reçues et enregistrées, mais le marqueur local de synchronisation ne peut pas être effacé. Les données restent protégées.');console.error('[COMPTIVA] Suppression du marqueur de synchronisation impossible.',storageError)}renderAll();
     },err=>{clearTimeout(serverProbeTimer);krediCloudReady=false;krediShowDiagnostic(err,'ECOUTE TEMPS REEL users/'+activeUid+'/comptivaData/main | navigator.onLine='+(navigator.onLine?'true':'false'))});
   },err=>{
     krediAuthStateReceived=true;
