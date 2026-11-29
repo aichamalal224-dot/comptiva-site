@@ -1767,6 +1767,33 @@ assert.equal(validateStockAdjustment(bundle, 'owner-1',
   'invalid_stock_adjustment_fields', 'stock adjustment resulting quantity must remain a safe integer');
 
 
+const adjustmentMovement = {
+  id: 'movement-adjust-1', idempotencyKey: 'movement-adjust-key-1',
+  organizationId: 'org-1', storeId: 'store-A', productId: 'product-rice',
+  movementType: 'stock_adjustment', operationId: 'adjust-1',
+  quantityDelta: -2, createdBy: 'owner-1', createdAt: adjustment.createdAt
+};
+assert.equal(validateStockAdjustmentMovementLink(adjustment, adjustmentMovement,
+  new Date(Date.now() + 60000).toISOString()).valid, true,
+  'stock adjustment links to its exact negative ledger movement');
+assert.equal(validateStockAdjustmentMovementLink(adjustment,
+  { ...adjustmentMovement, quantityDelta: 2 },
+  new Date(Date.now() + 60000).toISOString()).valid, false,
+  'stock adjustment movement cannot reverse the adjustment direction');
+assert.equal(validateStockAdjustmentMovementLink(adjustment,
+  { ...adjustmentMovement, quantityDelta: -3 },
+  new Date(Date.now() + 60000).toISOString()).valid, false,
+  'stock adjustment movement quantity must exactly match the adjustment');
+assert.equal(validateStockAdjustmentMovementLink(adjustment,
+  { ...adjustmentMovement, storeId: 'store-B' },
+  new Date(Date.now() + 60000).toISOString()).valid, false,
+  'stock adjustment movement cannot credit another store');
+assert.equal(validateStockAdjustmentMovementLink(adjustment,
+  { ...adjustmentMovement, createdAt: '2026-11-28T10:00:00.000Z' },
+  new Date(Date.now() + 60000).toISOString()).valid, false,
+  'stock adjustment movement cannot predate its adjustment');
+
+
 // Immutable stock ledger: movement direction, actor/store authorization and organization-wide replay protection.
 const stockMovement = {
   id: 'movement-sale-1', idempotencyKey: 'movement-sale-key-1',
