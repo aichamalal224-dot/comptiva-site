@@ -1598,7 +1598,7 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
         priorDamagedUnits === null || priorDamagedUnits < 0 ||
         priorRestockUnits + priorDamagedUnits !== priorUnits ||
         !nonEmptyString(prior.reason) || !nonEmptyString(prior.createdBy) ||
-        !Number.isSafeInteger(priorValue) || prior.amount > priorValue ||
+        !Number.isFinite(priorValue) || priorValue > Number.MAX_SAFE_INTEGER || prior.amount > priorValue ||
         !Number.isFinite(Date.parse(prior.createdAt)) ||
         Date.parse(prior.createdAt) < saleCreatedMs ||
         Date.parse(prior.createdAt) > returnCreatedMs ||
