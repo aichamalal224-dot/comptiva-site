@@ -1248,6 +1248,14 @@ function krediRemoteDBIsStructurallyValid(data){
 function krediRemoteDBIsFinanciallyValid(data){
   if(!krediRemoteDBIsStructurallyValid(data))return false;
   const rows=key=>Array.isArray(data[key])?data[key]:[];
+  // Align cloud acceptance with restoreData(): operational ledger rows need stable unique IDs.
+  for(const key of ['sales','debts','payments','purchases','expenses']){
+    const ids=new Set();
+    for(const row of rows(key)){
+      if(typeof row.id!=='string'||!row.id.trim()||ids.has(row.id))return false;
+      ids.add(row.id);
+    }
+  }
   const finite=(value,min=0)=>typeof value==='number'&&Number.isFinite(value)&&value>=min;
   const clients=new Set(rows('clients').map(x=>x.id).filter(Boolean));
   const debts=new Map(rows('debts').filter(x=>x.id).map(x=>[x.id,x]));
