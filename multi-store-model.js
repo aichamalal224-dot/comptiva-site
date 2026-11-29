@@ -284,7 +284,7 @@ function validateOperationRecord(bundle, actorUid, action, record) {
  * provenance fields are immutable; the caller must load previousRecord from
  * trusted storage and must not accept it from the request body.
  */
-function validateOperationUpdate(bundle, actorUid, action, previousRecord, nextRecord) {
+function validateOperationUpdate(bundle, actorUid, action, previousRecord, nextRecord, now = new Date().toISOString()) {
   if (typeof action !== 'string' || !action.endsWith(':update')) {
     return { valid: false, reason: 'update_action_required' };
   }
@@ -306,7 +306,12 @@ function validateOperationUpdate(bundle, actorUid, action, previousRecord, nextR
   if (typeof previousTimestamp !== 'string' || !Number.isFinite(Date.parse(previousTimestamp))) {
     return { valid: false, reason: 'invalid_persisted_operation_timestamp' };
   }
-  if (Date.parse(nextRecord.updatedAt) < Date.parse(previousTimestamp)) {
+  const updatedMs = Date.parse(nextRecord.updatedAt);
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs) || updatedMs > nowMs) {
+    return { valid: false, reason: 'update_timestamp_in_future' };
+  }
+  if (updatedMs < Date.parse(previousTimestamp)) {
     return { valid: false, reason: 'update_timestamp_regression' };
   }
   return validateOperationRecord(bundle, actorUid, action, nextRecord);
