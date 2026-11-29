@@ -73,3 +73,27 @@ Le prototype fournit désormais des projections positives par liste blanche pour
 validateSellerOperationalRecord inspecte récursivement les objets et tableaux et refuse les champs financiers sensibles, y compris lorsqu'ils sont imbriqués. Cette validation ne doit jamais être considérée comme un filtre Firestore : les requêtes vendeurs doivent lire des documents opérationnels distincts, qui ne contiennent déjà aucun champ confidentiel.
 
 Tests ajoutés : projection positive de vente, dette et remboursement ; exclusion de coûts, marges et bénéfices ; refus de champs sensibles imbriqués ; acceptation des champs de règlement opérationnels. Le harnais consolidé compte **185 assertions réussies** (173 appels d'assertion antérieurs + 12 nouveaux). Exécution isolée JavaScript, sans Firebase Emulator ni comptes réels.
+
+
+## 8. Nouvelle vérification de l'application principale — 29 novembre 2026
+
+Inspection fraîche de `index.html` sur la branche de travail (HEAD observé : `95b271d39dbe036698ad64f8d1afb5f4179eb3ab`) :
+
+- `renderStock()` affiche explicitement `purchasePrice` et la différence `salePrice - purchasePrice` dans le tableau de stock. C'est cohérent pour l'écran actuel du commerçant propriétaire, mais ce rendu ne peut pas être réutilisé tel quel pour un compte vendeur.
+- Le formulaire de création produit enregistre `purchasePrice` dans le même objet produit que les données opérationnelles.
+- Aucun identifiant ou contrôle de rôle vendeur/magasin n'a été trouvé dans l'application principale : les recherches de `sellerUid`, `storeIds` et `ownerUid` retournent zéro occurrence dans `index.html`. Les occurrences de `role` trouvées sont des attributs HTML d'accessibilité, pas une autorisation métier.
+- L'arborescence du dépôt ne contient toujours pas de fichier `firestore.rules`, de `firebase.json` ni de configuration Emulator. Les règles actives de production ne peuvent donc pas être confirmées à partir du dépôt.
+
+### Décision de sécurité
+
+Ne pas activer ni inviter de vendeurs sur la base de l'interface actuelle. Masquer simplement les colonnes d'achat ne serait pas une protection : le document produit et les données locales/cloud actuelles contiennent toujours le coût. Avant l'accès vendeur, il faut introduire une séparation de documents opérationnels/financiers, des autorisations serveur et des écrans filtrés par magasin, puis migrer les données sans perte.
+
+### État de cette passe
+
+- [x] Confirmer le rendu actuel du coût d'achat et de l'écart indicatif.
+- [x] Confirmer l'absence de contrôles vendeur/magasin dans l'application principale.
+- [x] Confirmer l'absence de configuration de règles/Emulator dans le dépôt.
+- [ ] Séparation effective des documents Firestore et intégration des rôles : non réalisée.
+- [ ] Tests Emulator et comptes réels patron/vendeur : non réalisés.
+
+Aucune modification de l'application ni des règles Firebase n'a été faite pendant cette passe. Cette mise à jour documente le risque confirmé ; elle ne prétend pas le corriger.
