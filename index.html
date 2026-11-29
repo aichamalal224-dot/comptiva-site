@@ -1233,6 +1233,8 @@ function krediUseAccountStore(uid){
   subscription=loadSubscription();if(!subscription||typeof subscription!=='object'||Array.isArray(subscription))subscription={};if(!Array.isArray(subscription.requests))subscription.requests=[];if(!subscription.paymentSettings||typeof subscription.paymentSettings!=='object')subscription.paymentSettings={number:'',name:''};}
 function krediRemoteDBIsStructurallyValid(data){
   if(!data||typeof data!=='object'||Array.isArray(data))return false;
+  // Keep the cloud snapshot contract aligned with restoreData(): core ledgers are mandatory.
+  if(!Array.isArray(data.clients)||!Array.isArray(data.sales)||!Array.isArray(data.debts))return false;
   if(data.profile!==undefined&&(!data.profile||typeof data.profile!=='object'||Array.isArray(data.profile)||Object.keys(data.profile).some(key=>!['name','phone','address','updatedAt'].includes(key))||['name','phone','address','updatedAt'].some(key=>data.profile[key]!==undefined&&typeof data.profile[key]!=='string')))return false;
   const base=krediEmptyDB();
   for(const key of Object.keys(base)){
