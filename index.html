@@ -565,7 +565,7 @@ function loadSubscription(){
   }
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||
      (parsed.requests!==undefined&&(!Array.isArray(parsed.requests)||parsed.requests.some(row=>!row||typeof row!=='object'||Array.isArray(row))))||
-     (parsed.paymentSettings!==undefined&&(!parsed.paymentSettings||typeof parsed.paymentSettings!=='object'||Array.isArray(parsed.paymentSettings)))){
+     (parsed.paymentSettings!==undefined&&(!parsed.paymentSettings||typeof parsed.paymentSettings!=='object'||Array.isArray(parsed.paymentSettings)||['number','name'].some(key=>parsed.paymentSettings[key]!==undefined&&typeof parsed.paymentSettings[key]!=='string')))){
     krediRecoveryBlocked=true;
     console.error('[COMPTIVA] Structure des paramètres d’abonnement invalide ; écritures bloquées.');
     krediStatus('PROTECTION DES DONNÉES : la structure des paramètres d’abonnement est invalide. Aucune donnée ne sera écrasée.');
