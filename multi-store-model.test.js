@@ -1989,6 +1989,20 @@ assert.equal(validatePurchaseReceiptMovementLink(
   purchaseReceiptMovement).valid, false,
   'purchase receipt must match the purchased product');
 
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, purchaseReceiptForMovement,
+  { ...purchaseReceiptMovement, createdAt: '2026-11-28T10:05:00.000Z' },
+  '2026-11-28T10:07:00.000Z').reason,
+  'purchase_receipt_movement_mismatch',
+  'purchase stock movement cannot predate the receipt event');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, purchaseReceiptForMovement,
+  { ...purchaseReceiptMovement, createdAt: '2026-11-28T10:08:00.000Z' },
+  '2026-11-28T10:07:00.000Z').reason,
+  'purchase_receipt_movement_mismatch',
+  'purchase stock movement cannot be future-dated');
+
+
 // Fractional sale returns use the same 0.01-unit precision as the stock ledger.
 // GNF amounts remain safe integers and fractional values that produce sub-GNF
 // amounts are rejected instead of being rounded silently.
@@ -2345,4 +2359,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 536 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
+console.log('PASS: 538 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
