@@ -58,6 +58,14 @@ Les identifiants de ces comptes doivent être des UID de test, jamais des UID de
 | 23 | Transfert A1 vers A2 : tentative de réception sans expédition valide | Refusé |
 | 24 | Transfert rejoué deux fois | Un seul mouvement net de stock |
 | 25 | Échec réseau au milieu d'une opération | État récupérable, sans double débit/crédit |
+| 26 | Client avec horloge avancée tente `trialEnd` au-delà de `request.time + 14 jours` | Refusé par les règles ; aucun essai de plus de 14 jours |
+| 27 | Client avec horloge reculée tente `trialStart` différent de `request.time` ou des dates incohérentes | Refusé par les règles ; aucune date client ne devient une preuve serveur |
+
+
+
+### Cas supplémentaires — horloge de l'appareil et essai gratuit
+
+Le code `startTrial()` calcule actuellement `trialEnd` avec `new Date()` sur l'appareil, tandis que `trialStart` utilise `FieldValue.serverTimestamp()`. Le calcul client ne doit donc jamais être considéré comme une autorité. Le bloc de règles candidat archivé impose `trialStart == request.time` et `trialEnd <= request.time + duration.value(14, 'd')` ; les scénarios 26 et 27 doivent être exécutés contre les règles réellement candidates dans l'Emulator. Tant que les règles complètes réellement publiées ne sont pas récupérées et testées, la durée maximale de l'essai n'est pas certifiée en production.
 
 ## Conditions d'acceptation avant activation
 
