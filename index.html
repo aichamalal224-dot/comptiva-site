@@ -1246,7 +1246,7 @@ function krediRemoteDBIsStructurallyValid(data){
   }
   return true;
 }
-function krediSaleClientReferenceValid(sale,clients){return !!sale&&sale.clientId!==undefined&&sale.clientId!==null&&sale.clientId!==''?!clients.has(sale.clientId):true}
+function krediSaleClientReferenceValid(sale,clients){return !!sale&&(sale.clientId===undefined||sale.clientId===null||sale.clientId===''||clients.has(sale.clientId))}
 function krediRemoteDBIsFinanciallyValid(data){
   if(!krediRemoteDBIsStructurallyValid(data))return false;
   const rows=key=>Array.isArray(data[key])?data[key]:[];
