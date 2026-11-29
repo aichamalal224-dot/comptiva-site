@@ -1263,6 +1263,8 @@ function krediRemoteDBIsFinanciallyValid(data){
   const products=new Set(rows('products').map(x=>x.id).filter(Boolean));
   const paidByDebt=new Map(),linkedSales=new Set();
   for(const sale of rows('sales')){
+    // Match restoreData(): only legacy-undefined, paid and credit sale types are accepted.
+    if((sale.saleType!==undefined&&!['paid','credit'].includes(sale.saleType))||!saleAmountsValid(sale))return false;
     if(!isValidDateKey(sale.date)||sale.date>dayKey(new Date()))return false;
     if(!finite(sale.quantity,Number.MIN_VALUE)||!comptivaValidStockQuantity(sale.quantity)||!finite(sale.unitPrice,Number.MIN_VALUE)||!Number.isSafeInteger(sale.unitPrice)||!finite(sale.total,Number.MIN_VALUE)||!Number.isSafeInteger(sale.total))return false;
     const isCredit=sale.saleType==='credit'||(sale.creditAmount!==undefined&&Number(sale.creditAmount)>0);
