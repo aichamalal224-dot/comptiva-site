@@ -506,6 +506,9 @@ function validateSellerSuspension(bundle, actorUid, targetUid, reason, now = new
   if (!target || target.organizationId !== bundle.organization.id || target.role !== 'seller') {
     return { valid: false, reason: 'seller_member_not_found' };
   }
+  if (target.status !== 'active') {
+    return { valid: false, reason: 'seller_not_active' };
+  }
   if (target.status !== 'active') return { valid: false, reason: 'seller_not_active' };
   if (!nonEmptyString(reason) || reason.trim().length > 500) {
     return { valid: false, reason: 'suspension_reason_required_or_too_long' };
