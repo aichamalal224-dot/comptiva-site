@@ -787,7 +787,7 @@ function krediApplyCloudTrial(data){
  if(!krediUser||data.uid!==krediUser.uid||data.status!=='trial'||!start||!end||Date.parse(end)<=Date.parse(start)){
   console.error('[COMPTIVA] Fiche d’essai Firebase invalide : statut ou dates incohérents. Les données locales d’abonnement sont conservées.');
   krediStatus('Fiche d’essai Firebase incohérente. Les dates locales sont conservées et aucune modification automatique n’a été enregistrée.');
-  return false;
+  return null;
  }
  subscription.trialStart=start;subscription.trialEnd=end;subscription.cloudStatus='trial';
  if(!saveSubscription()){
@@ -829,7 +829,7 @@ async function startTrial(){
   const ref=requestedStore.collection('merchantSubscriptions').doc(requestedUid);
   const existing=await ref.get({source:'server'});
   if(!isSameSession())return;
-  if(existing.exists){const localSaved=krediApplyCloudTrial(existing.data());renderSubscription();const data=existing.data()||{};if(!localSaved){flash('Essai confirmé dans Firebase, mais son affichage local n’a pas pu être enregistré. Vérifie le stockage de cet appareil.',6000)}else if(data.status==='trial'&&data.trialEnd){showTrialSuccess('Ton essai gratuit est déjà enregistré dans Firebase. Les dates sont conservées.')}else{flash('Une fiche d’abonnement existe déjà. La période d’essai ne peut pas être redémarrée.',6000)}return}
+  if(existing.exists){const localSaved=krediApplyCloudTrial(existing.data());renderSubscription();const data=existing.data()||{};if(localSaved===null){flash('La fiche Firebase est incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000)}else if(localSaved===false){flash('La fiche existe dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000)}else if(data.status==='trial'&&data.trialEnd){showTrialSuccess('Ton essai gratuit est déjà enregistré dans Firebase. Les dates sont conservées.')}else{flash('Une fiche d’abonnement existe déjà. La période d’essai ne peut pas être redémarrée.',6000)}return}
   const now=new Date(),end=new Date(now.getTime()+14*24*60*60*1000);
   await ref.set({
    uid:requestedUid,status:'trial',
@@ -844,8 +844,9 @@ async function startTrial(){
   if(!saved.exists)throw new Error('La fiche d’essai n’a pas été confirmée par Firebase.');
   const localSaved=krediApplyCloudTrial(saved.data());
   renderSubscription();
-  if(localSaved)showTrialSuccess('Essai gratuit de 14 jours enregistré avec succès dans Firebase.');
-  else flash('Essai confirmé dans Firebase, mais son affichage local n’a pas pu être enregistré. Vérifie le stockage de cet appareil.',6000);
+  if(localSaved===true)showTrialSuccess('Essai gratuit de 14 jours enregistré avec succès dans Firebase.');
+  else if(localSaved===null)flash('Firebase a renvoyé une fiche d’essai incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000);
+  else flash('Essai confirmé dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000);
  }catch(error){
   if(!isSameSession())return;
   console.error('[COMPTIVA] Création de l’essai Firebase refusée ou impossible',error);
