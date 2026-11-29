@@ -2010,6 +2010,7 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
     return { valid: false, reason: 'invalid_stock_movement_fields' };
   }
   const seenIds = new Set(), seenKeys = new Set(), seenOperations = new Set();
+  let latestSameStockMovementMs = -Infinity;
   for (const prior of priorMovements) {
     const priorDefinition = isRecord(prior) ? actionByType[prior.movementType] : null;
     const priorCreatedMs = isRecord(prior) && typeof prior.createdAt === 'string'
@@ -2035,6 +2036,9 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
     seenIds.add(prior.id);
     seenKeys.add(prior.idempotencyKey);
     seenOperations.add(priorOperationKey);
+    if (prior.storeId === movement.storeId && prior.productId === movement.productId) {
+      latestSameStockMovementMs = Math.max(latestSameStockMovementMs, priorCreatedMs);
+    }
   }
   const operationKey = movement.movementType + ':' + movement.operationId;
   if (seenIds.has(movement.id) || seenKeys.has(movement.idempotencyKey) ||
@@ -2046,6 +2050,9 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
   const createdMs = Date.parse(movement.createdAt);
   if (createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_stock_movement_timestamp' };
+  }
+  if (createdMs < latestSameStockMovementMs) {
+    return { valid: false, reason: 'stock_movement_timestamp_regression' };
   }
   return { valid: true, reason: 'stock_movement_valid' };
 }
