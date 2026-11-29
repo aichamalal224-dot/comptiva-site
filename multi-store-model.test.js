@@ -143,6 +143,15 @@ restrictedSeller.members[1].permissions = ['sales:read'];
 assert.equal(authorizeStoreAction(restrictedSeller, 'seller-A', 'store-A', 'sales:create').allowed, false,
   'explicit seller permission list restricts defaults');
 
+const invalidMemberPermissions = structuredClone(bundle);
+invalidMemberPermissions.members[1].permissions = ['sales:create', 'members:manage'];
+assert.equal(validateOrganizationBundle(invalidMemberPermissions).valid, false,
+  'organization model rejects elevated seller permissions even before authorization');
+const duplicateMemberPermissions = structuredClone(bundle);
+duplicateMemberPermissions.members[1].permissions = ['sales:create', 'sales:create'];
+assert.equal(validateOrganizationBundle(duplicateMemberPermissions).valid, false,
+  'organization model rejects duplicate seller permissions');
+
 // Seller role must not expose owner financial controls or sensitive reports.
 for (const action of ['dashboard:read', 'reports:read', 'purchases:read',
   'purchases:create', 'expenses:read', 'expenses:create']) {
