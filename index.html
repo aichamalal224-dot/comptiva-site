@@ -1248,6 +1248,7 @@ function krediRemoteDBIsStructurallyValid(data){
 }
 function krediSaleClientReferenceValid(sale,clients){return !!sale&&(sale.clientId===undefined||sale.clientId===null||sale.clientId===''||clients.has(sale.clientId))}
 function krediPurchaseProductReferenceValid(purchase,products){return !!purchase&&(purchase.productId===undefined||purchase.productId===null||purchase.productId===''||(typeof purchase.productId==='string'&&products.has(purchase.productId)))}
+function krediSaleStockProductReferenceValid(sale,products){return !!sale&&(sale.stockProductId===undefined||sale.stockProductId===null||sale.stockProductId===''||(typeof sale.stockProductId==='string'&&products.has(sale.stockProductId)))}
 function krediRemoteDBIsFinanciallyValid(data){
   if(!krediRemoteDBIsStructurallyValid(data))return false;
   const rows=key=>Array.isArray(data[key])?data[key]:[];
@@ -1276,7 +1277,7 @@ function krediRemoteDBIsFinanciallyValid(data){
     if(!Number.isSafeInteger(paid)||!Number.isSafeInteger(credit)||paid<0||credit<0||!Number.isSafeInteger(paid+credit)||paid+credit!==Number(sale.total))return false;
     if(!krediSaleClientReferenceValid(sale,clients))return false;
     if(isCredit&&(!sale.clientId||!clients.has(sale.clientId)))return false;
-    if(sale.stockProductId&&!rows('products').some(p=>p.id===sale.stockProductId))return false;
+    if(!krediSaleStockProductReferenceValid(sale,products))return false;
   }
   for(const debt of rows('debts')){
     if(!isValidDateKey(debt.date)||debt.date>dayKey(new Date())||(debt.due!==undefined&&debt.due!==''&&(!isValidDateKey(debt.due)||debt.due<debt.date)))return false;
