@@ -1833,55 +1833,55 @@ const fractionalSale = {
   ...saleForReturn, id: 'sale-return-fractional', quantity: 1.5,
   total: 15000, paidAmount: 15000, unitPrice: 10000
 };
-const returnLinkFractional = {
+const audit80FractionalReturn = {
   ...firstReturn, id: 'return-fractional-1', idempotencyKey: 'return-fractional-key-1',
   saleId: fractionalSale.id, quantity: 0.25, amount: 2500,
   cashRefundAmount: 2500, restockQuantity: 0.2, damagedQuantity: 0.05
 };
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
-  returnLinkFractional, [], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
+  audit80FractionalReturn, [], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
   true, 'fractional sale return of 0.25 units is accepted');
 const priorFractionalReturn = {
-  ...returnLinkFractional, id: 'return-fractional-prior',
+  ...audit80FractionalReturn, id: 'return-fractional-prior',
   idempotencyKey: 'return-fractional-prior-key', quantity: 0.5,
   amount: 5000, cashRefundAmount: 5000, restockQuantity: 0.5, damagedQuantity: 0
 };
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
-  { ...returnLinkFractional, quantity: 0.75, amount: 7500,
+  { ...audit80FractionalReturn, quantity: 0.75, amount: 7500,
     cashRefundAmount: 7500, restockQuantity: 0.75, damagedQuantity: 0 },
   [priorFractionalReturn], [], returnStock, '2026-11-28T10:06:00.000Z').returnedQuantityAfter,
   1.25, 'fractional prior and current returns aggregate without binary precision drift');
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
-  { ...returnLinkFractional, quantity: 0.26, amount: 2600,
+  { ...audit80FractionalReturn, quantity: 0.26, amount: 2600,
     cashRefundAmount: 2600, restockQuantity: 0.26, damagedQuantity: 0 },
   [priorFractionalReturn], [], returnStock, '2026-11-28T10:06:00.000Z').remainingReturnableQuantity,
   0.74, 'fractional remaining returnable quantity is calculated in integer hundredths');
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
-  { ...returnLinkFractional, quantity: 0.25, amount: 2501,
+  { ...audit80FractionalReturn, quantity: 0.25, amount: 2501,
     cashRefundAmount: 2501, restockQuantity: 0.25, damagedQuantity: 0 },
   [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
   'return_exceeds_unreturned_sale_value', 'fractional return cannot refund above its GNF unit-price value');
 assert.equal(validateSaleReturn(bundle, 'owner-1',
   { ...fractionalSale, quantity: 0.0001 },
-  returnLinkFractional, [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  audit80FractionalReturn, [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
   'invalid_persisted_sale_for_return', 'sale quantity finer than 0.01 is rejected');
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
-  { ...returnLinkFractional, quantity: 0.255, amount: 2550,
+  { ...audit80FractionalReturn, quantity: 0.255, amount: 2550,
     cashRefundAmount: 2550, restockQuantity: 0.255, damagedQuantity: 0 },
   [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
   'invalid_sale_return_fields', 'return quantity finer than 0.01 is rejected');
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
-  { ...returnLinkFractional, quantity: 0.25, amount: 2500,
+  { ...audit80FractionalReturn, quantity: 0.25, amount: 2500,
     cashRefundAmount: 2500, restockQuantity: 0.15, damagedQuantity: 0.05 },
   [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
   'invalid_sale_return_fields', 'fractional restock and damaged quantities must exactly sum to returned quantity');
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
-  { ...returnLinkFractional, quantity: 0.25, amount: 2500,
+  { ...audit80FractionalReturn, quantity: 0.25, amount: 2500,
     cashRefundAmount: 2500, restockQuantity: 0.25, damagedQuantity: 0 },
   [], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
   true, 'fully resellable fractional return is accepted');
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
-  { ...returnLinkFractional, quantity: 0.25, amount: 2500,
+  { ...audit80FractionalReturn, quantity: 0.25, amount: 2500,
     cashRefundAmount: 2500, restockQuantity: 0, damagedQuantity: 0.25 },
   [], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
   true, 'fully damaged fractional return is accepted without restoring stock');
@@ -1897,15 +1897,15 @@ const returnMovement = {
 };
 assert.equal(validateSaleReturnMovementLink(firstReturn, returnMovement).valid, true,
   'resellable returned units require one matching positive stock movement');
-const returnLinkFractional = { ...firstReturn, id: 'return-fractional',
+const audit80FractionalReturn = { ...firstReturn, id: 'return-fractional',
   restockQuantity: 0.25, damagedQuantity: 0, quantity: 0.25 };
-const returnLinkFractionalMovement = { ...returnMovement, id: 'return-movement-fractional',
-  operationId: returnLinkFractional.id, quantityDelta: 0.25 };
-assert.equal(validateSaleReturnMovementLink(returnLinkFractional,
-  returnLinkFractionalMovement, '2026-11-28T10:06:00.000Z').valid, true,
+const audit80FractionalMovement = { ...returnMovement, id: 'return-movement-fractional',
+  operationId: audit80FractionalReturn.id, quantityDelta: 0.25 };
+assert.equal(validateSaleReturnMovementLink(audit80FractionalReturn,
+  audit80FractionalMovement, '2026-11-28T10:06:00.000Z').valid, true,
   'fractional resellable return quantity links to its stock movement');
 assert.equal(validateSaleReturnMovementLink(
-  { ...returnLinkFractional, restockQuantity: 0.001 }, returnLinkFractionalMovement,
+  { ...audit80FractionalReturn, restockQuantity: 0.001 }, audit80FractionalMovement,
   '2026-11-28T10:06:00.000Z').reason,
   'invalid_sale_return_movement_context',
   'sale return movement link rejects precision below one hundredth');
