@@ -1340,7 +1340,7 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
       !Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > debt.amount ||
       !nonEmptyString(payment.createdBy) || !Number.isFinite(Date.parse(payment.createdAt)) ||
       payment.reversedAt !== undefined || payment.reversalId !== undefined ||
-      payment.status === 'reversed')) {
+      payment.status === 'reversed') {
     return { valid: false, reason: 'invalid_original_payment' };
   }
   const historicalPaymentActor = bundle.members.find(member =>
