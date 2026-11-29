@@ -722,6 +722,18 @@ assert.equal(partialCheck2.totalAccepted, 3, 'receipt history accumulates accept
 assert.equal(partialCheck2.totalRefused, 1, 'receipt history accumulates refused quantity');
 assert.equal(partialCheck2.totalDamaged, 1, 'receipt history accumulates damaged quantity');
 assert.equal(partialCheck2.resultingStockQuantity, 13, 'damaged and refused units never enter stock');
+assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', { ...dispatchedTransfer, status: 'partially_received' },
+  { ...partialReceipt2, receivedAt: '2026-11-27T14:01:00.000Z' }, [partialReceipt1],
+  { ...destinationStockSnapshot, quantity: 12 }, '2026-11-27T14:05:00.000Z'
+).reason, 'invalid_receipt_timestamp',
+  'new receipt cannot be backdated before an already persisted receipt');
+assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', { ...dispatchedTransfer, status: 'partially_received' },
+  partialReceipt2, [partialReceipt2, partialReceipt1],
+  { ...destinationStockSnapshot, quantity: 12 }, '2026-11-27T14:05:00.000Z'
+).reason, 'invalid_receipt_history',
+  'persisted receipt history must be in chronological order');
 const fullRefusal = validateStockTransferReceiptEvent(
   bundle, 'seller-B', dispatchedTransfer, {
     ...partialReceipt1, id: 'receipt-refused-all', idempotencyKey: 'receipt-refused-all-key',
