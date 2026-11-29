@@ -1077,6 +1077,12 @@ function validateSaleSettlement(sale) {
   } else {
     return { valid: false, reason: 'unknown_sale_type' };
   }
+  const allowedMethods = sale.saleType === 'credit'
+    ? ['Crédit client']
+    : ['Espèces', 'Orange Money', 'Mobile Money', 'Paiement mixte'];
+  if (!allowedMethods.includes(sale.method)) {
+    return { valid: false, reason: 'invalid_sale_payment_method' };
+  }
   if (sale.method === 'Paiement mixte') {
     if (![sale.cashPart, sale.mobilePart].every(Number.isSafeInteger) ||
         sale.cashPart < 0 || sale.mobilePart < 0 ||
