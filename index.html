@@ -1318,7 +1318,7 @@ async function krediInitFirebase(){try{
       }
       const localData=loadDB();
       const hasPending=!!(krediLocalDirty||localStorage.getItem('comptiva_pending_'+activeUid)==='1');
-      const merged=krediMergeDatabases(localData,remoteData,hasPending);
+      const merged=krediMergeDatabases(localData,remoteData,hasPending||!snap.exists);
       const mergedText=JSON.stringify(merged),remoteText=JSON.stringify({...krediEmptyDB(),...remoteData});
       // Toujours libérer le verrou, même si le stockage local ou le rendu échoue.
       krediApplyingCloud=true;
