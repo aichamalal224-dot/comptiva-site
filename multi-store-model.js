@@ -1539,7 +1539,8 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
       !nonEmptyString(persistedSale.storeId) || !nonEmptyString(persistedSale.productId) ||
       soldUnits === null || soldUnits <= 0 ||
       !Number.isSafeInteger(persistedSale.unitPrice) || persistedSale.unitPrice <= 0 ||
-      !Number.isSafeInteger(saleValue) || persistedSale.total > saleValue) {
+      !Number.isFinite(saleValue) || saleValue > Number.MAX_SAFE_INTEGER ||
+      persistedSale.total > saleValue) {
     return { valid: false, reason: 'invalid_persisted_sale_for_return' };
   }
   const returnUnits = quantityToUnits(returnRecord.quantity);
@@ -1558,7 +1559,8 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
       restockUnits === null || restockUnits < 0 ||
       damagedUnits === null || damagedUnits < 0 ||
       restockUnits + damagedUnits !== returnUnits ||
-      !Number.isSafeInteger(returnUnits / QUANTITY_SCALE * persistedSale.unitPrice) ||
+      !Number.isFinite(returnUnits / QUANTITY_SCALE * persistedSale.unitPrice) ||
+      returnUnits / QUANTITY_SCALE * persistedSale.unitPrice > Number.MAX_SAFE_INTEGER ||
       !nonEmptyString(returnRecord.reason) || returnRecord.createdBy !== actorUid) {
     return { valid: false, reason: 'invalid_sale_return_fields' };
   }
