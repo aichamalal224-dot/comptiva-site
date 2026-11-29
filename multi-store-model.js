@@ -1340,9 +1340,20 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
       !Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > debt.amount ||
       !nonEmptyString(payment.createdBy) || !Number.isFinite(Date.parse(payment.createdAt)) ||
       payment.reversedAt !== undefined || payment.reversalId !== undefined ||
-      payment.status === 'reversed' ||
-      !authorizeStoreAction(bundle, payment.createdBy, debt.storeId, 'payments:create').allowed) {
+      payment.status === 'reversed')) {
     return { valid: false, reason: 'invalid_original_payment' };
+  }
+  const historicalPaymentActor = bundle.members.find(member =>
+    member.uid === payment.createdBy &&
+    member.organizationId === debt.organizationId &&
+    (member.role === 'owner'
+      ? member.uid === bundle.organization.ownerUid
+      : member.role === 'seller' &&
+        Array.isArray(member.storeIds) && member.storeIds.includes(debt.storeId) &&
+        ['active', 'suspended'].includes(member.status))
+  );
+  if (!historicalPaymentActor) {
+    return { valid: false, reason: 'invalid_original_payment_actor' };
   }
   if (priorReversals.length > 0) {
     return { valid: false, reason: 'payment_already_reversed' };
