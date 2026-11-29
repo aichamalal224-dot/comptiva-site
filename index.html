@@ -546,7 +546,33 @@ let STORE='comptiva_guest_v1',krediRecoveryBlocked=false;
 let db=loadDB(), currentForm='';
 let SUB_STORE='comptiva_guest_subscription_v1';
 let subscription=loadSubscription();
-function loadSubscription(){try{return JSON.parse(localStorage.getItem(SUB_STORE))||{trialStart:null,trialEnd:null,requests:[],paymentSettings:{number:'',name:''},paidUntil:null}}catch(e){return {trialStart:null,trialEnd:null,requests:[],paymentSettings:{number:'',name:''},paidUntil:null}}}
+function loadSubscription(){
+  const emptySubscription=()=>({trialStart:null,trialEnd:null,requests:[],paymentSettings:{number:'',name:''},paidUntil:null});
+  let rawSubscription;
+  try{rawSubscription=localStorage.getItem(SUB_STORE)}catch(storageError){
+    krediRecoveryBlocked=true;
+    console.error('[COMPTIVA] Lecture des paramètres d’abonnement impossible ; écritures bloquées.',storageError);
+    krediStatus('PROTECTION DES DONNÉES : les paramètres d’abonnement sont inaccessibles. Aucune sauvegarde ne sera écrasée.');
+    return emptySubscription();
+  }
+  if(rawSubscription===null||rawSubscription==='')return emptySubscription();
+  let parsed;
+  try{parsed=JSON.parse(rawSubscription)}catch(parseError){
+    krediRecoveryBlocked=true;
+    console.error('[COMPTIVA] Paramètres d’abonnement illisibles ; écritures bloquées.',parseError);
+    krediStatus('PROTECTION DES DONNÉES : les paramètres d’abonnement sont illisibles. Ils restent conservés sur cet appareil et ne seront pas remplacés.');
+    return emptySubscription();
+  }
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||
+     (parsed.requests!==undefined&&!Array.isArray(parsed.requests))||
+     (parsed.paymentSettings!==undefined&&(!parsed.paymentSettings||typeof parsed.paymentSettings!=='object'||Array.isArray(parsed.paymentSettings)))){
+    krediRecoveryBlocked=true;
+    console.error('[COMPTIVA] Structure des paramètres d’abonnement invalide ; écritures bloquées.');
+    krediStatus('PROTECTION DES DONNÉES : la structure des paramètres d’abonnement est invalide. Aucune donnée ne sera écrasée.');
+    return emptySubscription();
+  }
+  return parsed;
+}
 if(!Array.isArray(subscription.requests))subscription.requests=[];if(!subscription.paymentSettings)subscription.paymentSettings={number:'',name:''};
 function saveSubscription(){
   if(krediRecoveryBlocked){
