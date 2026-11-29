@@ -1924,7 +1924,18 @@ function validateAuditEvent(bundle, actorUid, event, now = new Date().toISOStrin
     'sale.cancelled': 'sale',
     'sale.returned': 'sale',
     'purchase.created': 'purchase',
-    'expense.created': 'expense'
+    'expense.created': 'expense',
+    'stock.adjusted': 'stock_adjustment',
+    'stock.transfer.created': 'stock_transfer',
+    'stock.transfer.received': 'stock_transfer',
+    'debt.created': 'debt',
+    'payment.created': 'payment',
+    'payment.reversed': 'payment',
+    'product.created': 'product',
+    'product.updated': 'product',
+    'member.invited': 'member',
+    'member.suspended': 'member',
+    'member.reactivated': 'member'
   }[event.action];
   if (!allowedActions.has(event.action) ||
       (requiredTargetType && event.targetType !== requiredTargetType) ||
