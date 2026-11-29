@@ -2135,8 +2135,16 @@ function validateBusinessOrderTransition(bundle, actorUid, previous, next,
     return { valid: false, reason: 'invalid_order_transition_fields' };
   }
   const nowMs = Date.parse(now), updatedMs = Date.parse(next.updatedAt);
-  if (!Number.isFinite(nowMs) || updatedMs > nowMs || nowMs - updatedMs > 5 * 60 * 1000) {
+  const previousTimestamp = previous.updatedAt ?? previous.createdAt;
+  const previousMs = previousTimestamp === undefined
+    ? null : (typeof previousTimestamp === 'string' ? Date.parse(previousTimestamp) : NaN);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(updatedMs) ||
+      (previousMs !== null && !Number.isFinite(previousMs)) ||
+      updatedMs > nowMs || nowMs - updatedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_order_transition_timestamp' };
+  }
+  if (previousMs !== null && updatedMs < previousMs) {
+    return { valid: false, reason: 'order_transition_timestamp_regression' };
   }
   const actor = bundle.members.find(m => m.uid === actorUid && m.status === 'active');
   if (!actor) return { valid: false, reason: 'not_an_active_member' };
