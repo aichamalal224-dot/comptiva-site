@@ -784,7 +784,7 @@ function krediApplyCloudTrial(data){
   }catch(dateError){return null}
  };
  const start=toValidIso(data.trialStart),end=toValidIso(data.trialEnd);
- if(data.status!=='trial'||!start||!end||Date.parse(end)<=Date.parse(start)){
+ if(!krediUser||data.uid!==krediUser.uid||data.status!=='trial'||!start||!end||Date.parse(end)<=Date.parse(start)){
   console.error('[COMPTIVA] Fiche d’essai Firebase invalide : statut ou dates incohérents. Les données locales d’abonnement sont conservées.');
   krediStatus('Fiche d’essai Firebase incohérente. Les dates locales sont conservées et aucune modification automatique n’a été enregistrée.');
   return false;
