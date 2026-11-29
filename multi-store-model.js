@@ -132,6 +132,10 @@ function validateOrganizationBundle(bundle) {
     return { valid: false, errors };
   }
 
+  if (stores.length < 2 || stores.length > 5) {
+    errors.push('organization_store_count_out_of_range');
+  }
+
   if (!uniqueBy(stores, 'id')) errors.push('invalid_or_duplicate_store_ids');
   if (!uniqueBy(members, 'uid')) errors.push('invalid_or_duplicate_member_uids');
 
