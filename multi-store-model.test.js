@@ -229,6 +229,14 @@ assert.equal(validateOperationUpdate(bundle, 'owner-1', 'sales:update', saleReco
 assert.equal(validateOperationUpdate(bundle, 'owner-1', 'sales:update', saleRecord, {
   ...updatedSale, updatedAt: 'invalid-date'
 }).valid, false, 'update timestamp must be valid');
+assert.equal(validateOperationUpdate(bundle, 'owner-1', 'sales:update', {
+  ...saleRecord, updatedBy: 'owner-1', updatedAt: '2026-11-27T12:15:00.000Z'
+}, {
+  ...updatedSale, updatedAt: '2026-11-27T12:14:00.000Z'
+}).reason, 'update_timestamp_regression', 'update timestamp cannot move backwards');
+assert.equal(validateOperationRecord(bundle, 'owner-1', 'sales:update', {
+  ...updatedSale, createdAt: '2026-11-27T12:20:00.000Z'
+}).reason, 'update_timestamp_before_creation', 'update timestamp cannot precede creation');
 
 
 const suspendedOrg = structuredClone(bundle);
@@ -2235,4 +2243,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 513 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 515 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
