@@ -46,3 +46,18 @@ Le prototype `multi-store-model.js` fournit bien `validateDebtPayment`, avec vé
 **Décision :** aucune correction partielle du formulaire n'est présentée comme une garantie contre les remboursements concurrents. Un verrou d'interface ne couvrirait ni les autres appareils ni les requêtes simultanées. La correction de production exige un endpoint/service de confiance qui réalise atomiquement le contrôle du solde, l'enregistrement du paiement et l'enregistrement de sa clé d'idempotence, puis renvoie le résultat confirmé au client.
 
 **Vérifications réellement effectuées :** lecture des fonctions de formulaire et de synchronisation dans `index.html`, lecture du validateur et des tests du prototype. Le nombre de 474 assertions est le libellé du harnais précédemment exécuté dans un environnement isolé ; il ne signifie pas que les remboursements concurrents ont été testés sur Firebase. Aucun test multi-appareils, transaction Firestore réelle ou émulateur n'a été exécuté dans cette étape.
+
+
+## Vérification approfondie de la fusion locale / Firestore (29 novembre 2026)
+
+Relecture de la version complète de `index.html` sur la branche de travail :
+
+- `krediUseAccountStore(uid)` sépare bien les clés de stockage local par UID (`comptiva_user_v1_<uid>` et abonnement correspondant). Le listener Auth change ces clés à la connexion et revient aux clés invité à la déconnexion. C'est un point positif du cloisonnement local, mais cela ne remplace pas les règles Firestore ni un test réel avec deux comptes.
+- Le document distant est contrôlé structurellement et financièrement avant fusion. Toutefois, `krediRemoteDBIsStructurallyValid` n'exige pas que chaque ligne possède un identifiant : elle valide l'identifiant seulement lorsqu'il existe.
+- `krediMergeDatabases` utilise alors `String(item.id || JSON.stringify(item))) comme clé. Deux lignes distinctes sans identifiant mais avec le même contenu JSON peuvent donc être regroupées en une seule pendant la fusion. Le risque concerne les catégories dont le validateur financier n'impose pas lui-même un identifiant obligatoire.
+- La fusion par identifiant choisit une version locale ou distante selon le marqueur pending, mais ne dispose ni d'horodatage/version par enregistrement, ni de résolution de conflit, ni de marqueur de suppression. Une suppression locale ne peut donc pas être distinguée de l'absence d'une ligne sur un autre appareil ; une ligne distante peut réapparaître lors d'une fusion.
+- Le marqueur pending est stocké dans localStorage par UID et le verrou d'écriture reste propre à l'instance JavaScript. Cela ne coordonne pas deux appareils et ne transforme pas le remplacement du document Firestore en opérations atomiques.
+
+**Décision de correction :** ne pas modifier la fusion à l'aveugle. Rendre les identifiants obligatoires peut bloquer des données historiques déjà présentes ; ajouter des tombstones ou des versions nécessite une règle de migration et de conflit documentée. Il faut d'abord inventorier les enregistrements historiques sans ID, définir leur traitement sans perte, puis tester la migration sur une copie de données.
+
+**Vérifications réellement effectuées :** lecture complète du fichier brut de la branche (236 575 caractères, fermeture `</html>` présente), inspection des fonctions de sélection du stockage par UID, validation du snapshot, fusion, file d'écriture et déconnexion. Aucune donnée commerçant n'a été lue ni modifiée. Aucun test navigateur, multi-comptes, multi-appareils, Firebase Emulator ou Firestore réel n'a été exécuté dans cette étape.
