@@ -1166,7 +1166,7 @@ function krediUseAccountStore(uid){
   STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid;krediRecoveryBlocked=false;
   let rawLocal=null;try{rawLocal=localStorage.getItem(STORE)}catch(readError){krediRecoveryBlocked=true;console.error('[COMPTIVA] Lecture du stockage local impossible ; sauvegardes bloquées.',readError);krediStatus('PROTECTION DES DONNÉES : le stockage local est inaccessible. Aucune sauvegarde ne sera écrasée. Vérifiez les autorisations et le stockage du navigateur.')}db=loadDB();if(!db||typeof db!=='object'||Array.isArray(db))db={};
   const tables=['sales','clients','debts','payments','purchases','expenses','products'];
-  let invalidLocal=false;if(typeof rawLocal==='string'){try{const parsedRaw=JSON.parse(rawLocal);invalidLocal=!parsedRaw||typeof parsedRaw!=='object'||Array.isArray(parsedRaw)}catch(parseError){invalidLocal=true}}const malformed=invalidLocal||tables.some(key=>Array.isArray(db[key])&&db[key].some(row=>!row||typeof row!=='object'||Array.isArray(row)));
+  let invalidLocal=false;if(typeof rawLocal==='string'){try{const parsedRaw=JSON.parse(rawLocal);invalidLocal=!parsedRaw||typeof parsedRaw!=='object'||Array.isArray(parsedRaw)}catch(parseError){invalidLocal=true}}const profileMalformed=db.profile!==undefined&&(!db.profile||typeof db.profile!=='object'||Array.isArray(db.profile)||Object.keys(db.profile).some(key=>!['name','phone','address','updatedAt'].includes(key))||['name','phone','address','updatedAt'].some(key=>db.profile[key]!==undefined&&typeof db.profile[key]!=='string'));const malformed=invalidLocal||profileMalformed||tables.some(key=>Array.isArray(db[key])&&db[key].some(row=>!row||typeof row!=='object'||Array.isArray(row)));
   if(malformed){
     let recoveryKey='comptiva_recovery_v1_'+uid+'_'+Date.now().toString(36);
     try{
@@ -1180,7 +1180,7 @@ function krediUseAccountStore(uid){
       krediStatus('PROTECTION DES DONNÉES : les données locales sont invalides et la copie de récupération a échoué. Aucune donnée ne sera écrasée. Libérez de l’espace de stockage puis reconnectez-vous.');
     }
   }
-  tables.forEach(key=>{if(!Array.isArray(db[key]))db[key]=[];else if(!krediRecoveryBlocked)db[key]=db[key].filter(row=>row&&typeof row==='object'&&!Array.isArray(row))});
+  if(profileMalformed){krediRecoveryBlocked=true;console.error('[COMPTIVA] Profil local mal formé ; données protégées après copie de récupération.');krediStatus('PROTECTION DES DONNÉES : le profil du commerce est mal formé. Une copie de récupération a été tentée ; aucune fusion ni sauvegarde ne remplacera ce profil. Récupération nécessaire.')}\n  tables.forEach(key=>{if(!Array.isArray(db[key]))db[key]=[];else if(!krediRecoveryBlocked)db[key]=db[key].filter(row=>row&&typeof row==='object'&&!Array.isArray(row))});
   subscription=loadSubscription();if(!subscription||typeof subscription!=='object'||Array.isArray(subscription))subscription={};if(!Array.isArray(subscription.requests))subscription.requests=[];if(!subscription.paymentSettings||typeof subscription.paymentSettings!=='object')subscription.paymentSettings={number:'',name:''};}
 function krediRemoteDBIsStructurallyValid(data){
   if(!data||typeof data!=='object'||Array.isArray(data))return false;
