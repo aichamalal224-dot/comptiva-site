@@ -609,6 +609,10 @@ assert.equal(projectOwnerSellerPresence(
   bundle, 'owner-1', 'seller-B',
   { ...sellerPresence, uid: 'seller-A' }, '2026-11-28T15:00:30.000Z'
 ).valid, false, 'presence record identity must match requested seller');
+assert.equal(projectOwnerSellerPresence(
+  { ...bundle, members: bundle.members.map(member => member.uid === 'seller-B' ? { ...member, status: 'suspended' } : member) },
+  'owner-1', 'seller-B', sellerPresence, '2026-11-28T15:00:30.000Z'
+).reason, 'seller_not_active', 'patron presence view rejects suspended sellers');
 
 
 // Destination-store seller receipt lifecycle: partial, refused and damaged units.
