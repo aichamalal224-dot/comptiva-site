@@ -36,3 +36,13 @@ Le verrou `krediSaveInFlight` est local à un onglet/instance ; il ne coordonne 
 - Relecture du code de `saveForm`, `saveDB`, `krediMergeDatabases`, du listener Firestore `onSnapshot` et de `krediQueueCloudSave`.
 - Aucun test navigateur, double-clic réel, test Firebase Emulator, test Firestore réel ou test multi-appareils exécuté.
 - Aucun code métier ni donnée commerçant modifié dans cette étape.
+
+## Vérification ciblée — remboursements et écritures financières concurrentes (29 novembre 2026)
+
+La fonction réelle `saveForm` relit le solde d'une dette depuis la base locale, calcule le montant déjà payé avec `debtLedger`, refuse un montant supérieur au solde observé, puis ajoute un paiement dans `db.payments`. Cette séquence est locale et n'est pas protégée par une transaction Firestore. Deux appareils peuvent donc lire le même solde restant et chacun enregistrer un remboursement qui, pris séparément, semble valide mais dont le total combiné dépasse la dette.
+
+Le prototype `multi-store-model.js` fournit bien `validateDebtPayment`, avec vérification de l'identifiant du paiement, de la clé d'idempotence, de l'historique, du montant restant et de la provenance de l'acteur. Les tests associés figurent dans `multi-store-model.test.js`, dont le harnais annonce 474 assertions. Mais ce validateur est un pré-contrôle JavaScript : le commentaire du modèle exige explicitement que le serveur répète les lectures, le contrôle d'idempotence et l'écriture du paiement + solde dans une transaction Firestore. Aucun service transactionnel de ce type n'est raccordé à `saveForm` dans l'application principale.
+
+**Décision :** aucune correction partielle du formulaire n'est présentée comme une garantie contre les remboursements concurrents. Un verrou d'interface ne couvrirait ni les autres appareils ni les requêtes simultanées. La correction de production exige un endpoint/service de confiance qui réalise atomiquement le contrôle du solde, l'enregistrement du paiement et l'enregistrement de sa clé d'idempotence, puis renvoie le résultat confirmé au client.
+
+**Vérifications réellement effectuées :** lecture des fonctions de formulaire et de synchronisation dans `index.html`, lecture du validateur et des tests du prototype. Le nombre de 474 assertions est le libellé du harnais précédemment exécuté dans un environnement isolé ; il ne signifie pas que les remboursements concurrents ont été testés sur Firebase. Aucun test multi-appareils, transaction Firestore réelle ou émulateur n'a été exécuté dans cette étape.
