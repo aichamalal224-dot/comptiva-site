@@ -1017,7 +1017,20 @@ async function loadCreatorDirectory(){
   list.innerHTML=rows.length?'<table><thead><tr><th>Commerçant</th><th>E-mail</th><th>UID</th><th>Dernière activité</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>':'<div class="empty">Aucun commerçant trouvé dans merchantDirectory.</div>';
   const subscriptionDocs=await Promise.all(merchants.map(async merchant=>{try{const doc=await krediStore.collection('merchantSubscriptions').doc(merchant.uid).get();return {merchant,exists:doc.exists,data:doc.exists?(doc.data()||{}):{}}}catch(error){return {merchant,error}}}));
   if(!krediIsCreator())return;
-  const pending=subscriptionDocs.filter(x=>x.error||!x.exists||!['active','paid'].includes(String(x.data.status||'').toLowerCase()));
+  const now = new Date();
+  const paidEndDate = value => {
+   try {
+    if (!value) return null;
+    const date = value && typeof value.toDate === 'function' ? value.toDate() : new Date(value);
+    return date instanceof Date && Number.isFinite(date.getTime()) ? date : null;
+   } catch (_) { return null; }
+  };
+  const isPaidSubscriptionCurrent = item => {
+   if (item.error || !item.exists || !['active','paid'].includes(String(item.data.status||'').toLowerCase())) return false;
+   const endDate = paidEndDate(item.data.paidUntil);
+   return !!endDate && endDate > now;
+  };
+  const pending=subscriptionDocs.filter(x=>!isPaidSubscriptionCurrent(x));
   const pendingCount=document.getElementById('creatorPendingSubscriptionCount');if(pendingCount)pendingCount.textContent=String(pending.length);
   if(subList){
    const subRows=subscriptionDocs.map(x=>{
@@ -1025,7 +1038,11 @@ async function loadCreatorDirectory(){
     let state='En attente',end='—';
     if(x.error)state='Lecture impossible';
     else if(!x.exists)state='En attente · aucune fiche';
-    else if(['active','paid'].includes(String(sub.status||'').toLowerCase())){state='Actif';if(sub.paidUntil&&sub.paidUntil.toDate)end=sub.paidUntil.toDate().toLocaleDateString('fr-FR')}
+    else if(['active','paid'].includes(String(sub.status||'').toLowerCase())){
+     const paidEnd = paidEndDate(sub.paidUntil);
+     if(!paidEnd)state='Échéance à vérifier';
+     else {end=paidEnd.toLocaleDateString('fr-FR');state=paidEnd>now?'Actif':'Expiré';}
+    }
     else if(sub.status==='trial'){const dt=sub.trialEnd&&sub.trialEnd.toDate?sub.trialEnd.toDate():new Date(sub.trialEnd||0);if(dt instanceof Date&&!isNaN(dt)&&dt>new Date()){state='Essai gratuit';end=dt.toLocaleDateString('fr-FR')}else state='Essai terminé';}
     else state=String(sub.status||'En attente');
     return '<tr><td>'+esc(d.displayName||d.email||x.merchant.uid)+'</td><td>'+esc(state)+'</td><td>'+esc(end)+'</td></tr>';
