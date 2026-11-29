@@ -902,8 +902,19 @@ function validateStockTransferReceiptEvent(
         Date.parse(event.receivedAt) < lastPriorReceivedMs) {
       return { valid: false, reason: 'invalid_receipt_history' };
     }
-    const priorPermission = authorizeStoreAction(bundle, event.receivedBy, transfer.toStoreId, 'transfers:receive');
-    if (!priorPermission.allowed) return { valid: false, reason: 'invalid_receipt_history_actor' };
+    // Historical receipts remain valid evidence after a seller is suspended
+    // or their current permissions change. Verify the recorded identity, role,
+    // organization and store assignment without re-authorizing a past action.
+    const historicalActor = bundle.members.find(member =>
+      member.uid === event.receivedBy &&
+      member.organizationId === transfer.organizationId &&
+      (member.role === 'owner'
+        ? member.uid === bundle.organization.ownerUid
+        : member.role === 'seller' &&
+          member.storeIds.includes(transfer.toStoreId) &&
+          ['active', 'suspended'].includes(member.status))
+    );
+    if (!historicalActor) return { valid: false, reason: 'invalid_receipt_history_actor' };
     seenIds.add(event.id); seenKeys.add(event.idempotencyKey);
     lastPriorReceivedMs = Date.parse(event.receivedAt);
     priorAccounted = addQuantities(priorAccounted, event.quantity);
