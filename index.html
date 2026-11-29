@@ -548,7 +548,26 @@ let SUB_STORE='comptiva_guest_subscription_v1';
 let subscription=loadSubscription();
 function loadSubscription(){try{return JSON.parse(localStorage.getItem(SUB_STORE))||{trialStart:null,trialEnd:null,requests:[],paymentSettings:{number:'',name:''},paidUntil:null}}catch(e){return {trialStart:null,trialEnd:null,requests:[],paymentSettings:{number:'',name:''},paidUntil:null}}}
 if(!Array.isArray(subscription.requests))subscription.requests=[];if(!subscription.paymentSettings)subscription.paymentSettings={number:'',name:''};
-function saveSubscription(){localStorage.setItem(SUB_STORE,JSON.stringify(subscription));renderSubscription()}
+function saveSubscription(){
+  if(krediRecoveryBlocked){
+    krediStatus('Paramètres d’abonnement non enregistrés : le stockage des données du compte est protégé. Aucune donnée existante ne sera écrasée.');
+    flash('Enregistrement de l’abonnement bloqué pour protéger les données.');
+    return false;
+  }
+  try{
+    localStorage.setItem(SUB_STORE,JSON.stringify(subscription));
+  }catch(storageError){
+    console.error('[COMPTIVA] Enregistrement des paramètres d’abonnement impossible :',storageError);
+    krediStatus('Paramètres d’abonnement modifiés en mémoire, mais non enregistrés sur cet appareil. Ne fermez pas cette page et vérifiez le stockage du navigateur.');
+    flash('Enregistrement de l’abonnement impossible.');
+    return false;
+  }
+  try{renderSubscription()}catch(renderError){
+    console.error('[COMPTIVA] Paramètres enregistrés, mais affichage abonnement non actualisé :',renderError);
+    krediStatus('Paramètres d’abonnement enregistrés. Un rafraîchissement de l’affichage est nécessaire.');
+  }
+  return true;
+}
 function loadDB(){const emptyDB=()=>({clients:[],debts:[],payments:[],sales:[],purchases:[],expenses:[]});try{const parsed=JSON.parse(localStorage.getItem(STORE));return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:emptyDB()}catch(e){return emptyDB()}}
 if(!Array.isArray(db.sales))db.sales=[];if(!Array.isArray(db.clients))db.clients=[];if(!Array.isArray(db.debts))db.debts=[];if(!Array.isArray(db.payments))db.payments=[];if(!Array.isArray(db.purchases))db.purchases=[];if(!Array.isArray(db.expenses))db.expenses=[];if(!Array.isArray(db.products))db.products=[];
 function saveDB(){if(krediRecoveryBlocked){krediStatus('SAUVEGARDE BLOQUÉE : des données locales invalides n’ont pas pu être mises à l’abri. Aucune sauvegarde locale ou cloud ne sera écrasée. Libérez de l’espace de stockage puis reconnectez-vous.');flash('Sauvegarde bloquée pour protéger vos données.');return false}try{localStorage.setItem(STORE,JSON.stringify(db))}catch(storageError){console.error('[COMPTIVA] Enregistrement local impossible :',storageError);krediStatus('ATTENTION : le navigateur refuse l’enregistrement local. Ne fermez pas cette page et vérifiez l’espace de stockage du navigateur.');flash('Enregistrement local impossible : données non confirmées.');return false}try{renderAll()}catch(renderError){console.error('[COMPTIVA] Données enregistrées, mais erreur de rafraîchissement de l’interface :',renderError);krediStatus('Données enregistrées localement. Un rafraîchissement de l’interface est nécessaire.');flash('Données enregistrées ; affichage à actualiser.')}krediQueueCloudSave();return true}
