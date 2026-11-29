@@ -1897,15 +1897,15 @@ const returnMovement = {
 };
 assert.equal(validateSaleReturnMovementLink(firstReturn, returnMovement).valid, true,
   'resellable returned units require one matching positive stock movement');
-const audit80FractionalReturn = { ...firstReturn, id: 'return-fractional',
+const fractionalLinkFixture80 = { ...firstReturn, id: 'return-fractional',
   restockQuantity: 0.25, damagedQuantity: 0, quantity: 0.25 };
-const audit80FractionalMovement = { ...returnMovement, id: 'return-movement-fractional',
-  operationId: audit80FractionalReturn.id, quantityDelta: 0.25 };
-assert.equal(validateSaleReturnMovementLink(audit80FractionalReturn,
-  audit80FractionalMovement, '2026-11-28T10:06:00.000Z').valid, true,
+const fractionalLinkMovement80 = { ...returnMovement, id: 'return-movement-fractional',
+  operationId: fractionalLinkFixture80.id, quantityDelta: 0.25 };
+assert.equal(validateSaleReturnMovementLink(fractionalLinkFixture80,
+  fractionalLinkMovement80, '2026-11-28T10:06:00.000Z').valid, true,
   'fractional resellable return quantity links to its stock movement');
 assert.equal(validateSaleReturnMovementLink(
-  { ...audit80FractionalReturn, restockQuantity: 0.001 }, audit80FractionalMovement,
+  { ...fractionalLinkFixture80, restockQuantity: 0.001 }, fractionalLinkMovement80,
   '2026-11-28T10:06:00.000Z').reason,
   'invalid_sale_return_movement_context',
   'sale return movement link rejects precision below one hundredth');
