@@ -301,6 +301,30 @@ assert.equal(nestedSellerProductView.sku, undefined,
   'seller projection omits array values hidden behind an allowed SKU key');
 assert.equal(nestedSellerProductView.salePrice, 50000,
   'seller projection retains valid scalar customer-facing fields');
+const sellerSaleView = projectSellerSale({
+  id: 'sale-nested', storeId: 'store-A', product: { name: 'Riz', purchasePrice: 42000 },
+  total: 50000, unitPrice: 50000, quantity: 1, metadata: { internal: 'secret' }
+});
+assert.equal(sellerSaleView.product, undefined,
+  'seller sale projection omits nested product metadata');
+assert.equal(sellerSaleView.total, 50000,
+  'seller sale projection retains scalar sale total');
+const sellerDebtView = projectSellerDebt({
+  id: 'debt-nested', storeId: 'store-A', amount: 50000,
+  clientId: { id: 'client-1', privateNotes: 'secret' }, remaining: 20000
+});
+assert.equal(sellerDebtView.clientId, undefined,
+  'seller debt projection omits nested client metadata');
+assert.equal(sellerDebtView.remaining, 20000,
+  'seller debt projection retains scalar remaining balance');
+const sellerPaymentView = projectSellerPayment({
+  id: 'payment-nested', storeId: 'store-A', amount: 10000,
+  method: ['Espèces'], idempotencyKey: { private: 'secret' }
+});
+assert.equal(sellerPaymentView.method, undefined,
+  'seller payment projection omits array values behind allowed keys');
+assert.equal(sellerPaymentView.idempotencyKey, undefined,
+  'seller payment projection omits nested idempotency metadata');
 assert.equal(validateSellerOperationalProduct({
   id: 'product-safe', name: 'Riz', quantity: 5, salePrice: 50000, alertAt: 2
 }).valid, true, 'seller operational product accepts only routine fields');
@@ -2202,4 +2226,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 505 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 511 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
