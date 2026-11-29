@@ -1841,6 +1841,18 @@ const audit80FractionalReturn = {
 assert.equal(validateSaleReturn(bundle, 'owner-1', fractionalSale,
   audit80FractionalReturn, [], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
   true, 'fractional sale return of 0.25 units is accepted');
+const oddPriceFractionalSale = { ...fractionalSale, unitPrice: 9999,
+  total: 14998, paidAmount: 14998 };
+const oddPricePriorReturn = { ...audit80FractionalReturn,
+  id: 'return-odd-price-prior', idempotencyKey: 'return-odd-price-prior-key',
+  saleId: oddPriceFractionalSale.id, quantity: 0.25, amount: 2499,
+  cashRefundAmount: 2499, restockQuantity: 0.25, damagedQuantity: 0 };
+assert.equal(validateSaleReturn(bundle, 'owner-1', oddPriceFractionalSale,
+  { ...oddPricePriorReturn, id: 'return-odd-price-current',
+    idempotencyKey: 'return-odd-price-current-key',
+    createdAt: '2026-11-28T10:06:00.000Z' },
+  [oddPricePriorReturn], [], returnStock, '2026-11-28T10:06:00.000Z').valid,
+  true, 'prior fractional return with a fractional theoretical GNF value remains valid');
 const priorFractionalReturn = {
   ...audit80FractionalReturn, id: 'return-fractional-prior',
   idempotencyKey: 'return-fractional-prior-key', quantity: 0.5,
@@ -2159,4 +2171,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 498 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 499 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
