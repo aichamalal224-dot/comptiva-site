@@ -1294,9 +1294,9 @@ function krediMergeDatabases(localData,remoteData,preferLocal){
     const remoteRows=Array.isArray(remoteData&&remoteData[key])?remoteData[key]:[];
     const first=preferLocal?remoteRows:localRows;
     const second=preferLocal?localRows:remoteRows;
-    const map=new Map();
-    for(const item of first){if(!item||typeof item!=='object'||Array.isArray(item))continue;const k=String(item.id||JSON.stringify(item));map.set(k,item)}
-    for(const item of second){if(!item||typeof item!=='object'||Array.isArray(item))continue;const k=String(item.id||JSON.stringify(item));map.set(k,item)}
+    const map=new Map();let anonymousIndex=0;
+    for(const item of first){if(!item||typeof item!=='object'||Array.isArray(item))continue;const k=typeof item.id==='string'&&item.id?'id:'+item.id:'anonymous:'+anonymousIndex++;map.set(k,item)}
+    for(const item of second){if(!item||typeof item!=='object'||Array.isArray(item))continue;const k=typeof item.id==='string'&&item.id?'id:'+item.id:'anonymous:'+anonymousIndex++;map.set(k,item)}
     out[key]=Array.from(map.values());
   }
   const localProfile=localData&&localData.profile&&typeof localData.profile==='object'&&!Array.isArray(localData.profile)?localData.profile:null;
