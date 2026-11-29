@@ -290,6 +290,17 @@ assert.equal(sellerProductView.internalNotes, undefined, 'seller product view hi
 assert.equal(sellerProductView.salePrice, 50000, 'seller retains customer-facing sale price');
 assert.equal(sellerProductView.quantity, 12, 'seller retains assigned-store stock quantity');
 assert.equal(projectSellerProduct(null), null, 'invalid product projection rejected');
+const nestedSellerProductView = projectSellerProduct({
+  id: 'product-nested-view', name: { label: 'Riz', purchasePrice: 42000 },
+  category: 'Alimentaire', sku: ['RIZ-1'], quantity: 4, salePrice: 50000,
+  alertAt: 2, metadata: { supplier: 'Secret fournisseur' }
+});
+assert.equal(nestedSellerProductView.name, undefined,
+  'seller projection omits nested values hidden behind an allowed name key');
+assert.equal(nestedSellerProductView.sku, undefined,
+  'seller projection omits array values hidden behind an allowed SKU key');
+assert.equal(nestedSellerProductView.salePrice, 50000,
+  'seller projection retains valid scalar customer-facing fields');
 assert.equal(validateSellerOperationalProduct({
   id: 'product-safe', name: 'Riz', quantity: 5, salePrice: 50000, alertAt: 2
 }).valid, true, 'seller operational product accepts only routine fields');
@@ -2191,4 +2202,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1', supplierOrder,
   { ...supplierAccepted, updatedAt: 'not-a-date' }, [], '2026-11-28T12:01:00.000Z').valid,
   false, 'order transition requires a valid timestamp');
 
-console.log('PASS: 502 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
+console.log('PASS: 505 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-return and stock-transfer assertions');
