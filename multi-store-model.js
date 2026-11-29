@@ -1532,31 +1532,37 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
     return { valid: false, reason: 'sale_has_repayments_requires_debt_refund_workflow' };
   }
   const settlement = validateSaleSettlement(persistedSale);
+  const soldUnits = quantityToUnits(persistedSale.quantity);
+  const saleValue = soldUnits === null ? null : soldUnits / QUANTITY_SCALE * persistedSale.unitPrice;
   if (!settlement.valid || !nonEmptyString(persistedSale.id) ||
       persistedSale.organizationId !== bundle.organization.id ||
       !nonEmptyString(persistedSale.storeId) || !nonEmptyString(persistedSale.productId) ||
-      !Number.isSafeInteger(persistedSale.quantity) || persistedSale.quantity <= 0 ||
+      soldUnits === null || soldUnits <= 0 ||
       !Number.isSafeInteger(persistedSale.unitPrice) || persistedSale.unitPrice <= 0 ||
-      !Number.isSafeInteger(persistedSale.quantity * persistedSale.unitPrice) ||
-      persistedSale.total > persistedSale.quantity * persistedSale.unitPrice) {
+      !Number.isSafeInteger(saleValue) || persistedSale.total > saleValue) {
     return { valid: false, reason: 'invalid_persisted_sale_for_return' };
   }
+  const returnUnits = quantityToUnits(returnRecord.quantity);
+  const restockUnits = quantityToUnits(returnRecord.restockQuantity);
+  const damagedUnits = quantityToUnits(returnRecord.damagedQuantity);
   if (returnRecord.saleId !== persistedSale.id ||
       returnRecord.organizationId !== persistedSale.organizationId ||
       returnRecord.storeId !== persistedSale.storeId ||
       returnRecord.productId !== persistedSale.productId ||
       !nonEmptyString(returnRecord.id) || !nonEmptyString(returnRecord.idempotencyKey) ||
-      !Number.isSafeInteger(returnRecord.quantity) || returnRecord.quantity <= 0 ||
+      returnUnits === null || returnUnits <= 0 ||
       !Number.isSafeInteger(returnRecord.amount) || returnRecord.amount <= 0 ||
       !Number.isSafeInteger(returnRecord.cashRefundAmount) || returnRecord.cashRefundAmount < 0 ||
       !Number.isSafeInteger(returnRecord.creditReductionAmount) || returnRecord.creditReductionAmount < 0 ||
       returnRecord.cashRefundAmount + returnRecord.creditReductionAmount !== returnRecord.amount ||
-      !Number.isSafeInteger(returnRecord.restockQuantity) || returnRecord.restockQuantity < 0 ||
-      !Number.isSafeInteger(returnRecord.damagedQuantity) || returnRecord.damagedQuantity < 0 ||
-      returnRecord.restockQuantity + returnRecord.damagedQuantity !== returnRecord.quantity ||
+      restockUnits === null || restockUnits < 0 ||
+      damagedUnits === null || damagedUnits < 0 ||
+      restockUnits + damagedUnits !== returnUnits ||
+      !Number.isSafeInteger(returnUnits / QUANTITY_SCALE * persistedSale.unitPrice) ||
       !nonEmptyString(returnRecord.reason) || returnRecord.createdBy !== actorUid) {
     return { valid: false, reason: 'invalid_sale_return_fields' };
   }
+  const returnValue = returnUnits / QUANTITY_SCALE * persistedSale.unitPrice;
   if (persistedSale.saleType === 'paid' &&
       (returnRecord.cashRefundAmount !== returnRecord.amount || returnRecord.creditReductionAmount !== 0)) {
     return { valid: false, reason: 'invalid_paid_sale_return_allocation' };
@@ -1571,23 +1577,26 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
     return { valid: false, reason: 'sale_return_stock_mismatch' };
   }
   const seenIds = new Set(), seenKeys = new Set();
-  let returnedQuantity = 0, returnedAmount = 0, cashRefunded = 0, creditReduced = 0;
+  let returnedUnits = 0, returnedAmount = 0, cashRefunded = 0, creditReduced = 0;
   for (const prior of priorReturns) {
+    const priorUnits = isRecord(prior) ? quantityToUnits(prior.quantity) : null;
+    const priorRestockUnits = isRecord(prior) ? quantityToUnits(prior.restockQuantity) : null;
+    const priorDamagedUnits = isRecord(prior) ? quantityToUnits(prior.damagedQuantity) : null;
+    const priorValue = priorUnits === null ? null : priorUnits / QUANTITY_SCALE * persistedSale.unitPrice;
     if (!isRecord(prior) || prior.saleId !== persistedSale.id ||
         prior.organizationId !== persistedSale.organizationId ||
         prior.storeId !== persistedSale.storeId || prior.productId !== persistedSale.productId ||
         !nonEmptyString(prior.id) || !nonEmptyString(prior.idempotencyKey) ||
-        !isValidQuantity(prior.quantity, false) ||
+        priorUnits === null || priorUnits <= 0 ||
         !Number.isSafeInteger(prior.amount) || prior.amount <= 0 ||
         !Number.isSafeInteger(prior.cashRefundAmount) || prior.cashRefundAmount < 0 ||
         !Number.isSafeInteger(prior.creditReductionAmount) || prior.creditReductionAmount < 0 ||
         prior.cashRefundAmount + prior.creditReductionAmount !== prior.amount ||
-        !Number.isSafeInteger(prior.restockQuantity) || prior.restockQuantity < 0 ||
-        !Number.isSafeInteger(prior.damagedQuantity) || prior.damagedQuantity < 0 ||
-        prior.restockQuantity + prior.damagedQuantity !== prior.quantity ||
+        priorRestockUnits === null || priorRestockUnits < 0 ||
+        priorDamagedUnits === null || priorDamagedUnits < 0 ||
+        priorRestockUnits + priorDamagedUnits !== priorUnits ||
         !nonEmptyString(prior.reason) || !nonEmptyString(prior.createdBy) ||
-        prior.amount > prior.quantity * persistedSale.unitPrice ||
-        !Number.isSafeInteger(prior.quantity * persistedSale.unitPrice) ||
+        !Number.isSafeInteger(priorValue) || prior.amount > priorValue ||
         !Number.isFinite(Date.parse(prior.createdAt)) ||
         Date.parse(prior.createdAt) < saleCreatedMs ||
         Date.parse(prior.createdAt) > returnCreatedMs ||
@@ -1602,30 +1611,29 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
     }
     seenIds.add(prior.id);
     seenKeys.add(prior.idempotencyKey);
-    returnedQuantity += prior.quantity;
+    returnedUnits += priorUnits;
     returnedAmount += prior.amount;
     cashRefunded += prior.cashRefundAmount;
     creditReduced += prior.creditReductionAmount;
-    if (![returnedQuantity, returnedAmount, cashRefunded, creditReduced].every(Number.isSafeInteger)) {
+    if (![returnedUnits, returnedAmount, cashRefunded, creditReduced].every(Number.isSafeInteger)) {
       return { valid: false, reason: 'sale_return_history_overflow' };
     }
   }
   if (seenIds.has(returnRecord.id) || seenKeys.has(returnRecord.idempotencyKey)) {
     return { valid: false, reason: 'sale_return_already_applied' };
   }
-  if (returnedQuantity > persistedSale.quantity || returnedAmount > persistedSale.total ||
-      returnedAmount > returnedQuantity * persistedSale.unitPrice ||
+  if (returnedUnits > soldUnits || returnedAmount > persistedSale.total ||
+      returnedAmount > returnedUnits / QUANTITY_SCALE * persistedSale.unitPrice ||
       cashRefunded > persistedSale.paidAmount || creditReduced > persistedSale.creditAmount) {
     return { valid: false, reason: 'invalid_existing_sale_return_totals' };
   }
-  if (returnedQuantity + returnRecord.quantity > persistedSale.quantity) {
+  if (returnedUnits + returnUnits > soldUnits) {
     return { valid: false, reason: 'return_exceeds_sold_quantity' };
   }
-  if (returnRecord.amount > returnRecord.quantity * persistedSale.unitPrice ||
-      !Number.isSafeInteger(returnRecord.quantity * persistedSale.unitPrice) ||
+  if (returnRecord.amount > returnValue ||
       returnedAmount + returnRecord.amount > persistedSale.total ||
       returnedAmount + returnRecord.amount >
-        (returnedQuantity + returnRecord.quantity) * persistedSale.unitPrice ||
+        (returnedUnits + returnUnits) / QUANTITY_SCALE * persistedSale.unitPrice ||
       cashRefunded + returnRecord.cashRefundAmount > persistedSale.paidAmount ||
       creditReduced + returnRecord.creditReductionAmount > persistedSale.creditAmount) {
     return { valid: false, reason: 'return_exceeds_unreturned_sale_value' };
@@ -1640,28 +1648,19 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
       returnCreatedMs > nowMs || nowMs - returnCreatedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_sale_return_timestamp' };
   }
+  const returnedAfterUnits = returnedUnits + returnUnits;
   return {
     valid: true,
     reason: 'sale_return_prevalidated',
-    returnedQuantityAfter: returnedQuantity + returnRecord.quantity,
-    remainingReturnableQuantity: persistedSale.quantity - returnedQuantity - returnRecord.quantity,
+    returnedQuantityAfter: quantityFromUnits(returnedAfterUnits),
+    remainingReturnableQuantity: quantityFromUnits(soldUnits - returnedAfterUnits),
     refundedAfter: cashRefunded + returnRecord.cashRefundAmount,
     creditReducedAfter: creditReduced + returnRecord.creditReductionAmount,
     resultingStockQuantity,
-    fullyReturned: returnedQuantity + returnRecord.quantity === persistedSale.quantity
+    fullyReturned: returnedAfterUnits === soldUnits
   };
 }
 
-/**
- * Link a customer return to exactly the stock movement it is allowed to create.
- * A fully damaged return has no stock movement; a resellable quantity requires
- * one positive movement whose operationId is the immutable return ID.
- */
-/**
- * Link a sale cancellation to the exact stock restoration it authorizes.
- * Stock is restored only in the original sale store and for the original
- * sold quantity; a sale without a stock product must not create a movement.
- */
 function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, cancellation, movement, now = new Date().toISOString()) {
   const modelCheck = validateOrganizationBundle(bundle);
   if (!modelCheck.valid) return { valid: false, reason: 'invalid_organization_model' };
