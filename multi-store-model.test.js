@@ -1073,6 +1073,14 @@ assert.equal(buildStockTransferReminderSuggestion(
   bundle, { ...reminderTransfer, id: '' },
   'seller-B', '2026-11-27T15:00:00.000Z', 60
 ).reason, 'invalid_reminder_context', 'reminder requires a persisted transfer identifier');
+assert.equal(buildStockTransferReminderSuggestion(
+  bundle, { ...reminderTransfer, expectedAt: '2026-02-30T13:00:00.000Z' },
+  'seller-B', '2026-11-27T15:00:00.000Z', 60
+).reason, 'transfer_not_pending_or_missing_due_date',
+  'reminder rejects impossible calendar dates for the transfer due time');
+assert.equal(buildStockTransferReminderSuggestion(
+  bundle, reminderTransfer, 'seller-B', '2026-02-30T15:00:00.000Z', 60
+).eligible, false, 'reminder rejects an impossible current calendar date');
 
 
 // Sale stock decrement: pre-validation, replay protection and stock bounds.
