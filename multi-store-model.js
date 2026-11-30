@@ -1422,15 +1422,23 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
     return { valid: false, reason: 'debt_payment_balance_mismatch' };
   }
 
-  const historicalPaymentActor = bundle.members.find(member =>
-    member.uid === payment.createdBy &&
-    member.organizationId === debt.organizationId &&
-    (member.role === 'owner'
-      ? member.uid === bundle.organization.ownerUid
-      : member.role === 'seller' &&
-        Array.isArray(member.storeIds) && member.storeIds.includes(debt.storeId) &&
-        ['active', 'suspended'].includes(member.status))
-  );
+  const historicalPaymentActor = bundle.members.find(member => {
+    if (member.uid !== payment.createdBy || member.organizationId !== debt.organizationId) {
+      return false;
+    }
+    if (member.role === 'owner') {
+      return member.uid === bundle.organization.ownerUid;
+    }
+    if (member.role !== 'seller' ||
+        !Array.isArray(member.storeIds) || !member.storeIds.includes(debt.storeId) ||
+        !['active', 'suspended'].includes(member.status)) {
+      return false;
+    }
+    const historicalPermissions = Array.isArray(member.permissions)
+      ? member.permissions : SELLER_DEFAULT_ACTIONS;
+    return SELLER_DEFAULT_ACTIONS.includes('payments:create') &&
+      historicalPermissions.includes('payments:create');
+  });
   if (!historicalPaymentActor) {
     return { valid: false, reason: 'invalid_original_payment_actor' };
   }
