@@ -261,3 +261,14 @@ Le calcul du reçu suit les dettes liées à une vente via `saleId`, mais ne vé
 **Correction appliquée dans `index.html` :** lorsqu'une vente possède des dettes liées, le calcul du reçu exige désormais un `clientId` sur la vente et une correspondance exacte avec le `clientId` de chaque dette liée. En cas d'écart, le reçu signale les montants comme non vérifiés au lieu d'afficher un solde potentiellement attribué au mauvais client. Les ventes sans dette liée conservent leur traitement antérieur.
 
 **Tests ciblés exécutés sur la fonction active :** dette du même client (acceptée), client différent (refusé), vente sans dette liée (acceptée), remboursement supérieur à la dette (refusé) — 4/4 réussis. Cette vérification ne remplace pas une validation serveur Firestore.
+
+
+## Correction — un reçu ne confirme plus un crédit sans dette liée (30 novembre 2026)
+
+Le calcul du reçu considérait comme vérifié le solde d'une vente à crédit même lorsqu'aucune dette liée à cette vente n'existait dans le registre. Le reçu pouvait donc afficher le montant du crédit comme restant dû alors qu'aucune créance correspondante n'était enregistrée.
+
+Le calcul distingue maintenant deux cas :
+- vente entièrement payée, sans dette liée : reçu vérifié avec un solde nul ;
+- vente comportant un montant à crédit, sans dette liée : reçu non vérifié, solde affiché comme indisponible jusqu'à rapprochement du registre.
+
+La vérification reste un contrôle local du reçu. Elle ne répare pas les données historiques et ne remplace pas une transaction serveur ni un journal financier immuable. Les tests ciblés de la fonction sont exécutés séparément du harnais du modèle.
