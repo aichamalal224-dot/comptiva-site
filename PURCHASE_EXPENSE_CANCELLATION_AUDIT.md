@@ -261,3 +261,14 @@ Aucun flux de suppression ou d'annulation n'a été ajouté dans cette passe afi
 - Décision : aucune action de suppression ou d'annulation improvisée n'a été ajoutée. Une vraie annulation doit conserver l'opération d'origine et enregistrer une contre-écriture cohérente ; pour un achat avec réception, elle doit également vérifier le stock déjà consommé ou transféré. Pour une dépense, elle doit tracer le motif et l'auteur. Ces opérations doivent être atomiques côté serveur avant d'être activées.
 - Contrôles complémentaires : relecture des gestionnaires de rendu des tables et des fonctions d'enregistrement dans `index.html`. La sauvegarde locale est effectuée après validation du formulaire ; cela ne protège pas contre deux soumissions rapprochées ni contre les conflits de synchronisation entre appareils.
 - Limites : audit statique uniquement. Aucun clic réel dans le navigateur, test de double soumission, test de restauration de stock, test concurrent ou test Firebase n'a été effectué. Aucun code métier ni donnée commerçant n'a été modifié dans cette étape.
+
+
+## Correction — référence produit unique avant réception d'un achat (30 novembre 2026)
+
+Le flux d'achat associait un achat à un produit trouvé par son nom, puis augmentait directement sa quantité. Il ne vérifiait pas que le produit possédait un identifiant non vide et unique. Une fiche produit corrompue ou un identifiant dupliqué pouvait donc recevoir du stock sans rattachement fiable dans l'historique de l'achat.
+
+Correction appliquée dans `index.html` : lorsqu'un achat correspond à un produit existant, le formulaire exige maintenant un `productId` chaîne non vide présent sur une seule fiche produit. Sinon, l'achat est interrompu avant l'ajout de l'achat et avant toute modification de quantité. Les achats génériques qui ne correspondent à aucun produit restent possibles et ne modifient pas le stock.
+
+**Tests ciblés :** 4 scénarios réussis (produit valide et unique, identifiant absent bloqué, identifiant dupliqué bloqué, achat générique inchangé). Les 2 scripts inline compilent ; le harnais multi-magasins passe toujours avec 668 assertions. Ces contrôles sont exécutés dans un environnement JavaScript isolé, pas dans un navigateur ni avec Firebase Emulator.
+
+Cette correction ne crée toujours pas de journal immuable des réceptions, de clé d'idempotence serveur ou de transaction Firestore. Les achats multi-appareils et les annulations restent bloqués par les limites déjà documentées. Aucune fusion ni publication.
