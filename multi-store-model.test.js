@@ -726,7 +726,7 @@ assert.equal(validateStockTransferDispatchMovementLink(transfer,
   { ...dispatchMovement, quantityDelta: 5 }).valid, false,
   'dispatch movement must be a negative stock delta');
 
-const dispatchedTransfer = { ...transfer, status: 'in_transit' };
+const dispatchedTransfer = { ...transfer, status: 'in_transit', dispatchedAt: '2026-11-27T14:01:00.000Z' };
 
 const receipt = {
   transferId: 'transfer-1', organizationId: 'org-1',
@@ -740,6 +740,18 @@ assert.equal(validateStockTransferReceipt(bundle, 'owner-1', dispatchedTransfer,
 assert.equal(validateStockTransferReceipt(bundle, 'owner-1', dispatchedTransfer, receipt,
   '2026-11-27T14:03:00.000Z').valid, true,
   'owner can validate receipt at destination store');
+assert.equal(validateStockTransferReceipt(bundle, 'owner-1',
+  { ...dispatchedTransfer, dispatchedAt: '2026-02-30T14:01:00.000Z' }, receipt,
+  '2026-11-27T14:03:00.000Z').reason, 'invalid_receipt_timestamp',
+  'receipt validator rejects impossible dispatch calendar dates');
+assert.equal(validateStockTransferReceipt(bundle, 'owner-1', dispatchedTransfer,
+  { ...receipt, receivedAt: '2026-11-27T14:00:30.000Z' },
+  '2026-11-27T14:03:00.000Z').reason, 'invalid_receipt_timestamp',
+  'receipt cannot be recorded before dispatch');
+assert.equal(validateStockTransferReceipt(bundle, 'owner-1',
+  { ...dispatchedTransfer, createdAt: '2026-11-27T14:04:00.000Z' }, receipt,
+  '2026-11-27T14:03:00.000Z').reason, 'invalid_receipt_timestamp',
+  'receipt validator rejects a transfer created after its reference clock');
 assert.equal(validateStockTransferReceipt(bundle, 'owner-1', dispatchedTransfer,
   { ...receipt, receivedAt: '2026-02-30T14:02:00.000Z' },
   '2026-11-27T14:03:00.000Z').reason, 'invalid_receipt_timestamp',
