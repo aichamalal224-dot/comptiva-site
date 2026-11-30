@@ -1165,8 +1165,8 @@ function validateSaleStockDecrementMovementLink(sale, movement, now = new Date()
       !nonEmptyString(sale.productId) ||
       !nonEmptyString(sale.createdBy) ||
       !isValidQuantity(sale.quantity, false) ||
-      typeof sale.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(sale.createdAt))) {
+      !isValidIsoTimestamp(sale.createdAt) ||
+      !isValidIsoTimestamp(now)) {
     return { valid: false, reason: 'invalid_sale_stock_movement_context' };
   }
   const nowMs = Date.parse(now);
