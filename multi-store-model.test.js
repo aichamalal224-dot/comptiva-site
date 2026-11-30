@@ -1340,6 +1340,9 @@ const newPayment = {
   organizationId: 'org-1', storeId: 'store-A', amount: 4000,
   createdBy: 'seller-A', createdAt: '2026-11-27T14:20:00.000Z'
 };
+assert.equal(validateDebtPayment(null, 'seller-A', debtForPayment,
+  newPayment, priorPayments, null, '2026-11-27T14:21:00.000Z').reason,
+  'invalid_debt_payment_context', 'repayment validation rejects a missing organization context without throwing');
 const repaymentCheck = validateDebtPayment(bundle, 'seller-A', debtForPayment,
   newPayment, priorPayments, null, '2026-11-27T14:21:00.000Z');
 assert.equal(repaymentCheck.valid, true, 'assigned seller can record valid partial repayment');
