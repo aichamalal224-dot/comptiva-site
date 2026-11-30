@@ -1951,6 +1951,10 @@ assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
   '2026-11-27T14:11:00.000Z').valid, false,
   'sale movement cannot predate its source sale');
 assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
+  { ...saleStockMovement, createdAt: '2026-02-30T14:10:30.000Z' },
+  '2026-11-27T14:11:00.000Z').valid, false,
+  'sale stock movement rejects an impossible calendar date');
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
   { ...saleStockMovement, createdBy: 'seller-B' },
   '2026-11-27T14:11:00.000Z').valid, false,
   'sale movement must preserve the sale actor');
