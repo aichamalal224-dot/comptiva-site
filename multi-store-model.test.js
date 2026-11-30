@@ -912,6 +912,17 @@ const receiptMovement = {
 };
 assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1, receiptMovement).valid, true,
   'receipt movement credits exactly the accepted quantity in destination store');
+assert.equal(validateStockTransferReceiptMovementLink(
+  { ...partialReceipt1, quantity: 5, acceptedQuantity: 2, refusedQuantity: 1, damagedQuantity: 1 },
+  receiptMovement
+).valid, false, 'receipt movement link rejects incomplete quantity accounting');
+assert.equal(validateStockTransferReceiptMovementLink(
+  { ...partialReceipt1, quantity: 5, acceptedQuantity: 2, refusedQuantity: -1, damagedQuantity: 2 },
+  receiptMovement
+).valid, false, 'receipt movement link rejects negative refused quantities');
+assert.equal(validateStockTransferReceiptMovementLink(
+  { ...partialReceipt1, fromStoreId: 'store-B' }, receiptMovement
+).valid, false, 'receipt movement link rejects a transfer from a store to itself');
 assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1, receiptMovement,
   '2026-11-27T14:01:00.000Z').valid, false,
   'receipt movement cannot be dated in the future');
