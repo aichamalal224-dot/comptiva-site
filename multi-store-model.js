@@ -1134,15 +1134,14 @@ function validateSaleStockDecrement(bundle, actorUid, sale, stock, existingMovem
   if (stock.quantity < sale.quantity) {
     return { valid: false, reason: 'insufficient_stock' };
   }
-  const provenance = validateOperationRecord(bundle, actorUid, 'sales:create', sale);
-  if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const nowMs = Date.parse(now);
-  const createdMs = Date.parse(sale.createdAt);
-  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(sale.createdAt) ||
-      !Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const createdMs = isValidIsoTimestamp(sale.createdAt) ? Date.parse(sale.createdAt) : NaN;
+  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
       createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_sale_timestamp' };
   }
+  const provenance = validateOperationRecord(bundle, actorUid, 'sales:create', sale);
+  if (!provenance.valid) return { valid: false, reason: provenance.reason };
   return {
     valid: true,
     reason: 'sale_stock_decrement_prevalidated',
