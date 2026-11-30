@@ -827,8 +827,25 @@ assert.equal(projectOwnerSellerPresence(
 ).reason, 'invalid_presence_clock', 'impossible current date invalidates presence projection');
 assert.equal(projectOwnerSellerPresence(
   bundle, 'owner-1', 'seller-B',
+  { ...sellerPresence, sessionState: 'signed_out', signedOutAt: '2026-11-28T15:00:20.000Z' }, '2026-11-28T15:00:30.000Z'
+).state, 'offline', 'patron sees a timestamped explicit seller sign-out as offline');
+assert.equal(projectOwnerSellerPresence(
+  bundle, 'owner-1', 'seller-B',
   { ...sellerPresence, sessionState: 'signed_out' }, '2026-11-28T15:00:30.000Z'
-).state, 'offline', 'patron sees explicit seller sign-out as offline');
+).state, 'connection_unconfirmed',
+  'signed-out flag without a server timestamp cannot prove seller is offline');
+assert.equal(projectOwnerSellerPresence(
+  bundle, 'owner-1', 'seller-B',
+  { ...sellerPresence, sessionState: 'signed_out', signedOutAt: '2026-11-28T15:01:00.000Z' },
+  '2026-11-28T15:00:30.000Z'
+).state, 'connection_unconfirmed',
+  'future sign-out timestamp cannot prove seller is offline');
+assert.equal(projectOwnerSellerPresence(
+  bundle, 'owner-1', 'seller-B',
+  { ...sellerPresence, sessionState: 'signed_out', signedOutAt: '2026-11-28T14:59:00.000Z' },
+  '2026-11-28T15:00:30.000Z'
+).state, 'connection_unconfirmed',
+  'sign-out timestamp cannot predate the latest heartbeat');
 assert.equal(projectOwnerSellerPresence(
   bundle, 'owner-1', 'seller-B', sellerPresence, '2026-11-28T15:10:00.000Z'
 ).state, 'connection_unconfirmed', 'stale heartbeat is not falsely labelled offline');
