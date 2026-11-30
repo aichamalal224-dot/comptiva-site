@@ -2063,7 +2063,7 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
     purchase_receipt: { action: 'purchases:create', sign: 1 }
   };
   const definition = actionByType[movement.movementType];
-  const nowMs = Date.parse(now);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   if (!Number.isFinite(nowMs) || !definition || !nonEmptyString(movement.id) ||
       !nonEmptyString(movement.idempotencyKey) ||
       !nonEmptyString(movement.operationId) ||
@@ -2074,14 +2074,14 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
       !isValidQuantity(Math.abs(movement.quantityDelta), false) ||
       (definition.sign !== 0 && Math.sign(movement.quantityDelta) !== definition.sign) ||
       !nonEmptyString(movement.createdBy) || movement.createdBy !== actorUid ||
-      typeof movement.createdAt !== 'string' || !Number.isFinite(Date.parse(movement.createdAt))) {
+      !isValidIsoTimestamp(movement.createdAt)) {
     return { valid: false, reason: 'invalid_stock_movement_fields' };
   }
   const seenIds = new Set(), seenKeys = new Set(), seenOperations = new Set();
   let latestSameStockMovementMs = -Infinity;
   for (const prior of priorMovements) {
     const priorDefinition = isRecord(prior) ? actionByType[prior.movementType] : null;
-    const priorCreatedMs = isRecord(prior) && typeof prior.createdAt === 'string'
+    const priorCreatedMs = isRecord(prior) && isValidIsoTimestamp(prior.createdAt)
       ? Date.parse(prior.createdAt) : NaN;
     if (!isRecord(prior) || !priorDefinition || !nonEmptyString(prior.id) ||
         !nonEmptyString(prior.idempotencyKey) ||
