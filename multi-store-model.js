@@ -557,7 +557,7 @@ function validateSellerSuspension(bundle, actorUid, targetUid, reason, now = new
   if (!nonEmptyString(reason) || reason.trim().length > 500) {
     return { valid: false, reason: 'suspension_reason_required_or_too_long' };
   }
-  if (!Number.isFinite(Date.parse(now))) return { valid: false, reason: 'invalid_membership_change_timestamp' };
+  if (!isValidIsoTimestamp(now)) return { valid: false, reason: 'invalid_membership_change_timestamp' };
   return {
     valid: true, reason: 'seller_suspension_valid',
     nextStatus: 'suspended', memberUid: target.uid,
@@ -584,7 +584,7 @@ function validateSellerReactivation(bundle, actorUid, targetUid, now = new Date(
       target.storeIds.some(id => !bundle.stores.some(store => store.id === id && store.status === 'active'))) {
     return { valid: false, reason: 'seller_store_assignment_invalid' };
   }
-  if (!Number.isFinite(Date.parse(now))) return { valid: false, reason: 'invalid_membership_change_timestamp' };
+  if (!isValidIsoTimestamp(now)) return { valid: false, reason: 'invalid_membership_change_timestamp' };
   return {
     valid: true, reason: 'seller_reactivation_valid',
     nextStatus: 'active', memberUid: target.uid,
@@ -619,7 +619,7 @@ function validateSellerStoreAssignment(bundle, actorUid, targetUid, nextStoreIds
       nextStoreIds.some(id => !bundle.stores.some(store => store.id === id && store.status === 'active'))) {
     return { valid: false, reason: 'invalid_seller_store_assignment' };
   }
-  if (!Number.isFinite(Date.parse(now))) return { valid: false, reason: 'invalid_membership_change_timestamp' };
+  if (!isValidIsoTimestamp(now)) return { valid: false, reason: 'invalid_membership_change_timestamp' };
   return {
     valid: true, reason: 'seller_store_assignment_valid',
     memberUid: target.uid, previousStoreIds: [...target.storeIds],
