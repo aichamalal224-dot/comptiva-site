@@ -214,3 +214,8 @@ The stock movement validator previously checked that each historical movement ha
 Historical movements now require an owner actor authorized for the action or a seller actor assigned to the store with the relevant seller permission. Suspended sellers remain acceptable as historical authors so suspension does not erase legitimate past activity; they cannot create new movements because current-actor authorization is still checked separately. Tests cover a seller from another store, an owner-only adjustment attributed to a seller, and a valid historical movement after suspension.
 
 This remains a pure-model check. It does not authenticate stored history by itself: production must protect ledger writes with server-side authorization, immutable records, trusted timestamps and atomic transactions.
+
+
+## Sale-cancellation stock timestamp freshness
+
+The stock-restoration prevalidator previously checked that the cancellation timestamp was valid and not in the future, but it did not apply the five-minute freshness window already required by the main sale-cancellation validator. Calling the stock helper independently could therefore accept an old cancellation event for a stock restoration. The stock helper now enforces the same five-minute window, and a regression assertion rejects a cancellation event that is six minutes old. This is still prevalidation only: the production backend must commit cancellation, refund/debt reversal, stock movement and audit event atomically.
