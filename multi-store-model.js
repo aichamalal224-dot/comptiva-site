@@ -897,10 +897,11 @@ function validateStockTransferReceiptEvent(
     return { valid: false, reason: 'invalid_destination_stock_snapshot' };
   }
   const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
-  const dispatchedMs = transfer.dispatchedAt === undefined ? null :
-    (isValidIsoTimestamp(transfer.dispatchedAt) ? Date.parse(transfer.dispatchedAt) : NaN);
-  if (!Number.isFinite(nowMs) ||
-      (dispatchedMs !== null && (!Number.isFinite(dispatchedMs) || dispatchedMs > nowMs))) {
+  const transferCreatedMs = isValidIsoTimestamp(transfer.createdAt) ? Date.parse(transfer.createdAt) : NaN;
+  const dispatchedMs = isValidIsoTimestamp(transfer.dispatchedAt) ? Date.parse(transfer.dispatchedAt) : NaN;
+  if (!Number.isFinite(nowMs) || !Number.isFinite(transferCreatedMs) ||
+      !Number.isFinite(dispatchedMs) || transferCreatedMs > dispatchedMs ||
+      dispatchedMs > nowMs) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
   const seenIds = new Set();
