@@ -1885,6 +1885,17 @@ assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
   { ...saleStockMovement, createdBy: 'seller-B' },
   '2026-11-27T14:11:00.000Z').valid, false,
   'sale movement must preserve the sale actor');
+assert.equal(validateSaleStockDecrementMovementLink(
+  { ...saleForStock, createdAt: '2026-02-30T14:10:00.000Z' }, saleStockMovement,
+  '2026-11-27T14:11:00.000Z').reason, 'invalid_sale_stock_movement_context',
+  'sale movement link rejects impossible source-sale calendar dates');
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock,
+  { ...saleStockMovement, createdAt: '2026-02-30T14:10:30.000Z' },
+  '2026-11-27T14:11:00.000Z').reason, 'sale_stock_movement_mismatch',
+  'sale movement link rejects impossible ledger calendar dates');
+assert.equal(validateSaleStockDecrementMovementLink(saleForStock, saleStockMovement,
+  '2026-02-30T14:11:00.000Z').reason, 'invalid_sale_stock_movement_context',
+  'sale movement link rejects impossible reference calendar dates');
 
 // Customer returns: quantity, refund/credit reduction and restock are bounded.
 const saleForReturn = {
