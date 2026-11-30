@@ -2169,6 +2169,24 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
         seenIds.has(prior.id) || seenKeys.has(prior.idempotencyKey)) {
       return { valid: false, reason: 'invalid_stock_movement_history' };
     }
+    const historicalActor = bundle.members.find(member => member.uid === prior.createdBy &&
+      member.organizationId === prior.organizationId);
+    const historicalActorAuthorized = historicalActor && (
+      (historicalActor.role === 'owner' &&
+        historicalActor.uid === bundle.organization.ownerUid &&
+        historicalActor.status === 'active' &&
+        OWNER_ACTIONS.includes(priorDefinition.action)) ||
+      (historicalActor.role === 'seller' &&
+        ['active', 'suspended'].includes(historicalActor.status) &&
+        Array.isArray(historicalActor.storeIds) &&
+        historicalActor.storeIds.includes(prior.storeId) &&
+        SELLER_DEFAULT_ACTIONS.includes(priorDefinition.action) &&
+        (Array.isArray(historicalActor.permissions)
+          ? historicalActor.permissions : SELLER_DEFAULT_ACTIONS).includes(priorDefinition.action))
+    );
+    if (!historicalActorAuthorized) {
+      return { valid: false, reason: 'invalid_stock_movement_history' };
+    }
     const priorOperationKey = prior.movementType + ':' + prior.operationId;
     if (seenOperations.has(priorOperationKey)) {
       return { valid: false, reason: 'invalid_stock_movement_history' };
