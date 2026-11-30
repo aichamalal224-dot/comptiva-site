@@ -97,7 +97,7 @@ function nonEmptyString(value) {
 // Persisted receipt timestamps must be real ISO-8601 calendar timestamps.
 function isValidIsoTimestamp(value) {
   if (typeof value !== 'string') return false;
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})T([01]\\d|2[0-3]):([0-5]\\d):([0-5]\\d)(?:\\.(\\d{1,3}))?(Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.(\d{1,3}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
   if (!match) return false;
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   const calendar = new Date(Date.UTC(year, month - 1, day));
