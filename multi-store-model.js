@@ -1445,7 +1445,7 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
       !isValidIsoTimestamp(purchase.createdAt)) {
     return { valid: false, reason: 'invalid_purchase_receipt_timestamp' };
   }
-  const purchaseCheck = validatePurchaseRecord(bundle, actorUid, purchase);
+  const purchaseCheck = validatePurchaseRecord(bundle, actorUid, purchase, now);
   if (!purchaseCheck.valid) return { valid: false, reason: purchaseCheck.reason };
   if (!nonEmptyString(purchase.productId)) {
     return { valid: false, reason: 'stock_linked_purchase_requires_product' };
