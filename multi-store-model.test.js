@@ -1370,6 +1370,15 @@ const reversalRecord = {
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, true,
   'owner can prevalidate exact repayment refund with explicit channel');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1',
+  { ...debtForPayment, paidAmount: 2000, remaining: 8000 },
+  priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').reason,
+  'debt_payment_balance_mismatch',
+  'refund is blocked when stored paid total does not include the refunded repayment');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1',
+  { ...debtForPayment, paidAmount: 3000, remaining: 7000 },
+  priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, true,
+  'refund accepts a consistent stored debt balance that includes the repayment');
 const reversalSuspendedSellerBundle = { ...bundle, members: bundle.members.map(member =>
   member.uid === 'seller-A' ? { ...member, status: 'suspended' } : member
 ) };
