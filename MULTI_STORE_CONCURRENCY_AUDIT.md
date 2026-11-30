@@ -227,3 +227,11 @@ Le validateur d'un remboursement de paiement de dette vérifiait que l'auteur du
 Le contrôle exige maintenant que le vendeur historique ait été actif ou suspendu, affecté au magasin concerné et autorisé à créer des paiements selon ses permissions enregistrées (ou les permissions par défaut si aucune liste personnalisée n'existe). Un vendeur suspendu reste accepté comme auteur historique d'un paiement valide. Un nouveau test vérifie qu'un paiement attribué à un vendeur sans `payments:create` ne peut pas servir de base à un remboursement.
 
 Après correction, le harnais du modèle a réussi **668 assertions**. Ce résultat ne prouve pas l'intégration Firebase : les règles serveur et les écritures atomiques doivent encore faire respecter ces permissions dans la base réelle.
+
+## Recontrôle de l'état d'intégration — 30 novembre 2026
+
+- Relecture de `multi-store-model.js` et exécution complète de `multi-store-model.test.js` depuis la branche d'audit : **668 assertions réussies**. Il s'agit de tests JavaScript isolés du modèle ; ils ne prouvent pas le fonctionnement avec Firestore, plusieurs sessions réelles ou l'interface.
+- Contrôle de présence des fichiers de déploiement Firebase dans cette branche : `firestore.rules`, `firebase.json` et `firestore.indexes.json` sont absents (réponses GitHub 404). La matrice `FIRESTORE_SECURITY_TEST_MATRIX.md` existe, mais elle ne remplace pas des règles actives ni des tests Emulator.
+- Relecture de `index.html` : aucun identifiant ou point d'intégration explicite trouvé pour la présence vendeur (`sellerPresence`, `lastSeen`, `presence`), le tableau de bord patron, les commandes vendeur ou les transferts de stock. Les simples mots « online/offline » ne suffisent pas à démontrer une présence fonctionnelle.
+- Aucun changement métier n'a été appliqué à la suite de ce contrôle : sans règles Firestore actives et sans parcours UI/backend intégrés, modifier seulement le modèle pourrait donner une fausse impression de correction de production. Prochaine étape bloquante : définir et intégrer les règles/transactions Firestore et le flux patron-vendeur, puis exécuter les scénarios avec Firebase Emulator et deux identités distinctes.
+- Aucun déploiement, aucune fusion et aucune modification de `main`.
