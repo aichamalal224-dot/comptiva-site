@@ -1014,7 +1014,11 @@ function validateStockTransferDispatchMovementLink(transfer, movement, now = new
       !nonEmptyString(transfer.productId) || !nonEmptyString(transfer.createdBy) ||
       !isValidQuantity(transfer.quantity, false) ||
       !isValidIsoTimestamp(transfer.createdAt) ||
-      !Number.isFinite(nowMs) || Date.parse(transfer.createdAt) > nowMs) {
+      !['in_transit', 'partially_received', 'received'].includes(transfer.status) ||
+      !isValidIsoTimestamp(transfer.dispatchedAt) ||
+      !Number.isFinite(nowMs) || Date.parse(transfer.createdAt) > nowMs ||
+      Date.parse(transfer.dispatchedAt) < Date.parse(transfer.createdAt) ||
+      Date.parse(transfer.dispatchedAt) > nowMs) {
     return { valid: false, reason: 'invalid_transfer_dispatch_movement_context' };
   }
   if (!isRecord(movement) || !nonEmptyString(movement.id) ||
@@ -1026,7 +1030,7 @@ function validateStockTransferDispatchMovementLink(transfer, movement, now = new
       movement.productId !== transfer.productId ||
       movement.createdBy !== transfer.createdBy ||
       !isValidIsoTimestamp(movement.createdAt) ||
-      Date.parse(movement.createdAt) < Date.parse(transfer.createdAt) ||
+      Date.parse(movement.createdAt) < Date.parse(transfer.dispatchedAt) ||
       Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, -transfer.quantity)) {
     return { valid: false, reason: 'transfer_dispatch_movement_mismatch' };
