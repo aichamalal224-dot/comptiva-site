@@ -1593,9 +1593,19 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
         seenIds.has(prior.id) || seenKeys.has(prior.idempotencyKey)) {
       return { valid: false, reason: 'invalid_or_duplicate_prior_purchase_receipt' };
     }
-    const priorPermission = authorizeStoreAction(bundle, prior.receivedBy,
-      purchase.storeId, 'purchases:create');
-    if (!priorPermission.allowed) {
+    // Historical receipts remain valid evidence after the recorded seller is
+    // suspended. Verify the recorded identity and store assignment without
+    // re-authorizing a completed action against the member's current status.
+    const historicalActor = bundle.members.find(member =>
+      member.uid === prior.receivedBy &&
+      member.organizationId === purchase.organizationId &&
+      (member.role === 'owner'
+        ? member.uid === bundle.organization.ownerUid
+        : member.role === 'seller' &&
+          member.storeIds.includes(purchase.storeId) &&
+          ['active', 'suspended'].includes(member.status))
+    );
+    if (!historicalActor) {
       return { valid: false, reason: 'invalid_prior_purchase_receipt_actor' };
     }
     seenIds.add(prior.id);
