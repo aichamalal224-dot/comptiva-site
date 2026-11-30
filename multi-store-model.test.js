@@ -2350,6 +2350,11 @@ assert.equal(validatePurchaseReceiptMovementLink(
   '2026-11-28T10:07:00.000Z').reason,
   'purchase_receipt_movement_mismatch',
   'purchase stock movement cannot be future-dated');
+assert.equal(validatePurchaseReceiptMovementLink(
+  purchaseForMovement, purchaseReceiptForMovement, purchaseReceiptMovement,
+  '2026-02-30T10:07:00.000Z').reason,
+  'invalid_purchase_receipt_movement_context',
+  'purchase receipt movement rejects an impossible reference calendar date');
 
 
 // Fractional sale returns use the same 0.01-unit precision as the stock ledger.
