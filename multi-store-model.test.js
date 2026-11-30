@@ -836,6 +836,12 @@ assert.equal(projectOwnerSellerPresence(
   'signed-out flag without a server timestamp cannot prove seller is offline');
 assert.equal(projectOwnerSellerPresence(
   bundle, 'owner-1', 'seller-B',
+  { ...sellerPresence, sessionState: 'signed_out', heartbeatAt: undefined, signedOutAt: '2026-11-28T15:00:20.000Z' },
+  '2026-11-28T15:00:30.000Z'
+).state, 'connection_unconfirmed',
+  'sign-out timestamp without a valid server heartbeat cannot prove seller is offline');
+assert.equal(projectOwnerSellerPresence(
+  bundle, 'owner-1', 'seller-B',
   { ...sellerPresence, sessionState: 'signed_out', signedOutAt: '2026-11-28T15:01:00.000Z' },
   '2026-11-28T15:00:30.000Z'
 ).state, 'connection_unconfirmed',
