@@ -1280,7 +1280,8 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
     return { valid: false, reason: 'payment_already_applied' };
   }
   const nowMs = Date.parse(now), createdMs = Date.parse(payment.createdAt);
-  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
+  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(payment.createdAt) ||
+      !Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
       createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_payment_timestamp' };
   }
@@ -1297,7 +1298,7 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
         seenIdempotencyKeys.has(prior.idempotencyKey) ||
         !Number.isSafeInteger(prior.amount) || prior.amount <= 0 ||
         !nonEmptyString(prior.createdBy) ||
-        !Number.isFinite(Date.parse(prior.createdAt)) ||
+        !isValidIsoTimestamp(prior.createdAt) ||
         prior.reversedAt !== undefined || prior.reversalId !== undefined ||
         prior.status === 'reversed') {
       return { valid: false, reason: 'invalid_existing_payment_history' };
@@ -1357,7 +1358,7 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
       payment.organizationId !== debt.organizationId || payment.storeId !== debt.storeId ||
       !nonEmptyString(payment.id) || !nonEmptyString(payment.idempotencyKey) ||
       !Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > debt.amount ||
-      !nonEmptyString(payment.createdBy) || !Number.isFinite(Date.parse(payment.createdAt)) ||
+      !nonEmptyString(payment.createdBy) || !isValidIsoTimestamp(payment.createdAt) ||
       payment.reversedAt !== undefined || payment.reversalId !== undefined ||
       payment.status === 'reversed') {
     return { valid: false, reason: 'invalid_original_payment' };
@@ -1392,7 +1393,9 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
   const nowMs = Date.parse(now);
   const createdMs = Date.parse(reversal.createdAt);
   const paymentCreatedMs = Date.parse(payment.createdAt);
-  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
+  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(reversal.createdAt) ||
+      !isValidIsoTimestamp(payment.createdAt) ||
+      !Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
       !Number.isFinite(paymentCreatedMs) ||
       createdMs < paymentCreatedMs || createdMs > nowMs ||
       nowMs - createdMs > 5 * 60 * 1000) {
