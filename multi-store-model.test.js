@@ -1611,12 +1611,12 @@ const nextPurchaseReceipt = {
 const purchaseStockSnapshot = {
   organizationId: 'org-1', storeId: 'store-A', productId: 'product-rice', quantity: 5
 };
-const suspendedSellerBundle = {
+const suspendedSellerBundleForPurchaseReceipt = {
   ...bundle,
   members: bundle.members.map(member => member.uid === 'seller-A'
     ? { ...member, status: 'suspended' } : member)
 };
-assert.equal(validatePurchaseStockReceipt(suspendedSellerBundle, 'owner-1',
+assert.equal(validatePurchaseStockReceipt(suspendedSellerBundleForPurchaseReceipt, 'owner-1',
   purchaseRecord, nextPurchaseReceipt, [priorPurchaseReceipt],
   purchaseStockSnapshot, '2026-11-28T10:41:00.000Z').valid, true,
   'valid historical purchase receipt remains accepted after its seller is suspended');
