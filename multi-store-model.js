@@ -1427,7 +1427,9 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
  * update the debt ledger or enable new repayments after a reversal.
  */
 function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, priorReversals = [], now = new Date().toISOString()) {
-  if (!isRecord(debt) || !isRecord(payment) || !isRecord(reversal) ||
+  if (!isRecord(bundle) || !isRecord(bundle.organization) ||
+      !Array.isArray(bundle.members) || !bundle.members.every(isRecord) ||
+      !isRecord(debt) || !isRecord(payment) || !isRecord(reversal) ||
       !Array.isArray(priorReversals)) {
     return { valid: false, reason: 'invalid_payment_reversal_context' };
   }
