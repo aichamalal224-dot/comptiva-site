@@ -1620,6 +1620,15 @@ assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   secondPurchaseReceipt, [{ ...firstPurchaseReceipt, receivedAt: '2026-02-30T10:05:00.000Z' }],
   { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
   'invalid_or_duplicate_prior_purchase_receipt', 'impossible calendar date is rejected in receipt history');
+
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1',
+  { ...stockPurchase, createdAt: '2026-01-01T10:00:00.000Z' },
+  secondPurchaseReceipt, [{ ...firstPurchaseReceipt,
+    receivedAt: '2026-02-30T10:05:00.000Z' }],
+  { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
+  'invalid_or_duplicate_prior_purchase_receipt',
+  'prior receipt rejects impossible calendar dates even when normalized date fits chronology');
+
 assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1',
   { ...stockPurchase, createdAt: '2026-02-30T10:00:00.000Z' }, firstPurchaseReceipt, [],
   purchaseStockSnapshot, '2026-11-28T10:06:00.000Z').reason,
