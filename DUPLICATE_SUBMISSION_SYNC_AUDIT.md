@@ -61,3 +61,12 @@ Relecture de la version complète de `index.html` sur la branche de travail :
 **Décision de correction :** ne pas modifier la fusion à l'aveugle. Rendre les identifiants obligatoires peut bloquer des données historiques déjà présentes ; ajouter des tombstones ou des versions nécessite une règle de migration et de conflit documentée. Il faut d'abord inventorier les enregistrements historiques sans ID, définir leur traitement sans perte, puis tester la migration sur une copie de données.
 
 **Vérifications réellement effectuées :** lecture complète du fichier brut de la branche (236 575 caractères, fermeture `</html>` présente), inspection des fonctions de sélection du stockage par UID, validation du snapshot, fusion, file d'écriture et déconnexion. Aucune donnée commerçant n'a été lue ni modifiée. Aucun test navigateur, multi-comptes, multi-appareils, Firebase Emulator ou Firestore réel n'a été exécuté dans cette étape.
+
+
+## Correction d'interface — confirmations après sauvegarde locale (30 novembre 2026)
+
+La relecture ciblée précise le constat initial : **un verrou anti-double-submit existe déjà dans `saveForm(e)`**. Le formulaire bloque une seconde soumission sur la même instance avec `form.dataset.comptivaSaving`, désactive le bouton et libère le verrou dans `finally`. Il ne coordonne pas les autres onglets, navigateurs ou appareils et n'assure pas l'idempotence serveur.
+
+En revanche, plusieurs messages de réussite étaient affichés avant l'appel à `saveDB()` (notamment vente et achat). Si l'écriture locale échouait, l'opération était restaurée mais un message positif avait déjà pu être montré. Les messages anticipés ont été supprimés dans le formulaire : un message unique apparaît désormais seulement après le retour positif de `saveDB()` : « Opération enregistrée sur cet appareil. Vérifiez l’état de synchronisation. » Cette formulation ne prétend pas que Firebase a confirmé l'écriture.
+
+**Contrôle effectué après modification :** le formulaire ne contient plus qu'un seul appel de confirmation, situé après le contrôle d'échec de `saveDB()`. Aucun test de double-clic en navigateur, aucun test Firebase Emulator et aucun test multi-appareils n'ont été exécutés. Aucun déploiement ni merge.
