@@ -580,6 +580,13 @@ assert.equal(validateStockTransferCreation(bundle, 'owner-1', transfer,
   '2026-11-27T14:01:00.000Z').valid, true,
   'owner can create a valid inter-store stock transfer');
 assert.equal(validateStockTransferCreation(bundle, 'owner-1', {
+  ...transfer, createdAt: '2026-02-30T14:00:00.000Z'
+}, '2026-11-27T14:01:00.000Z').reason, 'invalid_transfer_timestamp',
+  'transfer creation rejects impossible calendar date');
+assert.equal(validateStockTransferCreation(bundle, 'owner-1', transfer,
+  '2026-02-30T14:01:00.000Z').reason, 'invalid_transfer_timestamp',
+  'transfer validation rejects impossible current timestamp');
+assert.equal(validateStockTransferCreation(bundle, 'owner-1', {
   ...transfer, status: 'in_transit'
 }, '2026-11-27T14:01:00.000Z').valid, false,
   'transfer cannot be created already marked as dispatched');
