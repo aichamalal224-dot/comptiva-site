@@ -1595,6 +1595,37 @@ assert.equal(validatePurchaseRecord(bundle, 'owner-1', purchaseRecord).valid, tr
   'owner purchase with product reference and provenance is accepted');
 assert.equal(validatePurchaseRecord(bundle, 'seller-A', purchaseRecord).valid, false,
   'seller cannot create purchases');
+
+const priorPurchaseReceipt = {
+  id: 'purchase-receipt-prior', idempotencyKey: 'purchase-receipt-prior-key',
+  purchaseId: 'purchase-1', organizationId: 'org-1', storeId: 'store-A',
+  productId: 'product-rice', receivedBy: 'seller-A',
+  receivedAt: '2026-11-28T10:30:00.000Z', quantity: 5
+};
+const nextPurchaseReceipt = {
+  id: 'purchase-receipt-next', idempotencyKey: 'purchase-receipt-next-key',
+  purchaseId: 'purchase-1', organizationId: 'org-1', storeId: 'store-A',
+  productId: 'product-rice', receivedBy: 'owner-1',
+  receivedAt: '2026-11-28T10:40:00.000Z', quantity: 5
+};
+const purchaseStockSnapshot = {
+  organizationId: 'org-1', storeId: 'store-A', productId: 'product-rice', quantity: 5
+};
+const suspendedSellerBundle = {
+  ...bundle,
+  members: bundle.members.map(member => member.uid === 'seller-A'
+    ? { ...member, status: 'suspended' } : member)
+};
+assert.equal(validatePurchaseStockReceipt(suspendedSellerBundle, 'owner-1',
+  purchaseRecord, nextPurchaseReceipt, [priorPurchaseReceipt],
+  purchaseStockSnapshot, '2026-11-28T10:41:00.000Z').valid, true,
+  'valid historical purchase receipt remains accepted after its seller is suspended');
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1',
+  purchaseRecord, nextPurchaseReceipt,
+  [{ ...priorPurchaseReceipt, receivedBy: 'seller-B' }],
+  purchaseStockSnapshot, '2026-11-28T10:41:00.000Z').reason,
+  'invalid_prior_purchase_receipt_actor',
+  'purchase receipt history rejects a seller not assigned to the purchase store');
 assert.equal(validatePurchaseRecord(bundle, 'owner-1', {
   ...purchaseRecord, amount: 0
 }).valid, false, 'zero-value purchase rejected');
