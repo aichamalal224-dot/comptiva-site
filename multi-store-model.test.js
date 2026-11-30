@@ -2019,6 +2019,19 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
     organizationId: 'org-1', createdAt: '2026-11-28T10:50:00.000Z' }],
   '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_history', 'historical movement requires its actor');
+
+assert.equal(validateStockMovementRecord(bundle, 'seller-A',
+  { ...stockMovement, createdAt: '2026-02-30T11:00:00.000Z' }, [],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_fields', 'stock ledger rejects impossible calendar dates');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'impossible-date', idempotencyKey: 'impossible-date-key',
+    operationId: 'impossible-date-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-02-30T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history', 'stock ledger rejects impossible historical calendar dates');
 assert.equal(validateStockMovementRecord(bundle, 'seller-A',
   { ...stockMovement, quantityDelta: -0.5 }, [],
   '2026-11-28T11:01:00.000Z').reason, 'stock_movement_valid',
