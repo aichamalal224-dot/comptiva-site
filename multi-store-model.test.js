@@ -1506,6 +1506,19 @@ assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   secondPurchaseReceipt, [{ ...firstPurchaseReceipt, receivedAt: '2026-11-28T10:09:00.000Z' }],
   { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
   'invalid_or_duplicate_prior_purchase_receipt', 'future-dated purchase receipt history is rejected');
+
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
+  { ...firstPurchaseReceipt, receivedAt: '2026-11-28T09:59:00.000Z' }, [],
+  purchaseStockSnapshot, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_purchase_receipt_timestamp', 'purchase receipt cannot predate its purchase order');
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
+  secondPurchaseReceipt, [{ ...firstPurchaseReceipt, receivedAt: '2026-11-28T09:59:00.000Z' }],
+  { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
+  'invalid_or_duplicate_prior_purchase_receipt', 'historical receipt cannot predate its purchase order');
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
+  { ...secondPurchaseReceipt, receivedAt: '2026-11-28T10:06:00.000Z' }, [firstPurchaseReceipt],
+  { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
+  'invalid_purchase_receipt_timestamp', 'new partial receipt cannot be earlier than a prior delivery');
 assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   secondPurchaseReceipt, [{ ...firstPurchaseReceipt, receivedBy: 'seller-B' }],
   { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
