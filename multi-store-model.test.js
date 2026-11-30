@@ -785,6 +785,20 @@ assert.equal(projectOwnerSellerPresence(
 ).state, 'online', 'patron sees seller as connected with a fresh heartbeat');
 assert.equal(projectOwnerSellerPresence(
   bundle, 'owner-1', 'seller-B',
+  { ...sellerPresence, heartbeatAt: '2026-02-30T15:00:00.000Z' },
+  '2026-11-28T15:00:30.000Z'
+).state, 'connection_unconfirmed',
+  'impossible heartbeat date cannot mark seller online');
+assert.equal(projectOwnerSellerPresence(
+  bundle, 'owner-1', 'seller-B',
+  { ...sellerPresence, lastSeenAt: '2026-02-30T15:00:00.000Z' },
+  '2026-11-28T15:00:30.000Z'
+).lastSeenAt, null, 'impossible last-seen date is not displayed');
+assert.equal(projectOwnerSellerPresence(
+  bundle, 'owner-1', 'seller-B', sellerPresence, '2026-02-30T15:00:30.000Z'
+).reason, 'invalid_presence_clock', 'impossible current date invalidates presence projection');
+assert.equal(projectOwnerSellerPresence(
+  bundle, 'owner-1', 'seller-B',
   { ...sellerPresence, sessionState: 'signed_out' }, '2026-11-28T15:00:30.000Z'
 ).state, 'offline', 'patron sees explicit seller sign-out as offline');
 assert.equal(projectOwnerSellerPresence(
