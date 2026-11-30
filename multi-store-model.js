@@ -278,8 +278,7 @@ function validateOperationRecord(bundle, actorUid, action, record) {
     return { valid: false, reason: 'creation_cannot_claim_update_provenance' };
   }
   if (hasUpdatedBy &&
-      (!nonEmptyString(record.updatedBy) || typeof record.updatedAt !== 'string' ||
-       !Number.isFinite(Date.parse(record.updatedAt)))) {
+      (!nonEmptyString(record.updatedBy) || !isValidIsoTimestamp(record.updatedAt))) {
     return { valid: false, reason: 'invalid_update_provenance' };
   }
   if (hasUpdatedBy && Date.parse(record.updatedAt) < createdAtMs) {
