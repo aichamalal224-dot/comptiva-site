@@ -1472,7 +1472,7 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
         prior.storeId !== purchase.storeId || prior.productId !== purchase.productId ||
         !nonEmptyString(prior.id) || !nonEmptyString(prior.idempotencyKey) ||
         !nonEmptyString(prior.receivedBy) ||
-        !Number.isFinite(Date.parse(prior.receivedAt)) ||
+        !isValidIsoTimestamp(prior.receivedAt) ||
         Date.parse(prior.receivedAt) < purchaseCreatedMs ||
         Date.parse(prior.receivedAt) < lastPriorReceivedMs ||
         Date.parse(prior.receivedAt) > nowMs ||
