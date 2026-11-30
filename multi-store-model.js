@@ -1752,7 +1752,8 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
   if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(persistedSale.createdAt) ||
       !isValidIsoTimestamp(returnRecord.createdAt) ||
       !Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
-      saleCreatedMs > nowMs) {
+      !Number.isFinite(returnCreatedMs) || saleCreatedMs > nowMs ||
+      returnCreatedMs < saleCreatedMs || returnCreatedMs > nowMs) {
     return { valid: false, reason: 'invalid_sale_return_timestamp' };
   }
   if (persistedSale.cancelledAt || persistedSale.status === 'cancelled') {
