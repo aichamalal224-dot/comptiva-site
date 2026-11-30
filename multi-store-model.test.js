@@ -2630,6 +2630,20 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
     idempotencyKey: 'task-key-invalid-to' },
   [], '2026-11-28T12:01:00.000Z').valid, false,
   'work order cannot transition into an unknown status');
+assert.equal(validateBusinessOrderTransition(bundle, 'seller-A', taskBase,
+  { ...taskAccept, updatedAt: '2026-02-30T12:00:00.000Z' }, [],
+  '2026-11-28T12:01:00.000Z').valid, false,
+  'order transition rejects impossible calendar dates');
+assert.equal(validateBusinessOrderTransition(bundle, 'seller-A', taskBase,
+  { ...taskAccept, transitionId: 'task-event-bad-now', idempotencyKey: 'task-key-bad-now' }, [],
+  '2026-02-30T12:01:00.000Z').valid, false,
+  'order transition rejects impossible reference-clock dates');
+assert.equal(validateBusinessOrderTransition(bundle, 'seller-A',
+  { ...taskBase, updatedAt: '2026-02-30T11:00:00.000Z' },
+  { ...taskAccept, transitionId: 'task-event-bad-prior', idempotencyKey: 'task-key-bad-prior' }, [],
+  '2026-11-28T12:01:00.000Z').valid, false,
+  'order transition rejects impossible persisted prior timestamps');
+
 const supplierOrder = {
   id: 'supplier-order-1', workflowType: 'supplier_order',
   organizationId: 'org-1', storeId: 'store-A', status: 'submitted',
