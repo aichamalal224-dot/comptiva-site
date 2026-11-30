@@ -762,12 +762,21 @@ function validateStockTransferReceipt(bundle, actorUid, previousTransfer, receip
     return { valid: false, reason: 'transfer_receipt_mismatch_or_replay' };
   }
   const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
-  if (!Number.isFinite(nowMs)) {
+  const transferCreatedMs = isValidIsoTimestamp(previousTransfer.createdAt)
+    ? Date.parse(previousTransfer.createdAt) : NaN;
+  const dispatchedMs = previousTransfer.dispatchedAt === undefined
+    ? NaN
+    : (isValidIsoTimestamp(previousTransfer.dispatchedAt)
+      ? Date.parse(previousTransfer.dispatchedAt) : NaN);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(transferCreatedMs) ||
+      transferCreatedMs > nowMs || !Number.isFinite(dispatchedMs) ||
+      dispatchedMs < transferCreatedMs || dispatchedMs > nowMs) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
   const receivedMs = isValidIsoTimestamp(receipt.receivedAt) ? Date.parse(receipt.receivedAt) : NaN;
   if (!Number.isFinite(receivedMs) ||
-      receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
+      receivedMs < dispatchedMs || receivedMs > nowMs ||
+      nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
   const permission = authorizeStoreAction(bundle, actorUid, previousTransfer.toStoreId, 'transfers:receive');
