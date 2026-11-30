@@ -713,8 +713,8 @@ function validateStockTransferDispatch(bundle, actorUid, transfer, sourceStock, 
       !isValidQuantity(sourceStock.quantity)) {
     return { valid: false, reason: 'invalid_transfer_dispatch_fields' };
   }
-  const nowMs = Date.parse(now);
-  const createdMs = Date.parse(transfer.createdAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const createdMs = isValidIsoTimestamp(transfer.createdAt) ? Date.parse(transfer.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) || createdMs > nowMs) {
     return { valid: false, reason: 'invalid_transfer_dispatch_timestamp' };
   }
@@ -765,7 +765,7 @@ function validateStockTransferReceipt(bundle, actorUid, previousTransfer, receip
   if (!Number.isFinite(nowMs)) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
-  const receivedMs = Date.parse(receipt.receivedAt);
+  const receivedMs = isValidIsoTimestamp(receipt.receivedAt) ? Date.parse(receipt.receivedAt) : NaN;
   if (!Number.isFinite(receivedMs) ||
       receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
@@ -887,8 +887,9 @@ function validateStockTransferReceiptEvent(
       !isValidQuantity(destinationStock.quantity)) {
     return { valid: false, reason: 'invalid_destination_stock_snapshot' };
   }
-  const nowMs = Date.parse(now);
-  const dispatchedMs = transfer.dispatchedAt === undefined ? null : Date.parse(transfer.dispatchedAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const dispatchedMs = transfer.dispatchedAt === undefined ? null :
+    (isValidIsoTimestamp(transfer.dispatchedAt) ? Date.parse(transfer.dispatchedAt) : NaN);
   if (!Number.isFinite(nowMs) ||
       (dispatchedMs !== null && (!Number.isFinite(dispatchedMs) || dispatchedMs > nowMs))) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
@@ -911,7 +912,7 @@ function validateStockTransferReceiptEvent(
         !isValidQuantity(event.refusedQuantity) ||
         !isValidQuantity(event.damagedQuantity) ||
         !quantitiesEqual(addQuantities(addQuantities(event.acceptedQuantity, event.refusedQuantity), event.damagedQuantity), event.quantity) ||
-        !nonEmptyString(event.receivedBy) || !Number.isFinite(Date.parse(event.receivedAt)) ||
+        !nonEmptyString(event.receivedBy) || !isValidIsoTimestamp(event.receivedAt) ||
         Date.parse(event.receivedAt) > nowMs ||
         (dispatchedMs !== null && Date.parse(event.receivedAt) < dispatchedMs) ||
         Date.parse(event.receivedAt) < lastPriorReceivedMs) {
