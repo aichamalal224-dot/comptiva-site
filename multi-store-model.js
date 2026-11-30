@@ -2191,6 +2191,8 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
       !bundle.stores.some(store => store.id === movement.storeId &&
         store.organizationId === movement.organizationId) ||
       !nonEmptyString(movement.productId) ||
+      typeof movement.quantityDelta !== 'number' ||
+      !Number.isFinite(movement.quantityDelta) ||
       !isValidQuantity(Math.abs(movement.quantityDelta), false) ||
       (definition.sign !== 0 && Math.sign(movement.quantityDelta) !== definition.sign) ||
       !nonEmptyString(movement.createdBy) || movement.createdBy !== actorUid ||
@@ -2210,6 +2212,8 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
           store.organizationId === prior.organizationId) ||
         !nonEmptyString(prior.productId) ||
         prior.organizationId !== movement.organizationId ||
+        typeof prior.quantityDelta !== 'number' ||
+        !Number.isFinite(prior.quantityDelta) ||
         !isValidQuantity(Math.abs(prior.quantityDelta), false) ||
         (priorDefinition.sign !== 0 && Math.sign(prior.quantityDelta) !== priorDefinition.sign) ||
         !nonEmptyString(prior.createdBy) ||
