@@ -261,6 +261,28 @@ assert.equal(validateOperationUpdate(bundle, 'owner-1', 'sales:update', saleReco
   '2026-11-29T12:00:00.000Z').valid, true,
   'operation update timestamp at or before trusted current time is accepted');
 
+assert.equal(validateOperationRecord(bundle, 'seller-A', 'sales:create', {
+  ...saleRecord, createdAt: '2026-02-30T12:00:00.000Z'
+}).reason, 'invalid_creation_timestamp',
+  'operation creation rejects impossible calendar dates');
+assert.equal(validateOperationRecord(bundle, 'owner-1', 'sales:update', {
+  ...updatedSale, updatedAt: '2026-02-30T12:05:00.000Z'
+}).reason, 'invalid_update_provenance',
+  'operation provenance rejects impossible update calendar dates');
+assert.equal(validateOperationUpdate(bundle, 'owner-1', 'sales:update',
+  { ...saleRecord, updatedAt: '2026-02-30T12:05:00.000Z' }, updatedSale)
+  .reason, 'invalid_persisted_operation_timestamp',
+  'operation update rejects impossible persisted timestamps');
+assert.equal(validateOperationUpdate(bundle, 'owner-1', 'sales:update', saleRecord,
+  { ...updatedSale, updatedAt: '2026-02-30T12:05:00.000Z' },
+  '2026-11-29T12:00:00.000Z').reason, 'invalid_update_actor_or_timestamp',
+  'operation update rejects impossible update calendar dates');
+assert.equal(validateOperationUpdate(bundle, 'owner-1', 'sales:update', saleRecord,
+  updatedSale, '2026-02-30T12:00:00.000Z').reason,
+  'update_timestamp_in_future',
+  'operation update requires a valid trusted current timestamp');
+
+
 
 const suspendedOrg = structuredClone(bundle);
 suspendedOrg.organization.status = 'suspended';
