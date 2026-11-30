@@ -651,10 +651,27 @@ function authorizeWithCurrentMembership(bundle, actorUid, storeId, action, curre
  * Validate a stock transfer creation. Production must execute the stock
  * decrement and transfer creation in one trusted database transaction.
  */
-function validateStockTransferCreation(bundle, actorUid, transfer, now = new Date().toISOString(), existingMovement = null) {
+function validateStockTransferCreation(bundle, actorUid, transfer, now = new Date().toISOString(), existingMovement = null, existingTransfers = []) {
   const modelCheck = validateOrganizationBundle(bundle);
   if (!modelCheck.valid) return { valid: false, reason: 'invalid_organization_model' };
   if (!isRecord(transfer)) return { valid: false, reason: 'transfer_not_object' };
+  if (!Array.isArray(existingTransfers)) return { valid: false, reason: 'invalid_transfer_history' };
+  const seenTransferIds = new Set(), seenIdempotencyKeys = new Set();
+  for (const existing of existingTransfers) {
+    if (!isRecord(existing) || !nonEmptyString(existing.id) ||
+        !nonEmptyString(existing.idempotencyKey) || !nonEmptyString(existing.organizationId)) {
+      return { valid: false, reason: 'invalid_transfer_history' };
+    }
+    if (existing.organizationId !== bundle.organization.id) continue;
+    if (seenTransferIds.has(existing.id) || seenIdempotencyKeys.has(existing.idempotencyKey)) {
+      return { valid: false, reason: 'invalid_transfer_history' };
+    }
+    seenTransferIds.add(existing.id);
+    seenIdempotencyKeys.add(existing.idempotencyKey);
+    if (existing.id === transfer.id || existing.idempotencyKey === transfer.idempotencyKey) {
+      return { valid: false, reason: 'transfer_already_exists' };
+    }
+  }
   const from = bundle.stores.find(store => store.id === transfer.fromStoreId);
   const to = bundle.stores.find(store => store.id === transfer.toStoreId);
   if (!from || !to || from.id === to.id ||
