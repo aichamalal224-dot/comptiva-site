@@ -2153,16 +2153,14 @@ function validateStockAdjustment(bundle, actorUid, adjustment, stock, existingMo
       adjustment.createdBy !== actorUid) {
     return { valid: false, reason: 'invalid_stock_adjustment_fields' };
   }
-  const provenance = validateOperationRecord(bundle, actorUid, 'stock:adjust', adjustment);
-  if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const nowMs = Date.parse(now);
-  const createdMs = Date.parse(adjustment.createdAt);
-  if (!isValidIsoTimestamp(adjustment.createdAt) ||
-      !isValidIsoTimestamp(now) ||
-      !Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const createdMs = isValidIsoTimestamp(adjustment.createdAt) ? Date.parse(adjustment.createdAt) : NaN;
+  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
       createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_stock_adjustment_timestamp' };
   }
+  const provenance = validateOperationRecord(bundle, actorUid, 'stock:adjust', adjustment);
+  if (!provenance.valid) return { valid: false, reason: provenance.reason };
   return {
     valid: true,
     reason: 'stock_adjustment_valid',
