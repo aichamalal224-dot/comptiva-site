@@ -252,3 +252,12 @@ La saisie active calcule le total d'une vente avec `Math.round(qty*price)` avant
 **Tests ciblés exécutés sur la fonction extraite de l'interface :** vente normale, quantité fractionnaire, arrondi GNF, total falsifié, quantité falsifiée, prix unitaire manquant, ancien enregistrement sans les deux champs et prix nul. Les 8 cas ont donné le résultat attendu.
 
 **Limite :** ce contrôle protège les validations et agrégats côté interface ; il ne remplace pas une validation serveur Firestore, une transaction multi-appareils ou une règle de sécurité active.
+
+
+## Contrôle complémentaire — cohérence client du reçu de vente à crédit (30 novembre 2026)
+
+Le calcul du reçu suit les dettes liées à une vente via `saleId`, mais ne vérifiait pas que le `clientId` de chaque dette liée correspondait au client de la vente. Une donnée incohérente pouvait donc faire apparaître sur le reçu d'une vente le solde d'une dette attribuée à un autre client.
+
+**Correction appliquée dans `index.html` :** lorsqu'une vente possède des dettes liées, le calcul du reçu exige désormais un `clientId` sur la vente et une correspondance exacte avec le `clientId` de chaque dette liée. En cas d'écart, le reçu signale les montants comme non vérifiés au lieu d'afficher un solde potentiellement attribué au mauvais client. Les ventes sans dette liée conservent leur traitement antérieur.
+
+**Tests ciblés exécutés sur la fonction active :** dette du même client (acceptée), client différent (refusé), vente sans dette liée (acceptée), remboursement supérieur à la dette (refusé) — 4/4 réussis. Cette vérification ne remplace pas une validation serveur Firestore.
