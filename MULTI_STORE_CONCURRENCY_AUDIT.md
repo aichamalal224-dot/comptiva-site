@@ -205,3 +205,12 @@ Le validateur exige maintenant :
 Trois assertions de non-régression couvrent les répartitions incomplètes, les quantités négatives et le transfert vers le même magasin. Le harnais a été exécuté après mise à jour : **656 assertions réussies**.
 
 Cette correction reste un contrôle de modèle JavaScript. Elle ne remplace pas la transaction Firestore atomique qui doit vérifier l'événement, le transfert, le mouvement et le stock dans la même opération serveur. Aucun test Firebase Emulator, test multi-appareils ou déploiement n'est revendiqué.
+
+
+## Historical stock-ledger actor authorization
+
+The stock movement validator previously checked that each historical movement had a non-empty `createdBy`, but did not prove that the historical actor belonged to the organization, had the relevant role, was assigned to that store, or was allowed to perform that movement type. A fabricated historical ledger row could therefore be accepted as part of the baseline history if its other fields were structurally valid.
+
+Historical movements now require an owner actor authorized for the action or a seller actor assigned to the store with the relevant seller permission. Suspended sellers remain acceptable as historical authors so suspension does not erase legitimate past activity; they cannot create new movements because current-actor authorization is still checked separately. Tests cover a seller from another store, an owner-only adjustment attributed to a seller, and a valid historical movement after suspension.
+
+This remains a pure-model check. It does not authenticate stored history by itself: production must protect ledger writes with server-side authorization, immutable records, trusted timestamps and atomic transactions.
