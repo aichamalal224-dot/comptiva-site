@@ -1537,6 +1537,15 @@ function krediQueueCloudSave(){
   if(krediRecoveryBlocked){krediCloudReady=false;krediStatus('Synchronisation bloquée : données locales à protéger avant toute écriture cloud.');return}
   if(!krediUser||krediApplyingCloud)return;
   const uid=krediUser.uid;
+  // Ne jamais envoyer une base locale incohérente vers Firestore, même si
+  // une autre partie de l'interface l'a modifiée sans passer par saveForm().
+  if(!krediRemoteDBIsStructurallyValid(db)||!krediRemoteDBIsFinanciallyValid(db)){
+    krediLocalDirty=true;krediCloudReady=false;
+    try{localStorage.setItem('comptiva_pending_'+uid,'1')}catch(markerError){console.error('[COMPTIVA] Marqueur local impossible après refus de synchronisation.',markerError)}
+    krediStatus('Synchronisation suspendue : les données locales doivent être vérifiées. Aucune écriture Firebase n’a été envoyée.');
+    console.error('[COMPTIVA] Envoi Firestore bloqué : base locale structurellement ou financièrement invalide.');
+    return;
+  }
   // Marquer la modification avant de vérifier Firestore : si le SDK ou le réseau
   // est indisponible, le prochain snapshot serveur doit privilégier les données locales.
   krediLocalDirty=true;
