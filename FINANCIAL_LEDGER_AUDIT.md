@@ -205,3 +205,19 @@ La relecture de `index.html` confirme que le registre marchand actif ne contient
 **Correction de production requise :** introduire un registre append-only de contre-passations lié au paiement d'origine, avec identifiant et clé d'idempotence uniques, auteur, motif, date serveur et moyen de remboursement ; recalculer les soldes et rapports à partir des événements nets (paiements valides moins contre-passations valides), puis effectuer paiement, contre-passation et solde dans une transaction serveur. Les anciennes lignes ne doivent pas être supprimées ni réécrites.
 
 **Vérification :** lecture statique de `index.html` à la révision `7b5d8610c438f9c0071022faad95f1dd13c31618` ; aucun test navigateur, Firebase ou multi-appareils exécuté. Aucun code marchand, donnée utilisateur, règle Firebase ou déploiement n'a été modifié dans ce contrôle.
+
+
+## Contrôle complémentaire — enregistrement d'un remboursement dans l'interface active (30 novembre 2026)
+
+La relecture du gestionnaire de formulaire dans `index.html` confirme que le flux actif de remboursement :
+
+- calcule le solde à partir de `debtLedger()` dans le navigateur ;
+- vérifie le montant, la date, l'ordre chronologique et le plafond du solde ;
+- ajoute ensuite une ligne `{id, debtId, amount, date, method}` à `db.payments` ;
+- appelle `saveDB()` pour sauvegarder le registre local puis la synchronisation existante.
+
+La ligne créée ne porte pas de clé d'idempotence durable, d'identité d'auteur, d'organisation/magasin explicite ni d'horodatage serveur. Le contrôle de doublon de soumission sur un formulaire ou le calcul local du solde ne peut pas empêcher deux sessions/appareils de créer simultanément deux remboursements concurrents sur le même solde. Cette limite est cohérente avec le risque de remplacement d'instantané déjà identifié : elle ne peut pas être corrigée de façon sûre en ajoutant seulement une vérification JavaScript.
+
+**Correction requise avant multi-appareils :** déplacer l'écriture derrière une fonction serveur authentifiée ; générer/réutiliser une clé d'idempotence stable par intention de remboursement ; relire dette et paiements dans une transaction ; vérifier l'accès au magasin et le solde net ; écrire paiement, solde/projection et journal immuable ensemble ; refuser les écritures client directes qui contournent ce chemin. Le client ne doit afficher « remboursement enregistré » qu'après confirmation serveur, avec un état distinct pour les opérations en attente hors ligne.
+
+**Vérification :** lecture statique du gestionnaire `currentForm === 'payment'` et du rendu `renderPayments()` dans `index.html`. Aucun changement de code d'interface n'a été tenté : sans contrat serveur et règles Firestore actifs, une modification locale pourrait donner une fausse garantie ou casser les remboursements existants. Aucun test Firebase Emulator, navigateur ou multi-appareils n'a été exécuté.
