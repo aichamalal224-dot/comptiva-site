@@ -194,6 +194,10 @@ const saleRecord = {
   createdBy: 'seller-A',
   createdAt: '2026-11-27T12:00:00.000Z'
 };
+assert.equal(validateOperationRecord(bundle, 'seller-A', 'sales:create', {
+  ...saleRecord, createdAt: '2026-02-30T12:00:00.000Z'
+}).reason, 'invalid_creation_timestamp',
+  'shared operation provenance rejects impossible calendar creation dates');
 assert.equal(validateOperationRecord(bundle, 'seller-A', 'sales:create', saleRecord).valid, true,
   'seller operation has valid provenance');
 assert.equal(validateOperationRecord(bundle, 'seller-A', 'sales:create',
