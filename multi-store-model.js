@@ -1386,19 +1386,17 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
       reversal.createdBy !== actorUid) {
     return { valid: false, reason: 'invalid_payment_reversal_fields' };
   }
-  const provenance = validateOperationRecord(bundle, actorUid, 'payments:reverse', reversal);
-  if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const nowMs = Date.parse(now);
-  const createdMs = Date.parse(reversal.createdAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const createdMs = isValidIsoTimestamp(reversal.createdAt) ? Date.parse(reversal.createdAt) : NaN;
   const paymentCreatedMs = Date.parse(payment.createdAt);
-  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(reversal.createdAt) ||
-      !isValidIsoTimestamp(payment.createdAt) ||
-      !Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
+  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
       !Number.isFinite(paymentCreatedMs) ||
       createdMs < paymentCreatedMs || createdMs > nowMs ||
       nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_payment_reversal_timestamp' };
   }
+  const provenance = validateOperationRecord(bundle, actorUid, 'payments:reverse', reversal);
+  if (!provenance.valid) return { valid: false, reason: provenance.reason };
   return {
     valid: true,
     reason: 'debt_payment_reversal_prevalidated',
