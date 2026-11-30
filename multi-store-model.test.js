@@ -2702,7 +2702,7 @@ const { validateBusinessOrderTransition } = require('./multi-store-model');
 const taskBase = {
   id: 'task-1', workflowType: 'patron_task', organizationId: 'org-1',
   storeId: 'store-A', status: 'assigned', assignedSellerUid: 'seller-A',
-  createdBy: 'owner-1'
+  createdBy: 'owner-1', createdAt: '2026-11-28T11:00:00.000Z'
 };
 const taskAccept = {
   orderId: 'task-1', workflowType: 'patron_task', organizationId: 'org-1',
@@ -2713,6 +2713,16 @@ const taskAccept = {
 assert.equal(validateBusinessOrderTransition(bundle, 'seller-A', taskBase,
   taskAccept, [], '2026-11-28T12:01:00.000Z').valid, true,
   'assigned seller can accept patron work order');
+assert.equal(validateBusinessOrderTransition(bundle, 'seller-A',
+  { ...taskBase, createdAt: undefined }, taskAccept, [],
+  '2026-11-28T12:01:00.000Z').reason,
+  'invalid_order_transition_timestamp',
+  'order transition requires a trusted persisted creation timestamp');
+assert.equal(validateBusinessOrderTransition(bundle, 'seller-A',
+  taskBase, { ...taskAccept, updatedAt: '2026-11-28T10:59:00.000Z' }, [],
+  '2026-11-28T12:01:00.000Z').reason,
+  'invalid_order_transition_timestamp',
+  'order transition cannot predate order creation');
 assert.equal(validateBusinessOrderTransition(bundle, 'seller-B', taskBase,
   { ...taskAccept, updatedBy: 'seller-B' }, [], '2026-11-28T12:01:00.000Z').valid, false,
   'seller from another store cannot accept work order');
@@ -2788,7 +2798,7 @@ assert.equal(validateBusinessOrderTransition(bundle, 'seller-A',
 const supplierOrder = {
   id: 'supplier-order-1', workflowType: 'supplier_order',
   organizationId: 'org-1', storeId: 'store-A', status: 'submitted',
-  createdBy: 'owner-1'
+  createdBy: 'owner-1', createdAt: '2026-11-28T11:00:00.000Z'
 };
 const supplierAccepted = {
   orderId: 'supplier-order-1', workflowType: 'supplier_order',
