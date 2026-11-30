@@ -143,3 +143,10 @@ Correction du prototype :
 Trois tests de non-régression couvrent l'absence de date, une date future et une date antérieure au heartbeat. La suite du modèle JavaScript a été relancée : **659 assertions réussies**.
 
 **Limite importante :** signedOutAt doit être écrit avec une horloge serveur de confiance et protégé par les règles Firebase. Cette correction du modèle ne prouve ni l'origine serveur de l'horodatage, ni l'existence d'une interface de présence, ni l'activation des règles en production.
+
+
+## 11. Présence vendeur — preuve de déconnexion renforcée (30 novembre 2026)
+
+Une revue complémentaire a trouvé qu'un état `signed_out` accompagné d'une date de déconnexion pouvait encore être accepté lorsque l'horodatage du heartbeat était absent ou invalide. Le modèle exige maintenant les deux horodatages serveur valides : heartbeat antérieur ou égal à l'heure courante, puis `signedOutAt` postérieur ou égal au heartbeat et non futur. Sans heartbeat vérifiable, l'écran patron doit afficher « Connexion non confirmée », pas « Déconnecté ».
+
+Un test supplémentaire couvre explicitement le cas d'une date de déconnexion présente mais sans heartbeat valide. La suite isolée passe désormais à **660 assertions**. Cette correction reste une validation de modèle : le heartbeat et la déconnexion devront être écrits par un mécanisme serveur fiable et protégés par les règles Firebase. Elle ne constitue pas un test Firebase ni une intégration de l'écran.
