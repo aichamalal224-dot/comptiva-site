@@ -1628,9 +1628,9 @@ function validateSaleCancellationStock(bundle, actorUid, persistedSale, cancella
     return { valid: false, reason: 'sale_already_cancelled' };
   }
   const productId = persistedSale.productId || persistedSale.stockProductId;
-  const nowMs = Date.parse(now);
-  const saleCreatedMs = Date.parse(persistedSale.createdAt);
-  const cancellationCreatedMs = Date.parse(cancellation.createdAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const saleCreatedMs = isValidIsoTimestamp(persistedSale.createdAt) ? Date.parse(persistedSale.createdAt) : NaN;
+  const cancellationCreatedMs = isValidIsoTimestamp(cancellation.createdAt) ? Date.parse(cancellation.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
       !Number.isFinite(cancellationCreatedMs) || saleCreatedMs > nowMs ||
       cancellationCreatedMs < saleCreatedMs || cancellationCreatedMs > nowMs) {
