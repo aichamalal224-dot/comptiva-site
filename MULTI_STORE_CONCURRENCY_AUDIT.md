@@ -235,3 +235,11 @@ Après correction, le harnais du modèle a réussi **668 assertions**. Ce résul
 - Relecture de `index.html` : aucun identifiant ou point d'intégration explicite trouvé pour la présence vendeur (`sellerPresence`, `lastSeen`, `presence`), le tableau de bord patron, les commandes vendeur ou les transferts de stock. Les simples mots « online/offline » ne suffisent pas à démontrer une présence fonctionnelle.
 - Aucun changement métier n'a été appliqué à la suite de ce contrôle : sans règles Firestore actives et sans parcours UI/backend intégrés, modifier seulement le modèle pourrait donner une fausse impression de correction de production. Prochaine étape bloquante : définir et intégrer les règles/transactions Firestore et le flux patron-vendeur, puis exécuter les scénarios avec Firebase Emulator et deux identités distinctes.
 - Aucun déploiement, aucune fusion et aucune modification de `main`.
+
+## Contrôle complémentaire du Worker et des abonnements — 30 novembre 2026
+
+- Relecture de `cloudflare-worker.js` (HEAD observé : `ba47fcbc77c1834df58fc7043a47ca9056f2df4f`). Les routes métier présentes concernent le dépôt public de demandes publicitaires, la lecture/modification de ces demandes par le Créateur et le lancement/contrôle de rendus vidéo. Les routes d'administration contrôlent un jeton Firebase signé et l'UID Créateur.
+- Aucun endpoint de ce Worker ne gère le répertoire des commerçants, les abonnements marchands, la vérification d'un paiement Orange Money/MTN ou l'activation d'un abonnement après confirmation d'un prestataire. Les références `merchantDirectory`, `merchantSubscriptions`, Orange Money, MTN Mobile Money et CinetPay ne sont pas présentes dans ce fichier.
+- Conclusion : le Worker actuellement versionné est un service COMPTIVA PUB, pas un backend de paiement/abonnement marchand. Il ne faut pas présenter l'activation automatique ou la vérification Mobile Money comme opérationnelle sur la base de ce Worker.
+- Aucun nouveau endpoint de paiement n'a été ajouté : sans contrat prestataire, secrets configurés, mécanisme de notification signé et idempotence serveur, accepter un statut payé côté client serait dangereux.
+- Aucun test de production ou appel prestataire n'a été exécuté. Aucun déploiement, aucune fusion et aucune modification de `main`.
