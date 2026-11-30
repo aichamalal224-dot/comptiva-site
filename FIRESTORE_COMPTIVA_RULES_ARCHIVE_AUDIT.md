@@ -152,3 +152,31 @@ La relecture complète de `cloudflare-worker.js` confirme que ses routes couvren
 **Décision :** ne pas modifier `trialEnd` par une autre formule JavaScript côté navigateur. La correction fiable nécessite un endpoint serveur authentifié, une source de temps serveur, une écriture protégée et une vérification par règles/tests. Le calcul actuel reste un point ouvert ; aucune activation ni publication n'est revendiquée.
 
 **Vérifications effectuées :** lecture des lignes actives de `startTrial()`, lecture du patch Firestore archivé et lecture intégrale des routes de `cloudflare-worker.js`. Aucun test Firebase Emulator, aucune règle active récupérée, aucun endpoint ajouté et aucun déploiement effectué.
+
+
+## 6. Relecture complémentaire du code applicatif — 30 novembre 2026
+
+Le fichier `index.html` de la branche d'audit a été relu sur les accès Firestore et le stockage local :
+
+- Les données métier d'un commerçant sont lues sous `users/{uid}/comptivaData/main`, où l'UID est celui de la session Firebase active.
+- Les sauvegardes cloud ciblent le même chemin avec l'UID actif ; le callback temps réel compare également l'UID avant d'appliquer le snapshot.
+- Le stockage local du commerçant et celui de son abonnement sont séparés par UID (`comptiva_user_v1_{uid}` et `comptiva_subscription_v1_{uid}`).
+- La fiche d'abonnement commerçant est lue à `merchantSubscriptions/{uid}` en demandant la source serveur.
+- Le commerçant écrit sa propre fiche `merchantDirectory/{uid}`. Le tableau Créateur masque l'accès dans l'interface si le compte n'est pas Créateur, mais cette condition JavaScript n'est pas une protection de sécurité : les règles Firestore doivent interdire la lecture aux autres comptes.
+- Le code de l'application ne référence pas `ComptivaMultiStoreModel`, ni de mécanisme de présence vendeur (`heartbeat` / `lastSeen`). Le modèle multi-boutiques reste donc un prototype non branché à l'application.
+
+### Verdict complémentaire
+
+La séparation des données côté client par UID est présente dans le code. Elle ne suffit pas à certifier l'isolation : l'autorisation réelle dépend des règles Firestore publiées. L'utilisateur a confirmé dans l'historique avoir publié les règles COMPTIVA le 23 novembre 2026 ; le dépôt d'audit ne contient toutefois pas une copie certifiée de cette version active et aucun accès de lecture à la console Firebase n'a permis de la relire pendant ce contrôle. Il ne faut donc ni affirmer que les règles n'ont pas été publiées, ni certifier leur état actuel sans lecture de la version active.
+
+Les extraits historiques ci-dessus ne doivent pas être republiés ni remplacés directement en production. Avant de modifier les règles, il faut comparer la version active complète, notamment les blocs `users`, `merchantDirectory`, `merchantSubscriptions` et le refus par défaut, puis tester les cas propriétaire, autre commerçant, Créateur et compte non connecté avec Firebase Emulator.
+
+### État de validation
+
+- Séparation locale et chemins Firestore par UID dans `index.html` : vérifiés statiquement.
+- Garde UID dans le callback temps réel : vérifiée statiquement.
+- Règles Firestore actuellement publiées : publication rapportée par l'utilisateur, contenu actif non relu indépendamment.
+- Tests d'accès inter-comptes avec Firebase Emulator : non exécutés.
+- Autorisations patron/vendeur/magasins dans l'application : non intégrées.
+
+Aucune règle de production n'a été modifiée. Aucun merge ni déploiement n'a été effectué.
