@@ -1322,7 +1322,8 @@ function validateSaleSettlement(sale) {
  * the debt and idempotency record before writing payment + updated balance.
  */
 function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, existingIdempotencyRecord, now = new Date().toISOString()) {
-  if (!isRecord(debt) || !isRecord(payment) || !Array.isArray(existingPayments)) {
+  if (!isRecord(bundle) || !isRecord(bundle.organization) || !Array.isArray(bundle.members) ||
+      !isRecord(debt) || !isRecord(payment) || !Array.isArray(existingPayments)) {
     return { valid: false, reason: 'invalid_debt_payment_context' };
   }
   if (!nonEmptyString(debt.id) || !nonEmptyString(debt.clientId) ||
