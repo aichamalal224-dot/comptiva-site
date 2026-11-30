@@ -2311,14 +2311,14 @@ function validateBusinessOrderTransition(bundle, actorUid, previous, next,
       existingTransitionIds.includes(next.transitionId) ||
       existingTransitionIds.includes(next.idempotencyKey) ||
       !nonEmptyString(next.updatedBy) || next.updatedBy !== actorUid ||
-      !nonEmptyString(next.updatedAt) || !Number.isFinite(Date.parse(next.updatedAt))) {
+      !isValidIsoTimestamp(next.updatedAt)) {
     return { valid: false, reason: 'invalid_order_transition_fields' };
   }
   const nowMs = Date.parse(now), updatedMs = Date.parse(next.updatedAt);
   const previousTimestamp = previous.updatedAt ?? previous.createdAt;
   const previousMs = previousTimestamp === undefined
-    ? null : (typeof previousTimestamp === 'string' ? Date.parse(previousTimestamp) : NaN);
-  if (!Number.isFinite(nowMs) || !Number.isFinite(updatedMs) ||
+    ? null : (isValidIsoTimestamp(previousTimestamp) ? Date.parse(previousTimestamp) : NaN);
+  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(next.updatedAt) ||
       (previousMs !== null && !Number.isFinite(previousMs)) ||
       updatedMs > nowMs || nowMs - updatedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_order_transition_timestamp' };
