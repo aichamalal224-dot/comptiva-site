@@ -2053,6 +2053,14 @@ assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
   { ...firstReturn, createdAt: '2026-02-30T10:05:00.000Z' },
   [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
   'invalid_sale_return_timestamp', 'sale return rejects impossible calendar dates');
+assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
+  { ...firstReturn, createdAt: '2026-11-28T10:07:00.000Z' },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_timestamp', 'sale return cannot be dated in the future');
+assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
+  { ...firstReturn, createdAt: '2026-11-28T09:59:00.000Z' },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_timestamp', 'sale return cannot predate its source sale');
 assert.equal(validateSaleReturn(bundle, 'owner-1',
   { ...saleForReturn, createdAt: '2026-02-30T10:00:00.000Z' },
   firstReturn, [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
