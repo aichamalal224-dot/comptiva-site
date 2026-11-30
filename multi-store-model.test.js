@@ -728,6 +728,19 @@ assert.equal(validateStockTransferDispatchMovementLink(transfer,
 
 const dispatchedTransfer = { ...transfer, status: 'in_transit', dispatchedAt: '2026-11-27T14:01:00.000Z' };
 
+assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', { ...dispatchedTransfer, dispatchedAt: undefined },
+  { ...partialReceipt1, id: 'receipt-no-dispatch', idempotencyKey: 'receipt-no-dispatch-key' },
+  [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
+).reason, 'invalid_receipt_timestamp',
+  'receipt event requires a persisted dispatch timestamp');
+assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', { ...dispatchedTransfer, createdAt: '2026-11-27T14:02:00.000Z' },
+  { ...partialReceipt1, id: 'receipt-before-dispatch', idempotencyKey: 'receipt-before-dispatch-key' },
+  [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
+).reason, 'invalid_receipt_timestamp',
+  'dispatch timestamp cannot predate transfer creation');
+
 const receipt = {
   transferId: 'transfer-1', organizationId: 'org-1',
   storeId: 'store-B', fromStoreId: 'store-A', toStoreId: 'store-B',
