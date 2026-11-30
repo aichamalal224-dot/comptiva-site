@@ -191,3 +191,17 @@ Cette correction porte uniquement sur le contrat JavaScript du modèle. Elle ne 
 ### Couverture de non-régression ajoutée
 
 Le fichier `multi-store-model.test.js` contient maintenant trois assertions ciblées supplémentaires : le patron peut produire un événement `purchase.created`, un vendeur ne peut pas produire cet événement, et la création `expense.created` du patron est explicitement couverte. Ces tests vérifient le mapping des permissions corrigé ci-dessus. Ils ont été ajoutés au fichier, mais leur exécution Node n'a pas été confirmée dans cette étape.
+
+## Correction — rapprochement complet des quantités reçues lors d'un transfert (30 novembre 2026)
+
+Le contrôle du lien entre un événement de réception et son mouvement de stock vérifiait la quantité acceptée créditée, mais ne contrôlait pas à lui seul que les quantités acceptées, refusées et endommagées reconstituaient exactement la quantité déclarée reçue. Il ne rejetait pas non plus explicitement un transfert dont le magasin source et le magasin destinataire étaient identiques.
+
+Le validateur exige maintenant :
+- une quantité reçue strictement positive ;
+- des quantités acceptées, refusées et endommagées valides et non négatives ;
+- une somme exacte des trois composantes égale à la quantité reçue, avec l'arithmétique fixe à 0,01 ;
+- deux magasins distincts, et le mouvement toujours crédité uniquement au magasin destinataire.
+
+Trois assertions de non-régression couvrent les répartitions incomplètes, les quantités négatives et le transfert vers le même magasin. Le harnais a été exécuté après mise à jour : **656 assertions réussies**.
+
+Cette correction reste un contrôle de modèle JavaScript. Elle ne remplace pas la transaction Firestore atomique qui doit vérifier l'événement, le transfert, le mouvement et le stock dans la même opération serveur. Aucun test Firebase Emulator, test multi-appareils ou déploiement n'est revendiqué.
