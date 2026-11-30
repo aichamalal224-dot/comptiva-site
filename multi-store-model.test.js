@@ -1,6 +1,12 @@
 'use strict';
 
-const assert = require('node:assert/strict');
+const baseAssert = require('node:assert/strict');
+let assertionCount = 0;
+const assert = Object.freeze({
+  equal(...args) { assertionCount += 1; return baseAssert.equal(...args); },
+  deepEqual(...args) { assertionCount += 1; return baseAssert.deepEqual(...args); },
+  ok(...args) { assertionCount += 1; return baseAssert.ok(...args); }
+});
 const {
   validateOrganizationBundle,
   authorizeStoreAction,
@@ -2666,4 +2672,4 @@ assert.equal(validateBusinessOrderTransition(bundle, 'owner-1',
   [], '2026-11-28T12:01:00.000Z').valid,
   true, 'order transition may retain the same timestamp precision as prior state');
 
-console.log('PASS: 572 multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions');
+console.log(`PASS: ${assertionCount} multi-store model, permission, provenance, seller lifecycle, seller-data, debt-payment-reversal, purchase-receipt, cancellation-stock, sale-stock-link, sale-return and stock-transfer assertions`);
