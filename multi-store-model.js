@@ -1443,12 +1443,14 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
     return { valid: false, reason: 'purchase_receipt_stock_mismatch' };
   }
   const nowMs = Date.parse(now);
-  if (!Number.isFinite(nowMs)) {
+  const purchaseCreatedMs = Date.parse(purchase.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(purchaseCreatedMs) || purchaseCreatedMs > nowMs) {
     return { valid: false, reason: 'invalid_purchase_receipt_timestamp' };
   }
   const seenIds = new Set();
   const seenKeys = new Set();
   let alreadyReceived = 0;
+  let lastPriorReceivedMs = -Infinity;
   for (const prior of priorReceipts) {
     if (!isRecord(prior) || prior.purchaseId !== purchase.id ||
         prior.organizationId !== purchase.organizationId ||
@@ -1456,6 +1458,8 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
         !nonEmptyString(prior.id) || !nonEmptyString(prior.idempotencyKey) ||
         !nonEmptyString(prior.receivedBy) ||
         !Number.isFinite(Date.parse(prior.receivedAt)) ||
+        Date.parse(prior.receivedAt) < purchaseCreatedMs ||
+        Date.parse(prior.receivedAt) < lastPriorReceivedMs ||
         Date.parse(prior.receivedAt) > nowMs ||
         !isValidQuantity(prior.quantity, false) ||
         seenIds.has(prior.id) || seenKeys.has(prior.idempotencyKey)) {
@@ -1468,6 +1472,7 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
     }
     seenIds.add(prior.id);
     seenKeys.add(prior.idempotencyKey);
+    lastPriorReceivedMs = Date.parse(prior.receivedAt);
     alreadyReceived = addQuantities(alreadyReceived, prior.quantity);
     if (quantityToUnits(alreadyReceived) === null || quantityToUnits(alreadyReceived) > quantityToUnits(purchase.quantity)) {
       return { valid: false, reason: 'prior_receipts_exceed_purchase_quantity' };
@@ -1481,6 +1486,7 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
   }
   const receivedMs = Date.parse(receipt.receivedAt);
   if (!Number.isFinite(receivedMs) || !Number.isFinite(nowMs) ||
+      receivedMs < purchaseCreatedMs || receivedMs < lastPriorReceivedMs ||
       receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_purchase_receipt_timestamp' };
   }
