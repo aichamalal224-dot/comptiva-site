@@ -638,6 +638,15 @@ assert.equal(validateStockTransferDispatchMovementLink(transfer,
 assert.equal(validateStockTransferDispatchMovementLink(transfer,
   { ...dispatchMovement, createdAt: 'not-a-date' }).valid, false,
   'dispatch movement requires a valid creation timestamp');
+assert.equal(validateStockTransferDispatchMovementLink(
+  { ...transfer, createdAt: '2026-02-30T14:00:00.000Z' }, dispatchMovement).valid, false,
+  'dispatch link rejects an impossible transfer calendar date');
+assert.equal(validateStockTransferDispatchMovementLink(transfer,
+  { ...dispatchMovement, createdAt: '2026-02-30T14:00:00.000Z' }).valid, false,
+  'dispatch link rejects an impossible movement calendar date');
+assert.equal(validateStockTransferDispatchMovementLink(transfer, dispatchMovement,
+  '2026-02-30T14:01:00.000Z').valid, false,
+  'dispatch link rejects an impossible reference calendar date');
 assert.equal(validateStockTransferDispatchMovementLink(transfer,
   { ...dispatchMovement, quantityDelta: -4 }).valid, false,
   'dispatch movement cannot debit a different quantity');
@@ -798,6 +807,15 @@ assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1,
 assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1,
   { ...receiptMovement, createdAt: 'invalid-date' }).valid, false,
   'receipt movement requires a valid creation timestamp');
+assert.equal(validateStockTransferReceiptMovementLink(
+  { ...partialReceipt1, receivedAt: '2026-02-30T14:00:00.000Z' }, receiptMovement).valid, false,
+  'receipt link rejects an impossible receipt calendar date');
+assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1,
+  { ...receiptMovement, createdAt: '2026-02-30T14:00:00.000Z' }).valid, false,
+  'receipt link rejects an impossible movement calendar date');
+assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1, receiptMovement,
+  '2026-02-30T14:03:00.000Z').valid, false,
+  'receipt link rejects an impossible reference calendar date');
 assert.equal(validateStockTransferReceiptMovementLink(partialReceipt1,
   { ...receiptMovement, quantityDelta: 3 }).valid, false,
   'receipt movement cannot credit refused or damaged units');
