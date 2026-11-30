@@ -32,3 +32,20 @@ Dans le fichier inspecté, je n'ai pas trouvé de fonction métier de suppressio
 - Règles Firestore actuellement publiées : non vérifiées depuis Firebase Console.
 - Aucun code fonctionnel ni aucune donnée marchande n'ont été modifiés par cet audit.
 - Ce constat ne prouve pas l'absence de fonctions de suppression dans un éventuel autre client ou service non inclus dans le fichier inspecté.
+
+## Vérification complémentaire — confirmation de restauration et sauvegarde cloud
+
+Relecture du code source `index.html` sur la branche d'audit, le 30 novembre 2026 :
+
+- `saveDB()` écrit d'abord dans `localStorage`, puis appelle `krediQueueCloudSave()` sans attendre la confirmation de Firestore. Son retour `true` confirme donc l'enregistrement local, pas la sauvegarde cloud.
+- Après restauration, le message affiché indique que la sauvegarde est « enregistrée sur cet appareil » et que la synchronisation cloud est « relancée ». Le code ne vérifie pas à cet endroit que Firestore a confirmé l'écriture.
+- La file cloud conserve un marqueur local `comptiva_pending_{uid}` et affiche séparément l'état d'attente ou d'échec. C'est utile, mais cela ne remplace pas un accusé de réception lié à cette restauration précise.
+- L'écriture Firestore reste un remplacement du document complet `users/{uid}/comptivaData/main` par `.set({db: ...})`. Elle ne fournit pas de contrôle de version atomique contre une écriture concurrente d'un autre appareil.
+
+### Conséquence et correction requise
+
+Le succès de la restauration locale ne doit jamais être présenté comme une restauration cloud confirmée. Il faut suivre un identifiant/version de restauration jusqu'à l'accusé de réception serveur, conserver l'état « en attente » ou « échec » en attendant, et empêcher qu'une ancienne écriture concurrente écrase silencieusement la restauration. La protection inter-appareils exige une stratégie versionnée/transactionnelle et des tests de concurrence Firebase Emulator avant activation.
+
+### Limites
+
+Cette vérification est statique. Aucun test Firebase Emulator, navigateur ou appareil réel n'a été exécuté. Aucun code fonctionnel n'a été modifié et aucune règle Firebase n'a été publiée.
