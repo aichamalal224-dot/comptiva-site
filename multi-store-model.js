@@ -1089,10 +1089,10 @@ function buildStockTransferReminderSuggestion(
     return { eligible: false, reason: 'invalid_reminder_context' };
   }
   if (!['in_transit', 'partially_received'].includes(transfer.status) ||
-      !nonEmptyString(transfer.expectedAt) || !Number.isFinite(Date.parse(transfer.expectedAt))) {
+      !isValidIsoTimestamp(transfer.expectedAt)) {
     return { eligible: false, reason: 'transfer_not_pending_or_missing_due_date' };
   }
-  const nowMs = Date.parse(now);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   const dueMs = Date.parse(transfer.expectedAt) + graceMinutes * 60 * 1000;
   if (!Number.isFinite(nowMs) || nowMs < dueMs) {
     return { eligible: false, reason: 'reminder_not_due' };
