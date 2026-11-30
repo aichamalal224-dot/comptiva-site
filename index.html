@@ -606,9 +606,14 @@ function dateFmt(s){if(!s)return '—';let d=new Date(String(s)+'T00:00:00');ret
 function clientName(cid){return (Array.isArray(db.clients)?db.clients:[]).find(c=>c&&typeof c==='object'&&!Array.isArray(c)&&c.id===cid)?.name||'Client supprimé/inconnu'}
 function debtLedger(d){
 if(!Array.isArray(db.debts)||!Array.isArray(db.payments)||!d||typeof d.id!=='string'||!d.id||db.debts.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)&&x.id===d.id).length!==1)return{valid:false,paid:NaN,remaining:NaN};
+const paymentIds=new Set();
+for(const payment of db.payments){
+if(!payment||typeof payment!=='object'||Array.isArray(payment)||typeof payment.id!=='string'||!payment.id||paymentIds.has(payment.id)||typeof payment.debtId!=='string'||!payment.debtId||db.debts.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)&&x.id===payment.debtId).length!==1)return{valid:false,paid:NaN,remaining:NaN};
+paymentIds.add(payment.id);
+}
 const total=Number(d.amount);
 if(!Number.isSafeInteger(total)||total<=0)return{valid:false,paid:NaN,remaining:NaN};
-const history=db.payments.filter(p=>p&&p.debtId===d.id),seen=new Set();let paid=0;
+const history=db.payments.filter(p=>p.debtId===d.id),seen=new Set();let paid=0;
 for(const p of history){
 const amount=Number(p.amount),date=String(p.date||'');
 if(typeof p.id!=='string'||!p.id||seen.has(p.id)||db.payments.filter(x=>x&&x.id===p.id).length!==1||(p.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Virement','Autre'].includes(p.method))||!Number.isSafeInteger(amount)||amount<=0||!isValidDateKey(date)||!isValidDateKey(d.date)||date<d.date||date>dayKey(new Date()))return{valid:false,paid:NaN,remaining:NaN};
