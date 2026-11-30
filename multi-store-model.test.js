@@ -1423,6 +1423,13 @@ assert.equal(validateSaleCancellation(bundle, 'owner-1',
   { ...persistedSaleForCancel, createdAt: 'invalid-date' },
   cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
   'invalid_sale_cancellation_timestamp', 'invalid source sale date blocks cancellation');
+assert.equal(validateSaleCancellation(bundle, 'owner-1', persistedSaleForCancel,
+  { ...cancellationRecord, createdAt: '2026-02-30T10:10:00.000Z' },
+  null, [], [], '2026-11-28T10:11:00.000Z').reason,
+  'invalid_sale_cancellation_timestamp', 'cancellation rejects impossible calendar dates');
+assert.equal(validateSaleCancellation(bundle, 'owner-1', persistedSaleForCancel,
+  cancellationRecord, null, [], [], '2026-02-30T10:11:00.000Z').reason,
+  'invalid_sale_cancellation_timestamp', 'cancellation rejects impossible reference dates');
 const cancellationCheck = validateSaleCancellation(bundle, 'owner-1',
   persistedSaleForCancel, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z');
 assert.equal(cancellationCheck.valid, true, 'owner can prevalidate a valid sale cancellation');
@@ -1816,6 +1823,19 @@ assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
 assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
   firstReturn, [], [], returnStock, 'not-a-date').reason,
   'invalid_sale_return_timestamp', 'invalid reference time is rejected before history evaluation');
+assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
+  { ...firstReturn, createdAt: '2026-02-30T10:05:00.000Z' },
+  [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_timestamp', 'sale return rejects impossible calendar dates');
+assert.equal(validateSaleReturn(bundle, 'owner-1',
+  { ...saleForReturn, createdAt: '2026-02-30T10:00:00.000Z' },
+  firstReturn, [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_sale_return_timestamp', 'sale return rejects impossible source sale dates');
+assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
+  firstReturn, [{ ...firstReturn, id: 'prior-impossible-date',
+    idempotencyKey: 'prior-impossible-date-key', createdAt: '2026-02-30T10:04:00.000Z' }],
+  [], returnStock, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_existing_sale_return_history', 'return history rejects impossible calendar dates');
 assert.equal(validateSaleReturn(bundle, 'owner-1', saleForReturn,
   { ...firstReturn, createdAt: '2026-11-28T09:59:00.000Z' },
   [], [], returnStock, '2026-11-28T10:06:00.000Z').reason,
