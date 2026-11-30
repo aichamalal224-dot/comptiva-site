@@ -1766,6 +1766,21 @@ assert.equal(validateSaleCancellationStock(bundle, 'seller-A',
   cancellableStockSale, { ...cancellationForStock, createdBy: 'seller-A' },
   originalStoreStock).valid, false, 'seller cannot restore stock through owner cancellation');
 assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
+  { ...cancellableStockSale, createdAt: '2026-02-30T10:00:00.000Z' },
+  cancellationForStock, originalStoreStock, null, [], '2026-11-28T10:07:00.000Z').reason,
+  'invalid_sale_cancellation_movement_timestamp',
+  'cancellation stock check rejects impossible original sale dates');
+assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
+  cancellableStockSale, { ...cancellationForStock, createdAt: '2026-02-30T10:05:00.000Z' },
+  originalStoreStock, null, [], '2026-11-28T10:07:00.000Z').reason,
+  'invalid_sale_cancellation_movement_timestamp',
+  'cancellation stock check rejects impossible cancellation dates');
+assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
+  cancellableStockSale, cancellationForStock, originalStoreStock, null, [],
+  '2026-02-30T10:07:00.000Z').reason,
+  'invalid_sale_cancellation_movement_timestamp',
+  'cancellation stock check rejects impossible reference dates');
+assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
   cancellableStockSale, cancellationForStock,
   { ...originalStoreStock, quantity: Number.MAX_SAFE_INTEGER },
   null, [], '2026-11-28T10:07:00.000Z').reason,
