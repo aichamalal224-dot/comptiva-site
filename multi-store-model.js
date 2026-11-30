@@ -2352,11 +2352,15 @@ function validateBusinessOrderTransition(bundle, actorUid, previous, next,
     return { valid: false, reason: 'invalid_order_transition_fields' };
   }
   const nowMs = Date.parse(now), updatedMs = Date.parse(next.updatedAt);
-  const previousTimestamp = previous.updatedAt ?? previous.createdAt;
-  const previousMs = previousTimestamp === undefined
-    ? null : (isValidIsoTimestamp(previousTimestamp) ? Date.parse(previousTimestamp) : NaN);
+  const previousCreatedMs = isValidIsoTimestamp(previous.createdAt)
+    ? Date.parse(previous.createdAt) : NaN;
+  const previousUpdatedMs = previous.updatedAt === undefined
+    ? previousCreatedMs
+    : (isValidIsoTimestamp(previous.updatedAt) ? Date.parse(previous.updatedAt) : NaN);
   if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(next.updatedAt) ||
-      (previousMs !== null && !Number.isFinite(previousMs)) ||
+      !Number.isFinite(previousCreatedMs) || !Number.isFinite(previousUpdatedMs) ||
+      previousUpdatedMs < previousCreatedMs ||
+      updatedMs < previousCreatedMs ||
       updatedMs > nowMs || nowMs - updatedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_order_transition_timestamp' };
   }
