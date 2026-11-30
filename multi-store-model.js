@@ -2242,9 +2242,7 @@ function validateStockMovementRecord(bundle, actorUid, movement, priorMovements 
         ['active', 'suspended'].includes(historicalActor.status) &&
         Array.isArray(historicalActor.storeIds) &&
         historicalActor.storeIds.includes(prior.storeId) &&
-        SELLER_DEFAULT_ACTIONS.includes(priorDefinition.action) &&
-        (Array.isArray(historicalActor.permissions)
-          ? historicalActor.permissions : SELLER_DEFAULT_ACTIONS).includes(priorDefinition.action))
+        SELLER_DEFAULT_ACTIONS.includes(priorDefinition.action))
     );
     if (!historicalActorAuthorized) {
       return { valid: false, reason: 'invalid_stock_movement_history' };
