@@ -1562,7 +1562,9 @@ function validateSaleCancellation(bundle, actorUid, persistedSale, cancellation,
   const nowMs = Date.parse(now);
   const saleCreatedMs = Date.parse(persistedSale.createdAt);
   const cancellationCreatedMs = Date.parse(cancellation.createdAt);
-  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
+  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(persistedSale.createdAt) ||
+      !isValidIsoTimestamp(cancellation.createdAt) ||
+      !Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
       !Number.isFinite(cancellationCreatedMs) ||
       saleCreatedMs > nowMs || cancellationCreatedMs < saleCreatedMs ||
       cancellationCreatedMs > nowMs || nowMs - cancellationCreatedMs > 5 * 60 * 1000) {
@@ -1679,7 +1681,9 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
   const nowMs = Date.parse(now);
   const saleCreatedMs = Date.parse(persistedSale.createdAt);
   const returnCreatedMs = Date.parse(returnRecord.createdAt);
-  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
+  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(persistedSale.createdAt) ||
+      !isValidIsoTimestamp(returnRecord.createdAt) ||
+      !Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
       saleCreatedMs > nowMs) {
     return { valid: false, reason: 'invalid_sale_return_timestamp' };
   }
@@ -1757,7 +1761,7 @@ function validateSaleReturn(bundle, actorUid, persistedSale, returnRecord, prior
         priorRestockUnits + priorDamagedUnits !== priorUnits ||
         !nonEmptyString(prior.reason) || !nonEmptyString(prior.createdBy) ||
         !Number.isFinite(priorValue) || priorValue > Number.MAX_SAFE_INTEGER || prior.amount > priorValue ||
-        !Number.isFinite(Date.parse(prior.createdAt)) ||
+        !isValidIsoTimestamp(prior.createdAt) ||
         Date.parse(prior.createdAt) < saleCreatedMs ||
         Date.parse(prior.createdAt) > returnCreatedMs ||
         Date.parse(prior.createdAt) > nowMs ||
