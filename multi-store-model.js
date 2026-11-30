@@ -1138,7 +1138,8 @@ function validateSaleStockDecrement(bundle, actorUid, sale, stock, existingMovem
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
   const nowMs = Date.parse(now);
   const createdMs = Date.parse(sale.createdAt);
-  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
+  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(sale.createdAt) ||
+      !Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
       createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_sale_timestamp' };
   }
