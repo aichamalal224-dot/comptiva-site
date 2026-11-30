@@ -118,6 +118,24 @@ function uniqueBy(items, key) {
 }
 
 /**
+ * Patron plan requires at least two and at most five active stores.
+ * Keep this separate from validateOrganizationBundle: standard merchants
+ * are allowed to operate a single store.
+ */
+function validatePatronStoreCount(storeCount) {
+  if (!Number.isInteger(storeCount)) {
+    return { valid: false, reason: 'patron_store_count_must_be_integer' };
+  }
+  if (storeCount < 2) {
+    return { valid: false, reason: 'patron_requires_at_least_two_stores' };
+  }
+  if (storeCount > 5) {
+    return { valid: false, reason: 'patron_store_count_exceeds_five' };
+  }
+  return { valid: true, reason: 'patron_store_count_valid' };
+}
+
+/**
  * Expected input:
  * {
  *   organization: { id, ownerUid, status: 'active' },
@@ -2504,6 +2522,7 @@ const api = {
   SELLER_DEFAULT_ACTIONS,
   OWNER_ACTIONS,
   validateOrganizationBundle,
+  validatePatronStoreCount,
   authorizeStoreAction,
   validateOperationRecord,
   validateOperationUpdate,
