@@ -1839,9 +1839,9 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:cancel', cancellation);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const nowMs = Date.parse(now);
-  const saleCreatedMs = Date.parse(persistedSale.createdAt);
-  const cancellationCreatedMs = Date.parse(cancellation.createdAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const saleCreatedMs = isValidIsoTimestamp(persistedSale.createdAt) ? Date.parse(persistedSale.createdAt) : NaN;
+  const cancellationCreatedMs = isValidIsoTimestamp(cancellation.createdAt) ? Date.parse(cancellation.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
       !Number.isFinite(cancellationCreatedMs) || saleCreatedMs > cancellationCreatedMs ||
       cancellationCreatedMs > nowMs) {
@@ -1861,8 +1861,7 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
       movement.storeId !== persistedSale.storeId ||
       movement.productId !== productId ||
       movement.createdBy !== actorUid ||
-      typeof movement.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      !isValidIsoTimestamp(movement.createdAt) ||
       Date.parse(movement.createdAt) < cancellationCreatedMs ||
       Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, persistedSale.quantity)) {
@@ -2005,8 +2004,8 @@ function validateAuditEvent(bundle, actorUid, event, now = new Date().toISOStrin
       !nonEmptyString(event.operationId)) {
     return { valid: false, reason: 'invalid_audit_event_fields' };
   }
-  const createdMs = Date.parse(event.createdAt);
-  const nowMs = Date.parse(now);
+  const createdMs = isValidIsoTimestamp(event.createdAt) ? Date.parse(event.createdAt) : NaN;
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   if (!Number.isFinite(createdMs) || !Number.isFinite(nowMs) ||
       createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_audit_event_timestamp' };
