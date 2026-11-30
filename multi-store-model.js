@@ -761,7 +761,7 @@ function validateStockTransferReceipt(bundle, actorUid, previousTransfer, receip
       receipt.receivedBy !== actorUid) {
     return { valid: false, reason: 'transfer_receipt_mismatch_or_replay' };
   }
-  const nowMs = Date.parse(now);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   if (!Number.isFinite(nowMs)) {
     return { valid: false, reason: 'invalid_receipt_timestamp' };
   }
@@ -1888,7 +1888,7 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement, now = 
       receipt.productId !== purchase.productId ||
       !nonEmptyString(receipt.receivedBy) ||
       !nonEmptyString(receipt.idempotencyKey) ||
-      !Number.isFinite(Date.parse(receipt.receivedAt)) ||
+      !isValidIsoTimestamp(receipt.receivedAt) ||
       !isValidQuantity(receipt.quantity, false)) {
     return { valid: false, reason: 'invalid_purchase_receipt_movement_context' };
   }
@@ -1905,8 +1905,7 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement, now = 
       movement.storeId !== receipt.storeId ||
       movement.productId !== receipt.productId ||
       movement.createdBy !== receipt.receivedBy ||
-      typeof movement.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      !isValidIsoTimestamp(movement.createdAt) ||
       Date.parse(movement.createdAt) < receiptMs ||
       Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, receipt.quantity)) {
@@ -1923,13 +1922,13 @@ function validateSaleReturnMovementLink(returnRecord, movement, now = new Date()
       !nonEmptyString(returnRecord.storeId) ||
       !nonEmptyString(returnRecord.productId) ||
       !nonEmptyString(returnRecord.createdBy) ||
-      !Number.isFinite(Date.parse(returnRecord.createdAt)) ||
+      !isValidIsoTimestamp(returnRecord.createdAt) ||
       !isValidQuantity(returnRecord.restockQuantity) ||
       returnRecord.restockQuantity < 0) {
     return { valid: false, reason: 'invalid_sale_return_movement_context' };
   }
-  const nowMs = Date.parse(now);
-  const returnCreatedMs = Date.parse(returnRecord.createdAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const returnCreatedMs = isValidIsoTimestamp(returnRecord.createdAt) ? Date.parse(returnRecord.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(returnCreatedMs) ||
       returnCreatedMs > nowMs) {
     return { valid: false, reason: 'invalid_sale_return_movement_context' };
@@ -1948,8 +1947,7 @@ function validateSaleReturnMovementLink(returnRecord, movement, now = new Date()
       movement.storeId !== returnRecord.storeId ||
       movement.productId !== returnRecord.productId ||
       movement.createdBy !== returnRecord.createdBy ||
-      typeof movement.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      !isValidIsoTimestamp(movement.createdAt) ||
       Date.parse(movement.createdAt) < returnCreatedMs ||
       Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, returnRecord.restockQuantity)) {
@@ -2175,14 +2173,13 @@ function validateStockAdjustmentMovementLink(adjustment, movement, now = new Dat
       !nonEmptyString(adjustment.storeId) ||
       !nonEmptyString(adjustment.productId) ||
       !nonEmptyString(adjustment.createdBy) ||
-      typeof adjustment.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(adjustment.createdAt)) ||
+      !isValidIsoTimestamp(adjustment.createdAt) ||
       typeof adjustment.delta !== 'number' ||
       !isValidQuantity(Math.abs(adjustment.delta), false)) {
     return { valid: false, reason: 'invalid_stock_adjustment_movement_context' };
   }
-  const nowMs = Date.parse(now);
-  const adjustmentMs = Date.parse(adjustment.createdAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const adjustmentMs = isValidIsoTimestamp(adjustment.createdAt) ? Date.parse(adjustment.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(adjustmentMs) || adjustmentMs > nowMs) {
     return { valid: false, reason: 'invalid_stock_adjustment_movement_context' };
   }
@@ -2195,8 +2192,7 @@ function validateStockAdjustmentMovementLink(adjustment, movement, now = new Dat
       movement.storeId !== adjustment.storeId ||
       movement.productId !== adjustment.productId ||
       movement.createdBy !== adjustment.createdBy ||
-      typeof movement.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      !isValidIsoTimestamp(movement.createdAt) ||
       Date.parse(movement.createdAt) < adjustmentMs ||
       Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, adjustment.delta)) {
