@@ -834,13 +834,18 @@ function projectOwnerSellerPresence(
   const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   const heartbeatMs = isValidIsoTimestamp(presence.heartbeatAt) ? Date.parse(presence.heartbeatAt) : NaN;
   const lastSeenMs = isValidIsoTimestamp(presence.lastSeenAt) ? Date.parse(presence.lastSeenAt) : NaN;
+  const signedOutMs = isValidIsoTimestamp(presence.signedOutAt) ? Date.parse(presence.signedOutAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isSafeInteger(heartbeatFreshSeconds) ||
       heartbeatFreshSeconds < 1) {
     return { valid: false, reason: 'invalid_presence_clock' };
   }
   let state = 'unknown';
-  if (presence.sessionState === 'signed_out') state = 'offline';
-  else if (presence.sessionState === 'active' && Number.isFinite(heartbeatMs) &&
+  if (presence.sessionState === 'signed_out' && Number.isFinite(signedOutMs) &&
+      signedOutMs <= nowMs && (!Number.isFinite(heartbeatMs) || signedOutMs >= heartbeatMs)) {
+    state = 'offline';
+  } else if (presence.sessionState === 'signed_out') {
+    state = 'connection_unconfirmed';
+  } else if (presence.sessionState === 'active' && Number.isFinite(heartbeatMs) &&
       heartbeatMs <= nowMs && nowMs - heartbeatMs <= heartbeatFreshSeconds * 1000) {
     state = 'online';
   } else if (presence.sessionState === 'active') state = 'connection_unconfirmed';
