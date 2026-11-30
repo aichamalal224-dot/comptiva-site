@@ -840,8 +840,9 @@ function projectOwnerSellerPresence(
     return { valid: false, reason: 'invalid_presence_clock' };
   }
   let state = 'unknown';
-  if (presence.sessionState === 'signed_out' && Number.isFinite(signedOutMs) &&
-      signedOutMs <= nowMs && (!Number.isFinite(heartbeatMs) || signedOutMs >= heartbeatMs)) {
+  if (presence.sessionState === 'signed_out' && Number.isFinite(heartbeatMs) &&
+      Number.isFinite(signedOutMs) && heartbeatMs <= nowMs &&
+      signedOutMs <= nowMs && signedOutMs >= heartbeatMs) {
     state = 'offline';
   } else if (presence.sessionState === 'signed_out') {
     state = 'connection_unconfirmed';
