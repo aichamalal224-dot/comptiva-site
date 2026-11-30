@@ -61,3 +61,17 @@ Correction appliquée dans `index.html` : lorsqu'une vente correspond à un prod
 **Tests ciblés :** 4 scénarios réussis (déduction normale, identifiant absent bloqué, identifiant dupliqué bloqué, vente sans produit de stock inchangée). Les 2 scripts inline compilent et les 668 assertions du modèle multi-magasins restent réussies. Tests isolés, sans navigateur ni Firebase Emulator.
 
 Cette validation ne remplace pas un mouvement de stock immuable ni une transaction serveur : la synchronisation multi-appareils et la piste d'audit complète restent à construire. Aucun changement Firebase, fusion ou publication.
+
+## Correction — unicité des transferts et idempotence à la création (30 novembre 2026)
+
+Le contrôle de création vérifiait la présence d'un identifiant et d'une clé d'idempotence, mais ne comparait pas ces valeurs à l'historique des transferts de la même organisation. Il pouvait donc accepter, au niveau du modèle, un transfert réutilisant un identifiant ou une clé déjà employés si aucun mouvement d'expédition correspondant n'était fourni au validateur.
+
+Le validateur `validateStockTransferCreation` accepte maintenant l'historique des transferts comme argument supplémentaire facultatif et refuse :
+- un identifiant de transfert déjà utilisé dans la même organisation ;
+- une clé d'idempotence déjà utilisée dans la même organisation ;
+- un historique mal formé ou déjà incohérent (identifiants/clés en doublon), en mode fermé ;
+- tout en permettant la réutilisation de ces valeurs dans une autre organisation.
+
+Quatre assertions supplémentaires couvrent ces cas. Le harnais complet a été exécuté depuis les fichiers relus sur la branche après correction : **672 assertions réussies**.
+
+**Limite de production :** l'historique transmis au validateur doit provenir d'une lecture serveur autoritative et exhaustive. Ce contrôle JavaScript ne crée pas une contrainte d'unicité durable et ne protège pas deux créations simultanées. Le backend doit imposer atomiquement l'unicité de `(organizationId, id)` et `(organizationId, idempotencyKey)`, puis écrire le transfert et son événement d'audit dans la même transaction. Le parcours de transfert reste absent de l'interface principale `index.html` ; aucune intégration Firestore, règle de sécurité, transaction serveur ou livraison multi-boutiques n'est revendiquée.
