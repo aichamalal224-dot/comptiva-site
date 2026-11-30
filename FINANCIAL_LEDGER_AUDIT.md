@@ -241,3 +241,14 @@ La saisie active calcule le total d'une vente avec `Math.round(qty*price)` avant
 **Suite de correction :** ajouter une validation compatible avec les données historiques et des tests couvrant quantité décimale, arrondi GNF, prix unitaire invalide et total falsifié ; puis contrôler les données existantes sur une copie avant activation.
 
 **Vérification réellement effectuée :** relecture du calcul à la création de vente et du validateur de reporting dans `index.html`. Aucun jeu de données commerçant n'a été modifié ; aucun test navigateur ou Firebase n'a été exécuté pour ce point.
+
+
+## Correction — contrôle du total par quantité et prix unitaire (30 novembre 2026)
+
+**Correction appliquée sur la branche d'audit :** `saleAmountsValid` vérifie maintenant, pour les ventes qui contiennent ces deux champs, que la quantité est positive et valide, que le prix unitaire est un entier GNF positif et sûr, et que `Math.round(quantité × prix unitaire)` correspond exactement au total conservé. Un enregistrement qui ne contient qu'un seul des deux champs est rejeté.
+
+**Compatibilité historique :** les ventes anciennes qui ne contiennent ni quantité ni prix unitaire restent évaluables avec les contrôles financiers déjà présents ; elles ne sont pas déclarées arithmétiquement vérifiées. Cette exception évite de bloquer à l'aveugle des archives incomplètes. Les nouvelles ventes, qui enregistrent ces deux champs, passent le contrôle renforcé.
+
+**Tests ciblés exécutés sur la fonction extraite de l'interface :** vente normale, quantité fractionnaire, arrondi GNF, total falsifié, quantité falsifiée, prix unitaire manquant, ancien enregistrement sans les deux champs et prix nul. Les 8 cas ont donné le résultat attendu.
+
+**Limite :** ce contrôle protège les validations et agrégats côté interface ; il ne remplace pas une validation serveur Firestore, une transaction multi-appareils ou une règle de sécurité active.
