@@ -9,6 +9,7 @@ const assert = Object.freeze({
 });
 const {
   validateOrganizationBundle,
+  validatePatronStoreCount,
   authorizeStoreAction,
   validateOperationRecord,
   validateOperationUpdate,
@@ -75,6 +76,22 @@ const bundle = {
 };
 
 assert.equal(validateOrganizationBundle(bundle).valid, true, 'valid organization model');
+assert.deepEqual(validatePatronStoreCount(1),
+  { valid: false, reason: 'patron_requires_at_least_two_stores' },
+  'Patron plan rejects one store without blocking standard merchants');
+assert.deepEqual(validatePatronStoreCount(2),
+  { valid: true, reason: 'patron_store_count_valid' },
+  'Patron plan accepts two stores');
+assert.deepEqual(validatePatronStoreCount(5),
+  { valid: true, reason: 'patron_store_count_valid' },
+  'Patron plan accepts five stores');
+assert.deepEqual(validatePatronStoreCount(6),
+  { valid: false, reason: 'patron_store_count_exceeds_five' },
+  'Patron plan rejects more than five stores');
+assert.deepEqual(validatePatronStoreCount(2.5),
+  { valid: false, reason: 'patron_store_count_must_be_integer' },
+  'Patron plan rejects fractional store counts');
+
 const suspendedOwnerOrganization = structuredClone(bundle);
 suspendedOwnerOrganization.members[0].status = 'suspended';
 assert.equal(validateOrganizationBundle(suspendedOwnerOrganization).errors.includes('owner_member_not_active'), true,
