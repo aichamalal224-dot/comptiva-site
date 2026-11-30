@@ -194,3 +194,14 @@ Vérifications effectuées : relecture du code après écriture et 8 cas ciblés
 - Décision de sécurité : aucune modification automatique du prix d'achat du produit ni calcul de marge n'a été ajoutée. Il faut d'abord définir une règle métier explicite (par exemple coût moyen pondéré ou FIFO) et préciser le traitement des stocks déjà présents, des achats sans quantité et des retours. Choisir arbitrairement une méthode pourrait fausser les marges et les données historiques.
 - Contrôles effectués : lecture du flux `saveForm` pour les ventes et achats, du modèle produit et du calcul financier simplifié. Le calcul du tableau de bord reste explicitement une estimation « ventes - achats - dépenses », et non un bénéfice comptable.
 - Limites : audit statique du code uniquement pour ce constat ; aucun test navigateur, aucune simulation de variation de prix fournisseur en base réelle, aucun test Firebase ou multi-appareils n'a été effectué. Aucun changement de données commerçant n'a été réalisé.
+
+
+## Contrôle complémentaire — contre-passations absentes du registre actif (30 novembre 2026)
+
+La relecture de `index.html` confirme que le registre marchand actif ne contient pas de collection dédiée aux contre-passations de remboursements, ni de références `reversalId` / `reversedAt` sur les paiements. `debtLedger()` additionne toutes les lignes de `db.payments` et `paymentLedgerSummary()` reprend ces montants pour les rapports. En l'état, une contre-passation enregistrée hors de ce schéma ne peut donc pas être rapprochée du paiement d'origine dans le solde de dette et les rapports ; si une ligne de paiement est simplement conservée après remboursement inverse, le calcul continue à la compter comme encaissée.
+
+**Risque confirmé :** les soldes de dettes et les totaux de remboursements peuvent être inexacts après une contre-passation. Le prototype isolé sait valider un événement de contre-passation, mais ce mécanisme n'est pas branché à l'application principale.
+
+**Correction de production requise :** introduire un registre append-only de contre-passations lié au paiement d'origine, avec identifiant et clé d'idempotence uniques, auteur, motif, date serveur et moyen de remboursement ; recalculer les soldes et rapports à partir des événements nets (paiements valides moins contre-passations valides), puis effectuer paiement, contre-passation et solde dans une transaction serveur. Les anciennes lignes ne doivent pas être supprimées ni réécrites.
+
+**Vérification :** lecture statique de `index.html` à la révision `7b5d8610c438f9c0071022faad95f1dd13c31618` ; aucun test navigateur, Firebase ou multi-appareils exécuté. Aucun code marchand, donnée utilisateur, règle Firebase ou déploiement n'a été modifié dans ce contrôle.
