@@ -50,3 +50,14 @@ Ces assertions ne sont pas des tests Firebase Emulator, ne prouvent pas les règ
 - Publication : non effectuée.
 
 **Conclusion :** la spécification des droits et de la traçabilité progresse, mais les comptes patron/vendeur et les magasins ne peuvent pas encore être déclarés opérationnels en production.
+
+
+## Correction — référence produit unique avant déduction du stock (30 novembre 2026)
+
+Le flux de vente retrouvait un produit par son nom et diminuait sa quantité sans vérifier que sa référence était présente et unique. Une fiche produit sans identifiant ou avec un identifiant partagé pouvait donc être vendue avec une diminution de stock non traçable.
+
+Correction appliquée dans `index.html` : lorsqu'une vente correspond à un produit existant, le traitement exige désormais un identifiant chaîne non vide, présent sur une seule fiche. Si ce contrôle échoue, la vente est interrompue avant l'ajout de la vente et avant la déduction du stock. Les ventes sans correspondance avec un produit du stock restent autorisées et ne modifient pas les quantités.
+
+**Tests ciblés :** 4 scénarios réussis (déduction normale, identifiant absent bloqué, identifiant dupliqué bloqué, vente sans produit de stock inchangée). Les 2 scripts inline compilent et les 668 assertions du modèle multi-magasins restent réussies. Tests isolés, sans navigateur ni Firebase Emulator.
+
+Cette validation ne remplace pas un mouvement de stock immuable ni une transaction serveur : la synchronisation multi-appareils et la piste d'audit complète restent à construire. Aucun changement Firebase, fusion ou publication.
