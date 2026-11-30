@@ -1939,6 +1939,16 @@ assert.equal(validateStockAdjustmentMovementLink(adjustment,
   { ...adjustmentMovement, createdAt: '2026-11-28T10:00:00.000Z' },
   new Date(Date.now() + 60000).toISOString()).valid, false,
   'stock adjustment movement cannot predate its adjustment');
+assert.equal(validateStockAdjustmentMovementLink(adjustment,
+  { ...adjustmentMovement, createdAt: '2026-02-30T10:00:00.000Z' },
+  '2026-11-28T11:00:00.000Z').reason,
+  'stock_adjustment_movement_mismatch',
+  'stock adjustment movement rejects impossible calendar dates');
+assert.equal(validateStockAdjustmentMovementLink(
+  { ...adjustment, createdAt: '2026-02-30T10:00:00.000Z' },
+  adjustmentMovement, '2026-11-28T11:00:00.000Z').reason,
+  'invalid_stock_adjustment_movement_context',
+  'stock adjustment rejects impossible operation dates');
 
 
 // Immutable stock ledger: movement direction, actor/store authorization and organization-wide replay protection.
@@ -2246,6 +2256,11 @@ assert.equal(validateSaleReturnMovementLink(firstReturn,
   '2026-11-28T10:06:00.000Z').reason,
   'sale_return_stock_movement_mismatch',
   'stock movement cannot predate its customer return');
+assert.equal(validateSaleReturnMovementLink(firstReturn,
+  { ...returnMovement, createdAt: '2026-02-30T10:00:00.000Z' },
+  '2026-11-28T10:06:00.000Z').reason,
+  'sale_return_stock_movement_mismatch',
+  'sale return movement rejects impossible calendar dates');
 assert.equal(validateSaleReturnMovementLink(firstReturn,
   { ...returnMovement, createdAt: '2026-11-28T10:06:01.000Z' },
   '2026-11-28T10:06:00.000Z').reason,
