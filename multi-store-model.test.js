@@ -688,8 +688,17 @@ const dispatchMovement = {
   createdAt: '2026-11-27T14:00:00.000Z',
   quantityDelta: -transfer.quantity
 };
-assert.equal(validateStockTransferDispatchMovementLink(transfer, dispatchMovement).valid, true,
-  'dispatch movement is linked to the exact transfer and source debit');
+const persistedDispatchedTransfer = {
+  ...transfer, status: 'in_transit', dispatchedAt: '2026-11-27T14:00:00.000Z'
+};
+assert.equal(validateStockTransferDispatchMovementLink(persistedDispatchedTransfer, dispatchMovement).valid, true,
+  'dispatch movement is linked only after persisted dispatch state is recorded');
+assert.equal(validateStockTransferDispatchMovementLink(transfer, dispatchMovement).valid, false,
+  'pending transfer cannot claim a persisted dispatch movement');
+assert.equal(validateStockTransferDispatchMovementLink(
+  { ...persistedDispatchedTransfer, dispatchedAt: '2026-11-27T14:01:00.000Z' },
+  dispatchMovement).valid, false,
+  'dispatch movement cannot predate persisted dispatch timestamp');
 assert.equal(validateStockTransferDispatchMovementLink(transfer,
   { ...dispatchMovement, createdAt: '2026-11-27T14:02:00.000Z' },
   '2026-11-27T14:01:00.000Z').valid, false,
