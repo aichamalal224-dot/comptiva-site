@@ -1221,12 +1221,14 @@ function krediUseAccountStore(uid){
   const tables=['sales','clients','debts','payments','purchases','expenses','products'];
   let invalidLocal=false;if(typeof rawLocal==='string'){try{const parsedRaw=JSON.parse(rawLocal);invalidLocal=!parsedRaw||typeof parsedRaw!=='object'||Array.isArray(parsedRaw)}catch(parseError){invalidLocal=true}}const profileMalformed=db.profile!==undefined&&(!db.profile||typeof db.profile!=='object'||Array.isArray(db.profile)||Object.keys(db.profile).some(key=>!['name','phone','address','updatedAt'].includes(key))||['name','phone','address','updatedAt'].some(key=>db.profile[key]!==undefined&&typeof db.profile[key]!=='string'));const malformed=invalidLocal||profileMalformed||tables.some(key=>Array.isArray(db[key])&&db[key].some(row=>!row||typeof row!=='object'||Array.isArray(row)));
   if(malformed){
+    krediRecoveryBlocked=true;
     let recoveryKey='comptiva_recovery_v1_'+uid+'_'+Date.now().toString(36);
     try{
       if(typeof rawLocal!=='string')throw new Error('source-locale-absente');
       while(localStorage.getItem(recoveryKey)!==null)recoveryKey+='x';
       localStorage.setItem(recoveryKey,JSON.stringify({app:'COMPTIVA',type:'pre-cleanup-recovery',uid,createdAt:new Date().toISOString(),store:STORE,raw:rawLocal}));
       console.warn('[COMPTIVA] Données mal formées mises à l’abri avant nettoyage :',recoveryKey);
+      krediStatus('PROTECTION DES DONNÉES : des données locales mal formées ont été copiées dans une archive de récupération. Les sauvegardes et modifications sont bloquées jusqu’à une récupération vérifiée. Ne videz pas le navigateur.');
     }catch(recoveryError){
       krediRecoveryBlocked=true;
       console.error('[COMPTIVA] Copie de récupération impossible ; nettoyage et sauvegardes bloqués.',recoveryError);
