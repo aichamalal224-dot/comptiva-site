@@ -1846,9 +1846,16 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
       !nonEmptyString(cancellation.idempotencyKey)) {
     return { valid: false, reason: 'invalid_sale_cancellation_movement_context' };
   }
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const saleCreatedMs = isValidIsoTimestamp(persistedSale.createdAt) ? Date.parse(persistedSale.createdAt) : NaN;
+  const cancellationCreatedMs = isValidIsoTimestamp(cancellation.createdAt) ? Date.parse(cancellation.createdAt) : NaN;
+  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
+      !Number.isFinite(cancellationCreatedMs) || saleCreatedMs > cancellationCreatedMs ||
+      cancellationCreatedMs > nowMs) {
+    return { valid: false, reason: 'invalid_sale_cancellation_movement_timestamp' };
+  }
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:cancel', cancellation);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   const saleCreatedMs = isValidIsoTimestamp(persistedSale.createdAt) ? Date.parse(persistedSale.createdAt) : NaN;
   const cancellationCreatedMs = isValidIsoTimestamp(cancellation.createdAt) ? Date.parse(cancellation.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
