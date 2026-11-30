@@ -272,3 +272,14 @@ Le calcul distingue maintenant deux cas :
 - vente comportant un montant à crédit, sans dette liée : reçu non vérifié, solde affiché comme indisponible jusqu'à rapprochement du registre.
 
 La vérification reste un contrôle local du reçu. Elle ne répare pas les données historiques et ne remplace pas une transaction serveur ni un journal financier immuable. Les tests ciblés de la fonction sont exécutés séparément du harnais du modèle.
+
+
+## Correction — validation globale des références de remboursement (30 novembre 2026)
+
+**Défaut confirmé :** `debtLedger(debt)` ne parcourait auparavant que les paiements dont `debtId` correspondait déjà à la dette affichée. Une ligne mal formée sans `debtId`, un paiement orphelin ou une référence de dette ambiguë pouvait donc être ignoré lors de l'affichage du solde d'une autre dette. Le rapport global des remboursements contrôlait ces anomalies, mais les vues de solde individuelles n'appliquaient pas toutes ce contrôle global.
+
+**Correction appliquée dans `index.html` sur la branche d'audit :** avant de calculer un solde, `debtLedger` valide maintenant la structure de chaque ligne de paiement, l'existence et l'unicité de chaque identifiant de paiement, la présence de `debtId` et le rattachement à exactement une dette existante. Si le registre global contient une ligne mal formée, un doublon ou une référence orpheline/ambiguë, le solde est marqué « À vérifier » au lieu d'ignorer silencieusement l'anomalie.
+
+**Tests ciblés sur la fonction extraite du fichier actif :** registre valide accepté ; paiement sans dette refusé ; référence orpheline refusée ; identifiant de paiement dupliqué entre dettes refusé ; identifiant de dette ambigu refusé. Résultat : **5/5 réussis**.
+
+**Limites :** contrôle côté interface uniquement. Il ne rend pas les remboursements atomiques entre appareils, ne remplace pas un backend transactionnel ni les règles Firestore, et ne constitue pas un test Firebase Emulator ou un test navigateur. Aucun enregistrement marchand n'a été modifié et aucun déploiement n'a été effectué.
