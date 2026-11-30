@@ -1702,7 +1702,8 @@ function validateSaleCancellationStock(bundle, actorUid, persistedSale, cancella
   const cancellationCreatedMs = isValidIsoTimestamp(cancellation.createdAt) ? Date.parse(cancellation.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
       !Number.isFinite(cancellationCreatedMs) || saleCreatedMs > nowMs ||
-      cancellationCreatedMs < saleCreatedMs || cancellationCreatedMs > nowMs) {
+      cancellationCreatedMs < saleCreatedMs || cancellationCreatedMs > nowMs ||
+      nowMs - cancellationCreatedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_sale_cancellation_movement_timestamp' };
   }
   if (!nonEmptyString(persistedSale.id) ||
