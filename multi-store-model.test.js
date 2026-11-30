@@ -1884,6 +1884,11 @@ assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
   'invalid_sale_cancellation_movement_timestamp',
   'cancellation stock check rejects impossible reference dates');
 assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
+  cancellableStockSale, cancellationForStock, originalStoreStock, null, [],
+  '2026-11-28T10:11:00.000Z').reason,
+  'invalid_sale_cancellation_movement_timestamp',
+  'cancellation stock check rejects a stale cancellation event');
+assert.equal(validateSaleCancellationStock(bundle, 'owner-1',
   cancellableStockSale, cancellationForStock,
   { ...originalStoreStock, quantity: Number.MAX_SAFE_INTEGER },
   null, [], '2026-11-28T10:07:00.000Z').reason,
