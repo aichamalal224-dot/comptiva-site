@@ -2371,6 +2371,33 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
     organizationId: 'org-1', createdAt: '2026-11-28T10:50:00.000Z' }],
   '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_history', 'historical movement requires its actor');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'wrong-store-actor', idempotencyKey: 'wrong-store-actor-key',
+    operationId: 'wrong-store-actor-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1', createdBy: 'seller-B',
+    createdAt: '2026-11-28T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history', 'historical seller must be assigned to the movement store');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'seller-adjustment', idempotencyKey: 'seller-adjustment-key',
+    operationId: 'seller-adjustment-op', movementType: 'stock_adjustment',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: 1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history', 'historical seller cannot author owner-only stock adjustments');
+const suspendedHistoricalSeller = structuredClone(bundle);
+suspendedHistoricalSeller.members[1].status = 'suspended';
+assert.equal(validateStockMovementRecord(suspendedHistoricalSeller, 'owner-1',
+  { ...stockMovement, createdBy: 'owner-1' },
+  [{ id: 'suspended-seller-history', idempotencyKey: 'suspended-seller-history-key',
+    operationId: 'suspended-seller-history-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').valid,
+  true, 'valid historical seller movement remains recognized after seller suspension');
 
 assert.equal(validateStockMovementRecord(bundle, 'seller-A',
   { ...stockMovement, createdAt: '2026-02-30T11:00:00.000Z' }, [],
