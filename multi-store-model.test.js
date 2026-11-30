@@ -2356,6 +2356,13 @@ assert.equal(validateSellerOperationalRecord({
 assert.equal(validateSellerOperationalRecord(null).valid, false,
   'seller operational record validator rejects missing objects');
 
+assert.equal(validateSellerOperationalRecord({
+  id: 'sale-3', details: [{ 'profit.margin': 15 }]
+}).valid, false, 'seller operational records reject dotted profit field aliases');
+assert.equal(validateSellerOperationalRecord({
+  id: 'sale-4', details: [{ 'purchase price': 1200 }]
+}).valid, false, 'seller operational records reject spaced purchase cost field aliases');
+
 
 // Patron-to-seller work orders, supplier orders and store transfers remain distinct.
 const { validateBusinessOrderTransition } = require('./multi-store-model');
