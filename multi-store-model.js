@@ -1323,7 +1323,8 @@ function validateSaleSettlement(sale) {
  */
 function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, existingIdempotencyRecord, now = new Date().toISOString()) {
   if (!isRecord(bundle) || !isRecord(bundle.organization) || !Array.isArray(bundle.members) ||
-      !isRecord(debt) || !isRecord(payment) || !Array.isArray(existingPayments)) {
+      !bundle.members.every(isRecord) || !isRecord(debt) || !isRecord(payment) ||
+      !Array.isArray(existingPayments)) {
     return { valid: false, reason: 'invalid_debt_payment_context' };
   }
   if (!nonEmptyString(debt.id) || !nonEmptyString(debt.clientId) ||
