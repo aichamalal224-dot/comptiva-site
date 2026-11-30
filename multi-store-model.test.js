@@ -2506,6 +2506,17 @@ assert.equal(validateStockMovementRecord(suspendedHistoricalSeller, 'owner-1',
     createdAt: '2026-11-28T10:50:00.000Z' }],
   '2026-11-28T11:01:00.000Z').valid,
   true, 'valid historical seller movement remains recognized after seller suspension');
+const permissionRevokedHistoricalSeller = structuredClone(bundle);
+permissionRevokedHistoricalSeller.members[1].permissions = [];
+assert.equal(validateStockMovementRecord(permissionRevokedHistoricalSeller, 'owner-1',
+  { ...stockMovement, createdBy: 'owner-1' },
+  [{ id: 'permission-revoked-history', idempotencyKey: 'permission-revoked-history-key',
+    operationId: 'permission-revoked-history-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: -1,
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').valid,
+  true, 'historical seller movement remains valid after current permissions are revoked');
 
 assert.equal(validateStockMovementRecord(bundle, 'seller-A',
   { ...stockMovement, createdAt: '2026-02-30T11:00:00.000Z' }, [],
