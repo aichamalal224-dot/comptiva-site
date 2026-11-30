@@ -619,6 +619,25 @@ assert.equal(validateStockTransferCreation(bundle, 'owner-1', {
 assert.equal(validateStockTransferCreation(bundle, 'owner-1', transfer,
   '2026-11-27T14:01:00.000Z', { id: 'movement-existing' }).reason,
   'invalid_transfer_fields', 'duplicate transfer creation is rejected');
+assert.equal(validateStockTransferCreation(bundle, 'owner-1', transfer,
+  '2026-11-27T14:01:00.000Z', null, [{
+    id: 'transfer-1', idempotencyKey: 'older-key', organizationId: 'org-1'
+  }]).reason, 'transfer_already_exists',
+  'transfer creation rejects an ID already used in the same organization');
+assert.equal(validateStockTransferCreation(bundle, 'owner-1', transfer,
+  '2026-11-27T14:01:00.000Z', null, [{
+    id: 'older-transfer', idempotencyKey: 'transfer-key-1', organizationId: 'org-1'
+  }]).reason, 'transfer_already_exists',
+  'transfer creation rejects an idempotency key already used in the same organization');
+assert.equal(validateStockTransferCreation(bundle, 'owner-1', transfer,
+  '2026-11-27T14:01:00.000Z', null, [{
+    id: 'transfer-other-org', idempotencyKey: 'transfer-key-1', organizationId: 'org-other'
+  }]).valid, true,
+  'transfer identifiers may be reused in a different organization');
+assert.equal(validateStockTransferCreation(bundle, 'owner-1', transfer,
+  '2026-11-27T14:01:00.000Z', null, [{ id: 'broken-history' }]).reason,
+  'invalid_transfer_history',
+  'malformed transfer history fails closed before creation');
 assert.equal(validateStockTransferCreation(bundle, 'owner-1', {
   ...transfer, quantity: 1.5
 }, '2026-11-27T14:01:00.000Z').valid, true,
