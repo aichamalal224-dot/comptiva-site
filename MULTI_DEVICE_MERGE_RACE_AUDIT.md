@@ -1,60 +1,58 @@
 # COMPTIVA — Audit complémentaire de fusion multi-appareils
 
-Date : 2026-11-30
+Date de révision : 30 novembre 2026  
 Branche : `comptiva/monthly-stability-audit`
 
-## Contrôles effectués
+## Rectification après relecture du code actuel
 
-Fonctions examinées dans `index.html` :
-- `krediRemoteDBIsStructurallyValid`
-- `krediRemoteDBIsFinanciallyValid`
-- `krediMergeDatabases`
-- écoute Firestore `onSnapshot`
-- `krediQueueCloudSave`
+Le rapport précédent contenait trois constats devenus inexacts après les corrections déjà présentes dans `index.html`. La relecture du chemin actuel confirme :
 
-## Protections confirmées
+1. Le snapshot distant est contrôlé structurellement et financièrement avant fusion.
+2. La copie locale est également contrôlée structurellement et financièrement avant fusion.
+3. Le résultat combiné est de nouveau contrôlé structurellement et financièrement avant son enregistrement local.
+4. Le marqueur `comptiva_pending_{uid}` donne priorité à la copie locale lorsqu'une synchronisation est en attente.
+5. Le verrou `krediApplyingCloud` évite que l'application d'un snapshot déclenche elle-même une sauvegarde.
+6. L'écoute vérifie l'UID actif avant d'appliquer les données.
 
-1. Les snapshots distants sont contrôlés structurellement avant fusion.
-2. Les identifiants présents dans chaque table distante doivent être uniques.
-3. Les références financières distantes (vente/dette/client/produit/paiement) sont vérifiées avant fusion.
-4. Le marqueur local `comptiva_pending_{uid}` donne priorité aux données locales en attente.
-5. Le verrou `krediApplyingCloud` évite que la réception d'un snapshot déclenche elle-même une sauvegarde locale pendant l'application.
-6. L'écoute Firestore vérifie l'UID actif avant d'appliquer les données.
+Les anciens constats « validation locale incomplète » et « résultat fusionné non revalidé » sont donc retirés pour le chemin actuellement relu. Cela confirme la présence de ces garde-fous dans le code, pas leur validation par des essais Firebase réels.
 
-## Défauts et risques confirmés
+## Risques toujours ouverts
 
 ### A. Suppressions non représentées
-La fusion ne possède aucun tombstone (marqueur durable de suppression). Si un appareil supprime une ligne alors qu'un autre appareil conserve une ancienne copie, la fusion par union peut réintroduire cette ligne supprimée. Ce comportement a déjà été reproduit dans l'audit multi-appareils précédent.
+
+La fusion est une union des lignes par identifiant. Aucun tombstone ni journal de suppression répliqué n'est présent dans ce chemin. Une ligne supprimée sur un appareil peut donc réapparaître si un autre appareil conserve une copie ancienne.
 
 ### B. Conflits de modification silencieux
-Pour un même identifiant, `krediMergeDatabases` choisit l'objet d'une seule source selon `preferLocal`. Il n'existe ni version par ligne, ni comparaison de date de modification fiable, ni écran de résolution. Une modification plus récente sur l'autre appareil peut être remplacée.
 
-### C. Validation locale incomplète avant fusion
-Le validateur distant contrôle les doublons d'identifiants dans le snapshot Firebase. Le chargement local vérifie principalement la structure des tableaux ; la fonction de fusion construit une Map par identifiant et peut donc écraser silencieusement des lignes locales ayant un même identifiant. Le jeu local fusionné n'est pas revalidé avec les mêmes contrôles financiers avant son écriture locale ou son envoi cloud.
+Pour un même identifiant, `krediMergeDatabases` choisit l'objet d'une seule source selon `preferLocal`. Il n'existe ni version par ligne, ni comparaison fiable de dernière modification, ni résolution explicite de conflit. Une modification concurrente peut être remplacée.
 
-### D. Validation uniquement avant fusion
-Les références financières du document distant sont vérifiées avant fusion, mais le résultat de la fusion n'est pas systématiquement soumis à `krediRemoteDBIsFinanciallyValid` avant son enregistrement et sa synchronisation. Une combinaison locale/distante peut donc créer un résultat incohérent même si chaque côté a passé son contrôle séparément.
+### C. Écriture du document complet sans contrôle de version
 
-### E. Écriture document complet
-La synchronisation remplace le document `users/{uid}/comptivaData/main` par un document contenant toute la base. Il n'y a pas de transaction par ligne ni de version de document conditionnelle. Deux appareils peuvent donc écraser leurs changements concurrents.
+La sauvegarde remplace le document `users/{uid}/comptivaData/main` par un snapshot complet avec `.set()`. Il n'y a pas de transaction ni de contrôle de version serveur qui refuse une écriture fondée sur une ancienne version. Deux appareils peuvent donc encore écraser des modifications concurrentes, notamment pour des lignes portant le même identifiant.
 
-## Tests statiques / scénarios
+### D. Snapshot reçu pendant une sauvegarde en cours
 
-- Confirmation de l'absence de tombstone : PASS (défaut confirmé).
-- Confirmation du choix d'une seule version d'une ligne conflictuelle : PASS (défaut confirmé).
-- Confirmation que le contrôle des IDs distants existe : PASS.
-- Confirmation que le résultat fusionné n'est pas revalidé dans le chemin examiné : PASS (défaut confirmé).
-- Tests navigateur/Firebase Emulator : NON EXÉCUTÉS.
+Le callback `onSnapshot` ne suspend pas l'application du snapshot lorsque `krediSaveInFlight` vaut déjà `true`. La file d'écriture empêche une deuxième sauvegarde simultanée, mais cela ne bloque pas l'application locale du snapshot reçu pendant la première écriture. Le comportement doit être reproduit sous Firebase Emulator avec deux sessions et des modifications concurrentes avant de choisir une correction sûre.
 
-## Décision de correction
+## Tests
 
-Aucun changement improvisé n'a été appliqué à la fusion. Ajouter un tombstone ou un contrôle de version dans le seul document actuel sans migration et sans règles Firestore testées pourrait provoquer la suppression ou la réapparition de données. La correction doit être conçue comme une migration versionnée :
+- Relecture statique des validations locale, distante et après fusion : effectuée.
+- Relecture statique du choix de conflit et de l'absence de tombstones : effectuée.
+- Relecture statique de l'écriture complète sans transaction/version : effectuée.
+- Reproduction concurrente navigateur/Firebase Emulator : NON EXÉCUTÉE.
+- Essais réels téléphone/ordinateur et multi-appareils : NON EXÉCUTÉS.
 
-1. Ajouter un identifiant stable de mutation et une version par ligne.
-2. Enregistrer les suppressions comme tombstones avec date/version, puis les purger seulement après une politique de réplication sûre.
-3. Revalider localement et financièrement le résultat fusionné avant toute écriture.
-4. Remplacer l'écriture complète non conditionnelle par transactions/contrôle de version côté Firestore.
-5. Tester deux sessions simultanées, modifications concurrentes, suppression sur un appareil, hors-ligne prolongé, reprise réseau, doublons et changement de compte dans Firebase Emulator.
+## Correction robuste encore nécessaire
+
+1. Définir une migration versionnée avec identifiant stable de mutation et version par ligne.
+2. Répliquer les suppressions par tombstones et définir une politique sûre de purge.
+3. Ajouter un mécanisme explicite de résolution des modifications concurrentes.
+4. Remplacer l'écriture complète non conditionnelle par des transactions ou un contrôle de version côté serveur.
+5. Traiter le snapshot reçu pendant une écriture en cours sans perdre l'événement ni écraser une version plus récente.
+6. Tester deux sessions simultanées, suppressions, modifications concurrentes, hors-ligne prolongé, reprise réseau, répétitions et changement de compte dans Firebase Emulator.
 
 ## Conclusion
-Le contrôle du snapshot distant est présent, mais la fusion multi-appareils reste **non sûre pour une mise en production** tant que les suppressions, conflits, validations après fusion et écritures concurrentes ne sont pas traités. Aucun merge ni déploiement n'a été effectué.
+
+Les garde-fous de validation avant et après fusion sont présents dans le code actuel. La synchronisation multi-appareils n'est toutefois pas sûre pour la production tant que les suppressions, conflits, écritures concurrentes et le cas du snapshot pendant une sauvegarde ne sont pas traités et testés.
+
+Aucune donnée de production n'a été modifiée. Aucun merge ni déploiement n'a été effectué.
