@@ -672,8 +672,8 @@ function validateStockTransferCreation(bundle, actorUid, transfer, now = new Dat
       transfer.status !== 'pending_dispatch' || transfer.createdBy !== actorUid) {
     return { valid: false, reason: 'invalid_transfer_fields' };
   }
-  const nowMs = Date.parse(now);
-  const createdMs = Date.parse(transfer.createdAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const createdMs = isValidIsoTimestamp(transfer.createdAt) ? Date.parse(transfer.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
       createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_transfer_timestamp' };
