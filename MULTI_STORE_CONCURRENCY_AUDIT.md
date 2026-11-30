@@ -243,3 +243,16 @@ Après correction, le harnais du modèle a réussi **668 assertions**. Ce résul
 - Conclusion : le Worker actuellement versionné est un service COMPTIVA PUB, pas un backend de paiement/abonnement marchand. Il ne faut pas présenter l'activation automatique ou la vérification Mobile Money comme opérationnelle sur la base de ce Worker.
 - Aucun nouveau endpoint de paiement n'a été ajouté : sans contrat prestataire, secrets configurés, mécanisme de notification signé et idempotence serveur, accepter un statut payé côté client serait dangereux.
 - Aucun test de production ou appel prestataire n'a été exécuté. Aucun déploiement, aucune fusion et aucune modification de `main`.
+
+
+## Contrôle complémentaire — conflits de données et suppressions dans la fusion (30 novembre 2026)
+
+La synchronisation active enregistre encore le document complet `users/{uid}/comptivaData/main` avec `.set({db: ...})`. La fusion locale/distante parcourt les collections et construit une carte par identifiant : en cas de même identifiant présent des deux côtés, l'enregistrement traité en second remplace l'autre. Le choix dépend de `preferLocal` (marqueur local en attente ou premier snapshot), pas d'une version métier par enregistrement, d'un verrou serveur ou d'une résolution de conflit vérifiée.
+
+La fusion ne transporte pas de tombstone ni d'événement de suppression : elle réunit les lignes locales et distantes. Une future fonction de suppression ne pourra donc pas être simplement ajoutée en retirant une ligne d'un tableau, car un snapshot de l'autre appareil pourrait la réintroduire. À l'inverse, deux modifications concurrentes du même enregistrement peuvent s'écraser selon l'ordre de fusion.
+
+**Risque :** perte silencieuse d'une modification ou résurrection d'un enregistrement si une suppression est introduite sans mécanisme de tombstone. Le verrou `krediSaveInFlight` ne protège que l'instance navigateur courante ; il ne sérialise pas les autres appareils.
+
+**Correction requise avant activation multi-vendeurs :** écrire les opérations métier par transaction serveur avec identifiant d'opération idempotent, version attendue, contrôle d'autorisation par boutique et tombstone pour les suppressions ; conserver un historique/audit et traiter explicitement les conflits. Prévoir migration et sauvegarde avant de remplacer le document global.
+
+**Vérification réellement effectuée :** relecture de `krediMergeDatabases`, de `krediQueueCloudSave` et du gestionnaire Firestore `onSnapshot`. Aucun test multi-appareils, Firebase Emulator ou production n'a été exécuté. Aucune modification du schéma ni du comportement de synchronisation n'a été appliquée.
