@@ -997,12 +997,12 @@ function validateStockTransferReceiptEvent(
  * The backend must atomically write this movement, stock debit and transfer state.
  */
 function validateStockTransferDispatchMovementLink(transfer, movement, now = new Date().toISOString()) {
-  const nowMs = Date.parse(now);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   if (!isRecord(transfer) || !nonEmptyString(transfer.id) ||
       !nonEmptyString(transfer.organizationId) || !nonEmptyString(transfer.fromStoreId) ||
       !nonEmptyString(transfer.productId) || !nonEmptyString(transfer.createdBy) ||
       !isValidQuantity(transfer.quantity, false) ||
-      typeof transfer.createdAt !== 'string' || !Number.isFinite(Date.parse(transfer.createdAt)) ||
+      !isValidIsoTimestamp(transfer.createdAt) ||
       !Number.isFinite(nowMs) || Date.parse(transfer.createdAt) > nowMs) {
     return { valid: false, reason: 'invalid_transfer_dispatch_movement_context' };
   }
@@ -1014,8 +1014,7 @@ function validateStockTransferDispatchMovementLink(transfer, movement, now = new
       movement.storeId !== transfer.fromStoreId ||
       movement.productId !== transfer.productId ||
       movement.createdBy !== transfer.createdBy ||
-      typeof movement.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      !isValidIsoTimestamp(movement.createdAt) ||
       Date.parse(movement.createdAt) < Date.parse(transfer.createdAt) ||
       Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, -transfer.quantity)) {
@@ -1029,13 +1028,13 @@ function validateStockTransferDispatchMovementLink(transfer, movement, now = new
  * must never create a positive stock movement.
  */
 function validateStockTransferReceiptMovementLink(receipt, movement, now = new Date().toISOString()) {
-  const nowMs = Date.parse(now);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   if (!isRecord(receipt) || !nonEmptyString(receipt.id) ||
       !nonEmptyString(receipt.transferId) || !nonEmptyString(receipt.organizationId) ||
       !nonEmptyString(receipt.fromStoreId) || !nonEmptyString(receipt.toStoreId) ||
       receipt.storeId !== receipt.toStoreId || !nonEmptyString(receipt.storeId) ||
       !nonEmptyString(receipt.productId) || !nonEmptyString(receipt.receivedBy) ||
-      typeof receipt.receivedAt !== 'string' || !Number.isFinite(Date.parse(receipt.receivedAt)) ||
+      !isValidIsoTimestamp(receipt.receivedAt) ||
       !Number.isFinite(nowMs) || Date.parse(receipt.receivedAt) > nowMs ||
       !isValidQuantity(receipt.acceptedQuantity)) {
     return { valid: false, reason: 'invalid_transfer_receipt_movement_context' };
@@ -1053,8 +1052,7 @@ function validateStockTransferReceiptMovementLink(receipt, movement, now = new D
       movement.storeId !== receipt.storeId ||
       movement.productId !== receipt.productId ||
       movement.createdBy !== receipt.receivedBy ||
-      typeof movement.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      !isValidIsoTimestamp(movement.createdAt) ||
       Date.parse(movement.createdAt) < Date.parse(receipt.receivedAt) ||
       Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, receipt.acceptedQuantity)) {
