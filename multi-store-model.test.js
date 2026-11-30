@@ -516,6 +516,9 @@ assert.equal(validateSellerSuspension(bundle, 'owner-1', 'seller-A',
   'suspension requires an audit reason');
 assert.equal(validateSellerSuspension(bundle, 'owner-1', 'seller-A',
   'Motif', 'invalid-date').valid, false, 'suspension requires a valid timestamp');
+assert.equal(validateSellerSuspension(bundle, 'owner-1', 'seller-A',
+  'Motif', '2026-02-30T15:00:00.000Z').valid, false,
+  'suspension rejects impossible calendar timestamp');
 const suspendedSellerBundle = structuredClone(bundle);
 suspendedSellerBundle.members[1].status = 'suspended';
 assert.equal(validateSellerReactivation(suspendedSellerBundle, 'owner-1', 'seller-A',
@@ -524,6 +527,9 @@ assert.equal(validateSellerReactivation(suspendedSellerBundle, 'owner-1', 'selle
 assert.equal(validateSellerReactivation(bundle, 'owner-1', 'seller-A',
   '2026-11-27T15:05:00.000Z').reason, 'seller_not_suspended',
   'active seller cannot be reactivated twice');
+assert.equal(validateSellerReactivation(suspendedSellerBundle, 'owner-1', 'seller-A',
+  '2026-02-30T15:05:00.000Z').valid, false,
+  'reactivation rejects impossible calendar timestamp');
 assert.equal(validateSellerReactivation(suspendedSellerBundle, 'seller-B', 'seller-A',
   '2026-11-27T15:05:00.000Z').reason, 'owner_only',
   'seller cannot reactivate another seller');
@@ -538,6 +544,9 @@ assert.equal(validateSellerStoreAssignment(bundle, 'owner-1', 'seller-A', ['stor
 assert.equal(validateSellerStoreAssignment(suspendedSellerBundle, 'owner-1', 'seller-A', ['store-A'],
   '2026-11-27T15:10:00.000Z').reason, 'seller_not_active',
   'owner cannot assign stores to a suspended seller');
+assert.equal(validateSellerStoreAssignment(bundle, 'owner-1', 'seller-A', ['store-A'],
+  '2026-02-30T15:10:00.000Z').valid, false,
+  'store reassignment rejects impossible calendar timestamp');
 assert.equal(validateSellerStoreAssignment(bundle, 'seller-A', 'seller-B', ['store-A'],
   '2026-11-27T15:10:00.000Z').reason, 'owner_only',
   'seller cannot change store assignments');
