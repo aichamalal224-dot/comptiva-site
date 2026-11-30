@@ -2364,6 +2364,7 @@ function validateBusinessOrderTransition(bundle, actorUid, previous, next,
       updatedMs > nowMs || nowMs - updatedMs > 5 * 60 * 1000) {
     return { valid: false, reason: 'invalid_order_transition_timestamp' };
   }
+  const previousMs = previousUpdatedMs;
   if (previousMs !== null && updatedMs < previousMs) {
     return { valid: false, reason: 'order_transition_timestamp_regression' };
   }
