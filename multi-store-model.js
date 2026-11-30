@@ -1047,11 +1047,19 @@ function validateStockTransferReceiptMovementLink(receipt, movement, now = new D
   if (!isRecord(receipt) || !nonEmptyString(receipt.id) ||
       !nonEmptyString(receipt.transferId) || !nonEmptyString(receipt.organizationId) ||
       !nonEmptyString(receipt.fromStoreId) || !nonEmptyString(receipt.toStoreId) ||
+      receipt.fromStoreId === receipt.toStoreId ||
       receipt.storeId !== receipt.toStoreId || !nonEmptyString(receipt.storeId) ||
       !nonEmptyString(receipt.productId) || !nonEmptyString(receipt.receivedBy) ||
       !isValidIsoTimestamp(receipt.receivedAt) ||
       !Number.isFinite(nowMs) || Date.parse(receipt.receivedAt) > nowMs ||
-      !isValidQuantity(receipt.acceptedQuantity)) {
+      !isValidQuantity(receipt.quantity, false) ||
+      !isValidQuantity(receipt.acceptedQuantity) ||
+      !isValidQuantity(receipt.refusedQuantity) ||
+      !isValidQuantity(receipt.damagedQuantity) ||
+      !quantitiesEqual(
+        addQuantities(addQuantities(receipt.acceptedQuantity, receipt.refusedQuantity), receipt.damagedQuantity),
+        receipt.quantity
+      )) {
     return { valid: false, reason: 'invalid_transfer_receipt_movement_context' };
   }
   if (receipt.acceptedQuantity === 0) {
