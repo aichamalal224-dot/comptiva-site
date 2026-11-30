@@ -38,3 +38,16 @@ Ne pas ajouter une pseudo-protection locale qui ferait croire à une garantie mu
 - Tests Firebase Emulator et essais réels : **non effectués**.
 
 Ce rapport est un constat de code, pas une certification de sécurité ni une validation de production.
+
+## Vérification complémentaire des ventes et achats — 30 novembre 2026
+
+Relecture ciblée des branches `currentForm==='sale'` et `currentForm==='purchase'` dans `saveForm(e)` :
+
+- Pour une vente correspondant à un produit en stock, le code vérifie l'unicité de la référence produit et la quantité disponible, diminue le stock, ajoute la vente et, pour une vente à crédit, ajoute la dette liée par `saleId` avant l'appel à `saveDB()`.
+- Pour un achat correspondant à un produit, le code vérifie la référence et le calcul de quantité, ajoute l'achat et augmente le stock avant l'appel à `saveDB()`.
+- Si `saveDB()` retourne `false`, `saveForm()` remet en mémoire la copie `previousDB`. Ce rollback protège le traitement local contre un échec d'enregistrement local.
+- Ces opérations ne sont toutefois pas des transactions serveur : le stock, la vente et la dette sont envoyés ensemble dans le document complet, sans contrôle de version ou idempotence côté Firestore. Le rollback local ne peut pas annuler une écriture concurrente déjà acceptée par un autre appareil.
+
+### Conclusion affinée
+
+Les contrôles locaux de stock et le rollback après échec local sont présents dans le chemin audité. Le risque restant n'est pas l'absence de ces contrôles locaux : c'est l'absence de garantie atomique et d'idempotence entre appareils. Ne pas compter les validations locales comme une protection contre deux ventes simultanées du même stock.
