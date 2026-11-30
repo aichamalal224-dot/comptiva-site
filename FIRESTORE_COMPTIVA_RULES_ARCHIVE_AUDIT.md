@@ -139,3 +139,16 @@ Ne pas publier de règles multi-magasins avant d'avoir défini précisément les
 - Aucune modification de données, règle Firebase de production, déploiement ou fusion effectuée.
 
 **Conclusion :** la séparation des comptes individuels est le socle historique, mais elle ne permet pas à elle seule de réaliser le partage sécurisé patron-vendeur. La suite doit construire et tester la nouvelle frontière d'organisation/magasin avant de connecter l'interface et de migrer les données.
+
+
+## Vérification complémentaire — horloge du téléphone dans le démarrage de l'essai (30 novembre 2026)
+
+La relecture du flux actif `startTrial()` dans `index.html` confirme que la transaction Firestore est atomique contre deux créations concurrentes, mais que `trialStart` utilise `FieldValue.serverTimestamp()` tandis que `trialEnd` est calculé avec `new Date()` sur l'appareil avant d'être converti en `Timestamp`. La date de fin dépend donc de l'horloge du téléphone.
+
+Le patch d'abonnement archivé limite, s'il est effectivement publié, `trialEnd` à au plus 14 jours après `request.time`. Cette limite empêcherait un appareil dont l'horloge avance trop de créer un essai dépassant 14 jours, mais elle ne garantit pas une durée complète de 14 jours : une horloge en retard peut raccourcir l'essai. Comme les règles réellement actives ne sont pas disponibles, cette protection reste conditionnelle et non vérifiée en production.
+
+La relecture complète de `cloudflare-worker.js` confirme que ses routes couvrent la santé de l'API et COMPTIVA PUB (demandes publicitaires, campagnes et rendus vidéo). Aucune route d'abonnement marchand, de création d'essai ou de vérification de paiement n'y est définie. Le Worker actuel ne peut donc pas être présenté comme le service serveur qui calcule et contrôle les périodes d'abonnement.
+
+**Décision :** ne pas modifier `trialEnd` par une autre formule JavaScript côté navigateur. La correction fiable nécessite un endpoint serveur authentifié, une source de temps serveur, une écriture protégée et une vérification par règles/tests. Le calcul actuel reste un point ouvert ; aucune activation ni publication n'est revendiquée.
+
+**Vérifications effectuées :** lecture des lignes actives de `startTrial()`, lecture du patch Firestore archivé et lecture intégrale des routes de `cloudflare-worker.js`. Aucun test Firebase Emulator, aucune règle active récupérée, aucun endpoint ajouté et aucun déploiement effectué.
