@@ -381,9 +381,9 @@ function validateSellerInvitation(bundle, actorUid, invitation, now = new Date()
     return { valid: false, reason: 'invalid_or_elevated_seller_permissions' };
   }
 
-  const nowMs = Date.parse(now);
-  const createdMs = Date.parse(invitation.createdAt);
-  const expiresMs = Date.parse(invitation.expiresAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const createdMs = isValidIsoTimestamp(invitation.createdAt) ? Date.parse(invitation.createdAt) : NaN;
+  const expiresMs = isValidIsoTimestamp(invitation.expiresAt) ? Date.parse(invitation.expiresAt) : NaN;
   const maxLifetimeMs = 7 * 24 * 60 * 60 * 1000;
   if (![nowMs, createdMs, expiresMs].every(Number.isFinite) ||
       createdMs > nowMs || expiresMs <= nowMs ||
@@ -465,9 +465,9 @@ function validateSellerInvitationAcceptance(bundle, invitation, identity, suppli
   if (!isRecord(invitation) || !isRecord(identity)) {
     return { valid: false, reason: 'invalid_acceptance_context' };
   }
-  const nowMs = Date.parse(now);
-  const createdMs = Date.parse(invitation.createdAt);
-  const expiresMs = Date.parse(invitation.expiresAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const createdMs = isValidIsoTimestamp(invitation.createdAt) ? Date.parse(invitation.createdAt) : NaN;
+  const expiresMs = isValidIsoTimestamp(invitation.expiresAt) ? Date.parse(invitation.expiresAt) : NaN;
   const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : '';
   if (invitation.status !== 'pending' || !Number.isFinite(nowMs) ||
       !Number.isFinite(createdMs) || !Number.isFinite(expiresMs) ||
