@@ -2507,7 +2507,7 @@ assert.equal(validateStockMovementRecord(suspendedHistoricalSeller, 'owner-1',
   '2026-11-28T11:01:00.000Z').valid,
   true, 'valid historical seller movement remains recognized after seller suspension');
 const permissionRevokedHistoricalSeller = structuredClone(bundle);
-permissionRevokedHistoricalSeller.members[1].permissions = [];
+permissionRevokedHistoricalSeller.members[1].permissions = ['sales:read'];
 assert.equal(validateStockMovementRecord(permissionRevokedHistoricalSeller, 'owner-1',
   { ...stockMovement, createdBy: 'owner-1' },
   [{ id: 'permission-revoked-history', idempotencyKey: 'permission-revoked-history-key',
