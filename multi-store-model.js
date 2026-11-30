@@ -265,7 +265,7 @@ function validateOperationRecord(bundle, actorUid, action, record) {
   if (!bundle.stores.some(store => store.id === record.storeId)) {
     return { valid: false, reason: 'store_mismatch' };
   }
-  if (!isValidIsoTimestamp(record.createdAt)) {
+  if (typeof record.createdAt !== 'string' || !Number.isFinite(Date.parse(record.createdAt))) {
     return { valid: false, reason: 'invalid_creation_timestamp' };
   }
   const createdAtMs = Date.parse(record.createdAt);
