@@ -1618,6 +1618,22 @@ assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   '2026-11-28T10:07:00.000Z').valid, true,
   'sale cancellation requires its exact positive stock movement');
 assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
+  { ...cancellableStockSale, createdAt: '2026-02-30T10:00:00.000Z' },
+  cancellationForStock, cancellationMovement, '2026-11-28T10:07:00.000Z').reason,
+  'invalid_sale_cancellation_movement_timestamp',
+  'sale cancellation link rejects impossible original sale calendar dates');
+assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
+  cancellableStockSale, { ...cancellationForStock, createdAt: '2026-02-30T10:00:00.000Z' },
+  cancellationMovement, '2026-11-28T10:07:00.000Z').reason,
+  'invalid_sale_cancellation_movement_timestamp',
+  'sale cancellation link rejects impossible cancellation calendar dates');
+assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
+  cancellableStockSale, cancellationForStock,
+  { ...cancellationMovement, createdAt: '2026-02-30T10:00:00.000Z' },
+  '2026-11-28T10:07:00.000Z').reason,
+  'sale_cancellation_stock_movement_mismatch',
+  'sale cancellation link rejects impossible stock movement calendar dates');
+assert.equal(validateSaleCancellationMovementLink(bundle, 'owner-1',
   { ...cancellableStockSale, quantity: 1.5 }, cancellationForStock,
   { ...cancellationMovement, quantityDelta: 1.5 }, '2026-11-28T10:07:00.000Z').valid, true,
   'fractional cancellation movement matches the exact sold quantity');
@@ -2294,6 +2310,12 @@ assert.equal(validateAuditEvent(bundle, 'seller-A',
 assert.equal(validateAuditEvent(bundle, 'seller-A',
   { ...auditEvent, createdAt: 'not-a-date' }, '2026-11-28T11:00:30.000Z').valid,
   false, 'audit event timestamp must be valid');
+assert.equal(validateAuditEvent(bundle, 'seller-A',
+  { ...auditEvent, createdAt: '2026-02-30T11:00:00.000Z' }, '2026-11-28T11:00:30.000Z').reason,
+  'invalid_audit_event_timestamp', 'audit event rejects impossible calendar dates');
+assert.equal(validateAuditEvent(bundle, 'seller-A', auditEvent,
+  '2026-02-30T11:00:30.000Z').reason,
+  'invalid_audit_event_timestamp', 'audit validator rejects impossible current timestamps');
 assert.equal(validateAuditEvent(bundle, 'seller-A',
   { ...auditEvent, operationId: '' }, '2026-11-28T11:00:30.000Z').valid,
   false, 'audit event must reference its originating operation');
