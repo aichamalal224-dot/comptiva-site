@@ -1702,6 +1702,10 @@ assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   { ...firstPurchaseReceipt, receivedAt: '2026-02-30T10:05:00.000Z' }, [],
   purchaseStockSnapshot, '2026-11-28T10:06:00.000Z').reason,
   'invalid_purchase_receipt_timestamp', 'impossible calendar date is rejected for a new receipt');
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1',
+  { ...stockPurchase, createdAt: '2026-11-28T10:07:00.000Z' }, firstPurchaseReceipt, [],
+  purchaseStockSnapshot, '2026-11-28T10:06:00.000Z').reason,
+  'operation_creation_in_future', 'purchase creation is checked against the caller-supplied reference clock');
 assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   secondPurchaseReceipt, [{ ...firstPurchaseReceipt, receivedAt: '2026-02-30T10:05:00.000Z' }],
   { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
