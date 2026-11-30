@@ -2078,6 +2078,11 @@ assert.equal(validateStockAdjustment(bundle, 'owner-1',
   { ...adjustment, createdAt: 'not-a-date' }, stockSnapshotForAdjustment, null).reason,
   'invalid_creation_timestamp', 'stock adjustment requires a valid creation timestamp');
 assert.equal(validateStockAdjustment(bundle, 'owner-1',
+  { ...adjustment, createdAt: '2026-02-30T12:00:00.000Z' },
+  stockSnapshotForAdjustment, null).reason,
+  'invalid_stock_adjustment_timestamp',
+  'stock adjustment rejects impossible calendar creation dates');
+assert.equal(validateStockAdjustment(bundle, 'owner-1',
   { ...adjustment, createdAt: new Date(Date.now() + 60000).toISOString() },
   stockSnapshotForAdjustment, null).reason,
   'invalid_stock_adjustment_timestamp', 'future stock adjustment timestamp is rejected');
