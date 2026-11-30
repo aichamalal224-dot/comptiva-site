@@ -1153,6 +1153,17 @@ const repaymentCheck = validateDebtPayment(bundle, 'seller-A', debtForPayment,
 assert.equal(repaymentCheck.valid, true, 'assigned seller can record valid partial repayment');
 assert.equal(repaymentCheck.paidAfter, 7000, 'partial repayment updates paid total accurately');
 assert.equal(repaymentCheck.remainingAfter, 3000, 'partial repayment calculates remaining debt');
+assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
+  { ...newPayment, createdAt: '2026-02-30T14:20:00.000Z' },
+  priorPayments, null, '2026-11-27T14:21:00.000Z').reason,
+  'invalid_payment_timestamp', 'new repayment rejects impossible calendar dates');
+assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
+  newPayment, priorPayments, null, '2026-02-30T14:21:00.000Z').reason,
+  'invalid_payment_timestamp', 'repayment validation rejects impossible current dates');
+assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment, newPayment,
+  [{ ...priorPayments[0], createdAt: '2026-02-30T14:00:00.000Z' }],
+  null, '2026-11-27T14:21:00.000Z').reason,
+  'invalid_existing_payment_history', 'repayment history rejects impossible calendar dates');
 assert.equal(validateDebtPayment(bundle, 'seller-A',
   { ...debtForPayment, paidAmount: 4000 }, newPayment, priorPayments, null,
   '2026-11-27T14:21:00.000Z').reason,
@@ -1275,6 +1286,17 @@ assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   '2026-11-27T14:31:00.000Z').reason,
   'invalid_payment_reversal_timestamp',
   'refund cannot be dated before the original repayment');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  priorPayments[0], { ...reversalRecord, createdAt: '2026-02-30T14:30:00.000Z' }, [],
+  '2026-11-27T14:31:00.000Z').reason,
+  'invalid_payment_reversal_timestamp', 'refund rejects impossible calendar dates');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  priorPayments[0], reversalRecord, [], '2026-02-30T14:31:00.000Z').reason,
+  'invalid_payment_reversal_timestamp', 'refund validation rejects impossible current dates');
+assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
+  { ...priorPayments[0], createdAt: '2026-02-30T14:00:00.000Z' },
+  reversalRecord, [], '2026-11-27T14:31:00.000Z').reason,
+  'invalid_original_payment', 'refund rejects impossible original repayment dates');
 assert.equal(validateDebtPaymentReversal(bundle, 'seller-A', debtForPayment,
   priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, false,
   'seller cannot reverse a customer repayment');
