@@ -613,6 +613,13 @@ assert.equal(validateStockTransferDispatch(bundle, 'owner-1',
   { ...transfer, createdAt: '2026-11-27T14:11:00.000Z' }, sourceTransferStock,
   '2026-11-27T14:10:00.000Z').reason,
   'invalid_transfer_dispatch_timestamp', 'future-dated transfer creation is rejected');
+assert.equal(validateStockTransferDispatch(bundle, 'owner-1',
+  { ...transfer, createdAt: '2026-02-30T14:00:00.000Z' }, sourceTransferStock,
+  '2026-11-27T14:10:00.000Z').reason,
+  'invalid_transfer_dispatch_timestamp', 'dispatch rejects impossible transfer creation calendar dates');
+assert.equal(validateStockTransferDispatch(bundle, 'owner-1', transfer, sourceTransferStock,
+  '2026-02-30T14:10:00.000Z').reason,
+  'invalid_transfer_dispatch_timestamp', 'dispatch rejects impossible reference calendar dates');
 
 const dispatchMovement = {
   id: 'dispatch-move-1', idempotencyKey: 'dispatch-move-key-1',
@@ -674,6 +681,10 @@ assert.equal(validateStockTransferReceipt(bundle, 'owner-1', dispatchedTransfer,
 assert.equal(validateStockTransferReceipt(bundle, 'owner-1', dispatchedTransfer, receipt,
   '2026-11-27T14:03:00.000Z').valid, true,
   'owner can validate receipt at destination store');
+assert.equal(validateStockTransferReceipt(bundle, 'owner-1', dispatchedTransfer,
+  { ...receipt, receivedAt: '2026-02-30T14:02:00.000Z' },
+  '2026-11-27T14:03:00.000Z').reason, 'invalid_receipt_timestamp',
+  'full receipt validator rejects impossible receipt calendar dates');
 assert.equal(validateStockTransferReceipt(bundle, 'seller-B', dispatchedTransfer, { ...receipt, receivedBy: 'seller-B' },
   '2026-11-27T14:03:00.000Z').valid, true,
   'seller can confirm receipt in their assigned destination store');
@@ -858,6 +869,22 @@ assert.equal(validateStockTransferReceiptEvent(
   partialReceipt1, [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
 ).valid, true,
   'receipt timestamp at or after dispatch remains valid');
+assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', { ...dispatchedTransfer, dispatchedAt: '2026-02-30T14:01:00.000Z' },
+  partialReceipt1, [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
+).reason, 'invalid_receipt_timestamp',
+  'receipt event rejects impossible dispatch calendar dates');
+assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', dispatchedTransfer,
+  { ...partialReceipt1, receivedAt: '2026-02-30T14:02:00.000Z' },
+  [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
+).reason, 'invalid_receipt_timestamp',
+  'receipt event rejects impossible receipt calendar dates');
+assert.equal(validateStockTransferReceiptEvent(
+  bundle, 'seller-B', dispatchedTransfer, partialReceipt1, [],
+  destinationStockSnapshot, '2026-02-30T14:03:00.000Z'
+).reason, 'invalid_receipt_timestamp',
+  'receipt event rejects impossible reference calendar dates');
 assert.equal(validateStockTransferReceiptEvent(
   bundle, 'seller-B', { ...dispatchedTransfer, fromStoreId: 'store-B' },
   partialReceipt1, [], destinationStockSnapshot, '2026-11-27T14:03:00.000Z'
