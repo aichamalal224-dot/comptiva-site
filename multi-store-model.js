@@ -1192,8 +1192,7 @@ function validateSaleStockDecrementMovementLink(sale, movement, now = new Date()
       movement.storeId !== sale.storeId ||
       movement.productId !== sale.productId ||
       movement.createdBy !== sale.createdBy ||
-      typeof movement.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(movement.createdAt)) ||
+      !isValidIsoTimestamp(movement.createdAt) ||
       Date.parse(movement.createdAt) < saleCreatedMs ||
       Date.parse(movement.createdAt) > nowMs ||
       !quantitiesEqual(movement.quantityDelta, -sale.quantity)) {
