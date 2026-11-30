@@ -1334,7 +1334,23 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
     const nowForHistoryMs = Date.parse(now);
     if (!Number.isFinite(nowForHistoryMs) || priorCreatedMs > nowForHistoryMs ||
         priorCreatedMs > createdMs ||
-        !authorizeStoreAction(bundle, prior.createdBy, debt.storeId, 'payments:create').allowed) {
+        !(() => {
+          const historicalActor = bundle.members.find(member => member.uid === prior.createdBy &&
+            member.organizationId === debt.organizationId);
+          if (!historicalActor) return false;
+          if (historicalActor.role === 'owner') {
+            return historicalActor.uid === bundle.organization.ownerUid &&
+              historicalActor.status === 'active' && OWNER_ACTIONS.includes('payments:create');
+          }
+          if (historicalActor.role !== 'seller' ||
+              !['active', 'suspended'].includes(historicalActor.status) ||
+              !Array.isArray(historicalActor.storeIds) ||
+              !historicalActor.storeIds.includes(debt.storeId)) return false;
+          const historicalPermissions = Array.isArray(historicalActor.permissions)
+            ? historicalActor.permissions : SELLER_DEFAULT_ACTIONS;
+          return SELLER_DEFAULT_ACTIONS.includes('payments:create') &&
+            historicalPermissions.includes('payments:create');
+        })()) {
       return { valid: false, reason: 'invalid_existing_payment_history' };
     }
     seen.add(prior.id);
