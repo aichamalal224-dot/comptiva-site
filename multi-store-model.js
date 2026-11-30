@@ -823,9 +823,9 @@ function projectOwnerSellerPresence(
       presence.organizationId !== bundle.organization.id) {
     return { valid: false, reason: 'invalid_presence_record' };
   }
-  const nowMs = Date.parse(now);
-  const heartbeatMs = Date.parse(presence.heartbeatAt || '');
-  const lastSeenMs = Date.parse(presence.lastSeenAt || '');
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const heartbeatMs = isValidIsoTimestamp(presence.heartbeatAt) ? Date.parse(presence.heartbeatAt) : NaN;
+  const lastSeenMs = isValidIsoTimestamp(presence.lastSeenAt) ? Date.parse(presence.lastSeenAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isSafeInteger(heartbeatFreshSeconds) ||
       heartbeatFreshSeconds < 1) {
     return { valid: false, reason: 'invalid_presence_clock' };
