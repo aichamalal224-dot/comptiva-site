@@ -230,3 +230,14 @@ Le formulaire de remboursement affichait auparavant « Remboursement enregistré
 **Correction sur la branche d'audit :** le message de succès prématuré a été supprimé. Après réussite de la sauvegarde locale, l'interface indique désormais « Remboursement enregistré sur cet appareil. Vérifiez l’état de synchronisation. » Le statut cloud existant reste responsable d'indiquer si la synchronisation est réussie, en attente ou en échec.
 
 **Limite maintenue :** ce changement clarifie l'état présenté à l'utilisateur ; il ne rend pas le remboursement transactionnel côté serveur, ne protège pas contre deux appareils concurrents et ne transforme pas une sauvegarde locale en confirmation Firestore. Aucun test navigateur ou Firebase Emulator n'a été exécuté.
+
+
+## Contrôle complémentaire — cohérence arithmétique des ventes (30 novembre 2026)
+
+La saisie active calcule le total d'une vente avec `Math.round(qty*price)` avant de créer l'enregistrement. En revanche, le validateur utilisé par les rapports (`saleAmountsValid`) contrôle actuellement que le total est un entier positif et que `encaissé + crédit = total`, mais ne vérifie pas que `quantité × prix unitaire` correspond au total conservé. Un enregistrement local ou distant altéré peut donc rester accepté par les agrégats si son total et sa ventilation encaissé/crédit restent cohérents entre eux, même si le détail quantité/prix ne l'est pas.
+
+**Risque :** les chiffres d'affaires et les détails de vente peuvent être arithmétiquement contradictoires. Il faut définir le traitement des ventes historiques avant d'ajouter un contrôle bloquant (tolérance d'arrondi, anciens enregistrements incomplets et éventuels ajustements manuels). Aucun changement métier n'a été appliqué à l'aveugle.
+
+**Suite de correction :** ajouter une validation compatible avec les données historiques et des tests couvrant quantité décimale, arrondi GNF, prix unitaire invalide et total falsifié ; puis contrôler les données existantes sur une copie avant activation.
+
+**Vérification réellement effectuée :** relecture du calcul à la création de vente et du validateur de reporting dans `index.html`. Aucun jeu de données commerçant n'a été modifié ; aucun test navigateur ou Firebase n'a été exécuté pour ce point.
