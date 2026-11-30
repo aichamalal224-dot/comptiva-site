@@ -265,7 +265,7 @@ function validateOperationRecord(bundle, actorUid, action, record) {
   if (!bundle.stores.some(store => store.id === record.storeId)) {
     return { valid: false, reason: 'store_mismatch' };
   }
-    if (typeof record.createdAt !== 'string' || !Number.isFinite(Date.parse(record.createdAt))) {
+    if (!isValidIsoTimestamp(record.createdAt)) {
     return { valid: false, reason: 'invalid_creation_timestamp' };
   }
   const createdAtMs = Date.parse(record.createdAt);
@@ -278,8 +278,7 @@ function validateOperationRecord(bundle, actorUid, action, record) {
     return { valid: false, reason: 'creation_cannot_claim_update_provenance' };
   }
   if (hasUpdatedBy &&
-      (!nonEmptyString(record.updatedBy) || typeof record.updatedAt !== 'string' ||
-       !Number.isFinite(Date.parse(record.updatedAt)))) {
+      (!nonEmptyString(record.updatedBy) || !isValidIsoTimestamp(record.updatedAt))) {
     return { valid: false, reason: 'invalid_update_provenance' };
   }
   if (hasUpdatedBy && Date.parse(record.updatedAt) < createdAtMs) {
@@ -313,16 +312,15 @@ function validateOperationUpdate(bundle, actorUid, action, previousRecord, nextR
     }
   }
   if (nextRecord.updatedBy !== actorUid ||
-      typeof nextRecord.updatedAt !== 'string' ||
-      !Number.isFinite(Date.parse(nextRecord.updatedAt))) {
+      !isValidIsoTimestamp(nextRecord.updatedAt)) {
     return { valid: false, reason: 'invalid_update_actor_or_timestamp' };
   }
   const previousTimestamp = previousRecord.updatedAt ?? previousRecord.createdAt;
-  if (typeof previousTimestamp !== 'string' || !Number.isFinite(Date.parse(previousTimestamp))) {
+  if (!isValidIsoTimestamp(previousTimestamp)) {
     return { valid: false, reason: 'invalid_persisted_operation_timestamp' };
   }
   const updatedMs = Date.parse(nextRecord.updatedAt);
-  const nowMs = Date.parse(now);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   if (!Number.isFinite(nowMs) || updatedMs > nowMs) {
     return { valid: false, reason: 'update_timestamp_in_future' };
   }
