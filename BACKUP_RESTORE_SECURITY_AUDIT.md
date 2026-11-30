@@ -37,3 +37,19 @@ Les validations statiques ne démontrent pas que toutes les combinaisons de fich
 
 ## Conclusion
 Le contrôle de compte et l'archive locale avant remplacement sont bien présents. La restauration locale dispose de plusieurs garde-fous, mais la restauration cloud et les scénarios réels restent **non validés**. Ne pas présenter la restauration comme une sauvegarde cloud confirmée.
+
+
+## Rectification après relecture du code — 30 novembre 2026
+
+La recommandation précédente « ajouter un verrou de restauration » est dépassée et doit être retirée : le code actuel contient déjà le verrou `krediRestoreInProgress`.
+
+Contrôles supplémentaires effectués dans `index.html` :
+- Le verrou est activé avant les changements de données et libéré à la fin ou dans le chemin d'erreur.
+- Une deuxième restauration est rejetée.
+- Une restauration est refusée si une sauvegarde Firebase est déjà en cours (`krediSaveInFlight`).
+- Le listener `onSnapshot` met les instantanés cloud en attente pendant la restauration.
+- `krediQueueCloudSave()` n'envoie rien tant que le verrou de restauration est actif.
+
+La recommandation 2 de la section « Correction requise avant lancement » est donc satisfaite statiquement et ne doit plus être comptée comme une lacune. Les autres limites restent : absence de confirmation cloud avant le message de réussite locale, absence de tests navigateur/émulateur, et archives de récupération uniquement locales.
+
+**Portée de cette rectification :** relecture statique du code sur la branche audit ; aucun test Firebase ni test sur appareil réel n'a été exécuté. Aucune modification du code fonctionnel, aucune publication et aucun déploiement.
