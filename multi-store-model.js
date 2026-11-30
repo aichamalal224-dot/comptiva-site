@@ -1437,6 +1437,11 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
   if (!isRecord(purchase) || !isRecord(receipt) || !Array.isArray(priorReceipts) || !isRecord(stock)) {
     return { valid: false, reason: 'invalid_purchase_receipt_context' };
   }
+  if (typeof purchase.createdAt === 'string' &&
+      Number.isFinite(Date.parse(purchase.createdAt)) &&
+      !isValidIsoTimestamp(purchase.createdAt)) {
+    return { valid: false, reason: 'invalid_purchase_receipt_timestamp' };
+  }
   const purchaseCheck = validatePurchaseRecord(bundle, actorUid, purchase);
   if (!purchaseCheck.valid) return { valid: false, reason: purchaseCheck.reason };
   if (!nonEmptyString(purchase.productId)) {
