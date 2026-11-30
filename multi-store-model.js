@@ -2155,8 +2155,10 @@ function validateStockAdjustment(bundle, actorUid, adjustment, stock, existingMo
   }
   const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   const createdMs = isValidIsoTimestamp(adjustment.createdAt) ? Date.parse(adjustment.createdAt) : NaN;
-  if (!Number.isFinite(nowMs) || !Number.isFinite(createdMs) ||
-      createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000) {
+  if (!Number.isFinite(nowMs) ||
+      (Number.isFinite(Date.parse(adjustment.createdAt)) && !Number.isFinite(createdMs)) ||
+      (Number.isFinite(createdMs) &&
+       (createdMs > nowMs || nowMs - createdMs > 5 * 60 * 1000))) {
     return { valid: false, reason: 'invalid_stock_adjustment_timestamp' };
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'stock:adjust', adjustment);
