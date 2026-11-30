@@ -93,6 +93,20 @@ function nonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+// Date.parse normalizes impossible calendar dates (for example February 30).
+// Persisted receipt timestamps must be real ISO-8601 calendar timestamps.
+function isValidIsoTimestamp(value) {
+  if (typeof value !== 'string') return false;
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})T([01]\\d|2[0-3]):([0-5]\\d):([0-5]\\d)(?:\\.(\\d{1,3}))?(Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() === month - 1 &&
+    calendar.getUTCDate() === day &&
+    Number.isFinite(Date.parse(value));
+}
+
 function uniqueBy(items, key) {
   const seen = new Set();
   for (const item of items) {
@@ -1442,8 +1456,8 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
       !isValidQuantity(stock.quantity)) {
     return { valid: false, reason: 'purchase_receipt_stock_mismatch' };
   }
-  const nowMs = Date.parse(now);
-  const purchaseCreatedMs = Date.parse(purchase.createdAt);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
+  const purchaseCreatedMs = isValidIsoTimestamp(purchase.createdAt) ? Date.parse(purchase.createdAt) : NaN;
   if (!Number.isFinite(nowMs) || !Number.isFinite(purchaseCreatedMs) || purchaseCreatedMs > nowMs) {
     return { valid: false, reason: 'invalid_purchase_receipt_timestamp' };
   }
@@ -1484,7 +1498,7 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
   if (quantityToUnits(addQuantities(alreadyReceived, receipt.quantity)) > quantityToUnits(purchase.quantity)) {
     return { valid: false, reason: 'receipt_exceeds_ordered_quantity' };
   }
-  const receivedMs = Date.parse(receipt.receivedAt);
+  const receivedMs = isValidIsoTimestamp(receipt.receivedAt) ? Date.parse(receipt.receivedAt) : NaN;
   if (!Number.isFinite(receivedMs) || !Number.isFinite(nowMs) ||
       receivedMs < purchaseCreatedMs || receivedMs < lastPriorReceivedMs ||
       receivedMs > nowMs || nowMs - receivedMs > 5 * 60 * 1000) {
