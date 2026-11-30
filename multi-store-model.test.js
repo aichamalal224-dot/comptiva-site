@@ -1942,7 +1942,7 @@ assert.equal(validateStockAdjustmentMovementLink(adjustment,
 assert.equal(validateStockAdjustmentMovementLink(adjustment,
   { ...adjustmentMovement, createdAt: '2026-02-30T10:00:00.000Z' },
   '2026-11-28T11:00:00.000Z').reason,
-  'stock_adjustment_movement_mismatch',
+  'invalid_stock_adjustment_movement_context',
   'stock adjustment movement rejects impossible calendar dates');
 assert.equal(validateStockAdjustmentMovementLink(
   { ...adjustment, createdAt: '2026-02-30T10:00:00.000Z' },
