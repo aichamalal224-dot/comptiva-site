@@ -1372,6 +1372,22 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
       payment.status === 'reversed') {
     return { valid: false, reason: 'invalid_original_payment' };
   }
+  // When the persisted debt carries materialized balances, they must
+  // include this repayment and agree with each other before money is refunded.
+  if (debt.paidAmount !== undefined &&
+      (!Number.isSafeInteger(debt.paidAmount) || debt.paidAmount < payment.amount ||
+       debt.paidAmount > debt.amount)) {
+    return { valid: false, reason: 'debt_payment_balance_mismatch' };
+  }
+  if (debt.remaining !== undefined &&
+      (!Number.isSafeInteger(debt.remaining) || debt.remaining < 0 ||
+       debt.remaining > debt.amount ||
+       debt.amount - debt.remaining < payment.amount ||
+       (debt.paidAmount !== undefined &&
+        debt.remaining !== debt.amount - debt.paidAmount))) {
+    return { valid: false, reason: 'debt_payment_balance_mismatch' };
+  }
+
   const historicalPaymentActor = bundle.members.find(member =>
     member.uid === payment.createdBy &&
     member.organizationId === debt.organizationId &&
