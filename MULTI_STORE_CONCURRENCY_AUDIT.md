@@ -219,3 +219,11 @@ This remains a pure-model check. It does not authenticate stored history by itse
 ## Sale-cancellation stock timestamp freshness
 
 The stock-restoration prevalidator previously checked that the cancellation timestamp was valid and not in the future, but it did not apply the five-minute freshness window already required by the main sale-cancellation validator. Calling the stock helper independently could therefore accept an old cancellation event for a stock restoration. The stock helper now enforces the same five-minute window, and a regression assertion rejects a cancellation event that is six minutes old. This is still prevalidation only: the production backend must commit cancellation, refund/debt reversal, stock movement and audit event atomically.
+
+## Autorisation historique des remboursements de remboursements de dette (30 novembre 2026)
+
+Le validateur d'un remboursement de paiement de dette vérifiait que l'auteur du paiement initial était membre de l'organisation et, pour un vendeur, affecté au magasin. Il ne vérifiait toutefois pas que ce vendeur disposait de la permission historique `payments:create`. Cela créait une incohérence avec le validateur des nouveaux paiements et avec la vérification de l'historique lors d'un nouvel encaissement.
+
+Le contrôle exige maintenant que le vendeur historique ait été actif ou suspendu, affecté au magasin concerné et autorisé à créer des paiements selon ses permissions enregistrées (ou les permissions par défaut si aucune liste personnalisée n'existe). Un vendeur suspendu reste accepté comme auteur historique d'un paiement valide. Un nouveau test vérifie qu'un paiement attribué à un vendeur sans `payments:create` ne peut pas servir de base à un remboursement.
+
+Après correction, le harnais du modèle a réussi **668 assertions**. Ce résultat ne prouve pas l'intégration Firebase : les règles serveur et les écritures atomiques doivent encore faire respecter ces permissions dans la base réelle.
