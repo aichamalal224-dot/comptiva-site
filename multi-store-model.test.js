@@ -1451,6 +1451,13 @@ assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   { ...priorPayments[0], createdBy: 'seller-unknown' }, reversalRecord, [],
   '2026-11-27T14:31:00.000Z').reason, 'invalid_original_payment_actor',
   'refund rejects an original payment whose creator is not a member');
+const sellerWithoutRepaymentPermissionBundle = { ...bundle, members: bundle.members.map(member =>
+  member.uid === 'seller-A' ? { ...member, permissions: ['clients:read'] } : member
+) };
+assert.equal(validateDebtPaymentReversal(sellerWithoutRepaymentPermissionBundle, 'owner-1',
+  debtForPayment, priorPayments[0], reversalRecord, [],
+  '2026-11-27T14:31:00.000Z').reason, 'invalid_original_payment_actor',
+  'refund rejects a historical seller payment without payments:create permission');
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   { ...priorPayments[0], createdAt: '2026-11-27T14:31:00.000Z' },
   { ...reversalRecord, createdAt: '2026-11-27T14:30:00.000Z' }, [],
