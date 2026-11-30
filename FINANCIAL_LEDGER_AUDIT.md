@@ -221,3 +221,12 @@ La ligne créée ne porte pas de clé d'idempotence durable, d'identité d'auteu
 **Correction requise avant multi-appareils :** déplacer l'écriture derrière une fonction serveur authentifiée ; générer/réutiliser une clé d'idempotence stable par intention de remboursement ; relire dette et paiements dans une transaction ; vérifier l'accès au magasin et le solde net ; écrire paiement, solde/projection et journal immuable ensemble ; refuser les écritures client directes qui contournent ce chemin. Le client ne doit afficher « remboursement enregistré » qu'après confirmation serveur, avec un état distinct pour les opérations en attente hors ligne.
 
 **Vérification :** lecture statique du gestionnaire `currentForm === 'payment'` et du rendu `renderPayments()` dans `index.html`. Aucun changement de code d'interface n'a été tenté : sans contrat serveur et règles Firestore actifs, une modification locale pourrait donner une fausse garantie ou casser les remboursements existants. Aucun test Firebase Emulator, navigateur ou multi-appareils n'a été exécuté.
+
+
+## Correction d'interface — confirmation locale distincte de la synchronisation (30 novembre 2026)
+
+Le formulaire de remboursement affichait auparavant « Remboursement enregistré » avant même l'appel à `saveDB()`. Or `saveDB()` confirme uniquement l'écriture locale dans `localStorage` ; la synchronisation Firebase est ensuite mise en file et peut rester en attente (hors ligne, SDK indisponible ou connexion serveur non prête). Le message pouvait donc être interprété comme une confirmation cloud alors qu'aucune confirmation serveur n'avait encore été reçue.
+
+**Correction sur la branche d'audit :** le message de succès prématuré a été supprimé. Après réussite de la sauvegarde locale, l'interface indique désormais « Remboursement enregistré sur cet appareil. Vérifiez l’état de synchronisation. » Le statut cloud existant reste responsable d'indiquer si la synchronisation est réussie, en attente ou en échec.
+
+**Limite maintenue :** ce changement clarifie l'état présenté à l'utilisateur ; il ne rend pas le remboursement transactionnel côté serveur, ne protège pas contre deux appareils concurrents et ne transforme pas une sauvegarde locale en confirmation Firestore. Aucun test navigateur ou Firebase Emulator n'a été exécuté.
