@@ -1898,7 +1898,7 @@ function validatePurchaseReceiptMovementLink(purchase, receipt, movement, now = 
     return { valid: false, reason: 'invalid_purchase_receipt_movement_context' };
   }
   const receiptMs = Date.parse(receipt.receivedAt);
-  const nowMs = Date.parse(now);
+  const nowMs = isValidIsoTimestamp(now) ? Date.parse(now) : NaN;
   if (!Number.isFinite(nowMs)) {
     return { valid: false, reason: 'invalid_purchase_receipt_movement_context' };
   }
