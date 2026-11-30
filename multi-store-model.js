@@ -2207,7 +2207,7 @@ function validateSellerOperationalRecord(record) {
     if (visited.has(value)) { found.push(path || '<root>'); return; }
     visited.add(value);
     for (const [key, child] of Object.entries(value)) {
-      const normalized = key.toLowerCase().replace(/[_-]/g, '');
+      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
       const childPath = path ? path + '.' + key : key;
       if (forbidden.has(normalized)) found.push(childPath);
       else inspect(child, childPath);
