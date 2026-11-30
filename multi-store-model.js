@@ -1409,7 +1409,7 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
 }
 
 /** Validate an owner-only purchase before a trusted write. */
-function validatePurchaseRecord(bundle, actorUid, purchase) {
+function validatePurchaseRecord(bundle, actorUid, purchase, now = new Date().toISOString()) {
   if (!isRecord(purchase)) return { valid: false, reason: 'purchase_not_object' };
   if (!nonEmptyString(purchase.item) ||
       !Number.isSafeInteger(purchase.amount) || purchase.amount <= 0 ||
@@ -1422,6 +1422,9 @@ function validatePurchaseRecord(bundle, actorUid, purchase) {
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'purchases:create', purchase);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
+  if (!isValidIsoTimestamp(now) || Date.parse(purchase.createdAt) > Date.parse(now)) {
+    return { valid: false, reason: 'operation_creation_in_future' };
+  }
   return { valid: true, reason: 'purchase_record_valid' };
 }
 
@@ -1527,7 +1530,7 @@ function validatePurchaseStockReceipt(bundle, actorUid, purchase, receipt, prior
 }
 
 /** Validate an owner-only expense before a trusted write. */
-function validateExpenseRecord(bundle, actorUid, expense) {
+function validateExpenseRecord(bundle, actorUid, expense, now = new Date().toISOString()) {
   if (!isRecord(expense)) return { valid: false, reason: 'expense_not_object' };
   if (!nonEmptyString(expense.description) ||
       !nonEmptyString(expense.category) ||
@@ -1537,6 +1540,9 @@ function validateExpenseRecord(bundle, actorUid, expense) {
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'expenses:create', expense);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
+  if (!isValidIsoTimestamp(now) || Date.parse(expense.createdAt) > Date.parse(now)) {
+    return { valid: false, reason: 'operation_creation_in_future' };
+  }
   return { valid: true, reason: 'expense_record_valid' };
 }
 
