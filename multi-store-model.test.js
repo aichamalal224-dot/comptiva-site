@@ -2351,6 +2351,20 @@ assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement, [],
   '2026-11-28T11:01:00.000Z').valid, true,
   'assigned seller can append a sale stock-decrement movement');
 assert.equal(validateStockMovementRecord(bundle, 'seller-A',
+  { ...stockMovement, quantityDelta: '-3' }, [],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_fields',
+  'new stock movement rejects numeric strings instead of numeric quantities');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
+  [{ id: 'string-quantity-history', idempotencyKey: 'string-quantity-key',
+    operationId: 'string-quantity-op', movementType: 'sale_decrement',
+    storeId: 'store-A', productId: 'product-rice', quantityDelta: '-1',
+    organizationId: 'org-1', createdBy: 'seller-A',
+    createdAt: '2026-11-28T10:50:00.000Z' }],
+  '2026-11-28T11:01:00.000Z').reason,
+  'invalid_stock_movement_history',
+  'historical stock movement rejects numeric strings');
+assert.equal(validateStockMovementRecord(bundle, 'seller-A',
   { ...stockMovement, quantityDelta: 3 }, [], '2026-11-28T11:01:00.000Z').reason,
   'invalid_stock_movement_fields', 'sale movement must decrement stock');
 assert.equal(validateStockMovementRecord(bundle, 'seller-A', stockMovement,
