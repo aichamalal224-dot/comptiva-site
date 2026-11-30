@@ -1444,6 +1444,12 @@ const purchaseRecord = {
   item: 'Rice', productId: 'product-rice', quantity: 20,
   amount: 500000, method: 'Espèces'
 };
+assert.equal(validatePurchaseRecord(bundle, 'owner-1', purchaseRecord,
+  '2026-11-28T10:01:00.000Z').valid, true,
+  'purchase timestamp not later than trusted clock is accepted');
+assert.equal(validatePurchaseRecord(bundle, 'owner-1', purchaseRecord,
+  '2026-11-28T09:59:00.000Z').reason, 'operation_creation_in_future',
+  'purchase creation cannot be future-dated against trusted clock');
 assert.equal(validatePurchaseRecord(bundle, 'owner-1', purchaseRecord).valid, true,
   'owner purchase with product reference and provenance is accepted');
 assert.equal(validatePurchaseRecord(bundle, 'seller-A', purchaseRecord).valid, false,
@@ -1473,6 +1479,12 @@ const expenseRecord = {
   category: 'Transport', description: 'Livraison',
   amount: 25000, method: 'Espèces'
 };
+assert.equal(validateExpenseRecord(bundle, 'owner-1', expenseRecord,
+  '2026-11-28T10:06:00.000Z').valid, true,
+  'expense timestamp not later than trusted clock is accepted');
+assert.equal(validateExpenseRecord(bundle, 'owner-1', expenseRecord,
+  '2026-11-28T10:04:00.000Z').reason, 'operation_creation_in_future',
+  'expense creation cannot be future-dated against trusted clock');
 assert.equal(validateExpenseRecord(bundle, 'owner-1', expenseRecord).valid, true,
   'owner expense with complete provenance is accepted');
 assert.equal(validateExpenseRecord(bundle, 'seller-A', expenseRecord).valid, false,
