@@ -392,6 +392,12 @@ assert.equal(validateSellerOperationalProduct({
 assert.equal(validateSellerOperationalProduct({
   id: 'product-cost-alias', name: 'Riz', details: { purchase_cost: 42000 }
 }).valid, false, 'seller-readable product rejects purchase cost aliases');
+assert.equal(validateSellerOperationalProduct({
+  id: 'product-spaced-cost-alias', name: 'Riz', details: { 'purchase price': 42000 }
+}).valid, false, 'seller-readable product rejects spaced purchase price aliases');
+assert.equal(validateSellerOperationalProduct({
+  id: 'product-dotted-profit-alias', name: 'Riz', metrics: { 'profit.margin': 18 }
+}).valid, false, 'seller-readable product rejects dotted profit margin aliases');
 
 
 
