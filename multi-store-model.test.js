@@ -1523,6 +1523,19 @@ assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   secondPurchaseReceipt, [{ ...firstPurchaseReceipt, receivedBy: 'seller-B' }],
   { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
   'invalid_prior_purchase_receipt_actor', 'purchase receipt history cannot be attributed to an unauthorized seller');
+
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
+  { ...firstPurchaseReceipt, receivedAt: '2026-02-30T10:05:00.000Z' }, [],
+  purchaseStockSnapshot, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_purchase_receipt_timestamp', 'impossible calendar date is rejected for a new receipt');
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
+  secondPurchaseReceipt, [{ ...firstPurchaseReceipt, receivedAt: '2026-02-30T10:05:00.000Z' }],
+  { ...purchaseStockSnapshot, quantity: 19 }, '2026-11-28T10:08:00.000Z').reason,
+  'invalid_or_duplicate_prior_purchase_receipt', 'impossible calendar date is rejected in receipt history');
+assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1',
+  { ...stockPurchase, createdAt: '2026-02-30T10:00:00.000Z' }, firstPurchaseReceipt, [],
+  purchaseStockSnapshot, '2026-11-28T10:06:00.000Z').reason,
+  'invalid_purchase_receipt_timestamp', 'impossible calendar date is rejected for purchase creation time');
 assert.equal(validatePurchaseStockReceipt(bundle, 'owner-1', stockPurchase,
   { ...firstPurchaseReceipt, id: 'receipt-overflow', idempotencyKey: 'key-overflow' },
   [], { ...purchaseStockSnapshot, quantity: Number.MAX_SAFE_INTEGER },
