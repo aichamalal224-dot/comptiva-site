@@ -130,3 +130,16 @@ Ne pas activer les vendeurs sur le document global actuel. La prochaine correcti
 - [ ] Migration et intégration patron/vendeur dans l'application principale : non réalisées.
 
 Cette section documente une limite réelle de synchronisation ; elle ne prétend pas la corriger.
+
+## 10. Contrôle de présence vendeur — preuve d'une déconnexion explicite (30 novembre 2026)
+
+Le modèle de présence pouvait auparavant afficher « Déconnecté » dès qu'un enregistrement portait sessionState: signed_out, sans exiger d'horodatage de déconnexion. Un simple état déclaré, sans date vérifiable, ne suffit pas à distinguer une déconnexion explicite d'une donnée incomplète ou périmée.
+
+Correction du prototype :
+- l'état signed_out n'est présenté comme « Déconnecté » que si signedOutAt est un horodatage ISO valide, non futur et égal ou postérieur au dernier heartbeat valide ;
+- en l'absence de date, si elle est future ou antérieure au dernier heartbeat, le patron voit « Connexion non confirmée » ;
+- un heartbeat actif et récent reste nécessaire pour afficher « Connecté ».
+
+Trois tests de non-régression couvrent l'absence de date, une date future et une date antérieure au heartbeat. La suite du modèle JavaScript a été relancée : **659 assertions réussies**.
+
+**Limite importante :** signedOutAt doit être écrit avec une horloge serveur de confiance et protégé par les règles Firebase. Cette correction du modèle ne prouve ni l'origine serveur de l'horodatage, ni l'existence d'une interface de présence, ni l'activation des règles en production.
