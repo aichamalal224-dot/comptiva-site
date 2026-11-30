@@ -1856,13 +1856,6 @@ function validateSaleCancellationMovementLink(bundle, actorUid, persistedSale, c
   }
   const provenance = validateOperationRecord(bundle, actorUid, 'sales:cancel', cancellation);
   if (!provenance.valid) return { valid: false, reason: provenance.reason };
-  const saleCreatedMs = isValidIsoTimestamp(persistedSale.createdAt) ? Date.parse(persistedSale.createdAt) : NaN;
-  const cancellationCreatedMs = isValidIsoTimestamp(cancellation.createdAt) ? Date.parse(cancellation.createdAt) : NaN;
-  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
-      !Number.isFinite(cancellationCreatedMs) || saleCreatedMs > cancellationCreatedMs ||
-      cancellationCreatedMs > nowMs) {
-    return { valid: false, reason: 'invalid_sale_cancellation_movement_timestamp' };
-  }
   if (!nonEmptyString(productId)) {
     return movement == null
       ? { valid: true, reason: 'no_stock_movement_required' }
