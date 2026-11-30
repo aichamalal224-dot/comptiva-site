@@ -1143,6 +1143,13 @@ assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
 assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
   stockSnapshot, null, '2026-11-27T14:20:00.000Z').reason,
   'invalid_sale_timestamp', 'stale sale proposal is rejected');
+assert.equal(validateSaleStockDecrement(bundle, 'seller-A',
+  { ...saleForStock, createdAt: '2026-02-30T14:10:00.000Z' },
+  stockSnapshot, null, '2026-11-27T14:11:00.000Z').reason,
+  'invalid_sale_timestamp', 'sale stock decrement rejects impossible calendar creation dates');
+assert.equal(validateSaleStockDecrement(bundle, 'seller-A', saleForStock,
+  stockSnapshot, null, '2026-02-30T14:11:00.000Z').reason,
+  'invalid_sale_timestamp', 'sale stock decrement rejects impossible current dates');
 
 
 // Financial ledger integrity: sale settlement and partial debt repayments.
