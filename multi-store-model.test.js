@@ -333,6 +333,14 @@ assert.equal(validateSellerInvitation(bundle, 'owner-1', {
 assert.equal(validateSellerInvitation(bundle, 'owner-1', validInvite,
   '2026-12-05T12:00:00.000Z').valid, false, 'expired invitation is rejected');
 assert.equal(validateSellerInvitation(bundle, 'owner-1', {
+  ...validInvite, createdAt: '2026-02-30T12:00:00.000Z'
+}, '2026-11-27T13:00:00.000Z').valid, false,
+  'seller invitation rejects impossible creation date');
+assert.equal(validateSellerInvitation(bundle, 'owner-1', {
+  ...validInvite, expiresAt: '2026-02-30T12:00:00.000Z'
+}, '2026-01-30T13:00:00.000Z').valid, false,
+  'seller invitation rejects impossible expiry date');
+assert.equal(validateSellerInvitation(bundle, 'owner-1', {
   ...validInvite, createdBy: 'seller-A'
 }, '2026-11-27T13:00:00.000Z').valid, false, 'invitation creator cannot be forged');
 
@@ -473,6 +481,14 @@ assert.equal(modelAcceptance(bundle, { ...acceptanceInvite, permissions: ['membe
   uid: 'seller-new', email: 'seller.new@example.com'
 }, 'sha256:example-hash', '2026-11-27T14:00:00.000Z').reason,
   'invalid_or_elevated_seller_permissions', 'acceptance revalidates permission allowlist');
+assert.equal(modelAcceptance(bundle, { ...acceptanceInvite, createdAt: '2026-02-30T12:00:00.000Z' }, {
+  uid: 'seller-new', email: 'seller.new@example.com'
+}, 'sha256:example-hash', '2026-11-27T14:00:00.000Z').valid, false,
+  'invitation acceptance rejects impossible creation date');
+assert.equal(modelAcceptance(bundle, { ...acceptanceInvite, expiresAt: '2026-02-30T12:00:00.000Z' }, {
+  uid: 'seller-new', email: 'seller.new@example.com'
+}, 'sha256:example-hash', '2026-01-30T14:00:00.000Z').valid, false,
+  'invitation acceptance rejects impossible expiry date');
 assert.equal(modelAcceptance(bundle, { ...acceptanceInvite, expiresAt: '2026-12-10T12:00:00.000Z' }, {
   uid: 'seller-new', email: 'seller.new@example.com'
 }, 'sha256:example-hash', '2026-11-27T14:00:00.000Z').reason,
