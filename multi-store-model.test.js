@@ -1372,6 +1372,12 @@ assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
   newPayment, priorPayments, null, '2026-11-27T14:30:00.000Z').reason,
   'invalid_payment_timestamp', 'stale repayment proposal is rejected');
+const suspendedSellerHistoryBundle = structuredClone(bundle);
+suspendedSellerHistoryBundle.members.find(member => member.uid === 'seller-A').status = 'suspended';
+assert.equal(validateDebtPayment(suspendedSellerHistoryBundle, 'owner-1', debtForPayment,
+  { ...newPayment, createdBy: 'owner-1' }, priorPayments, null,
+  '2026-11-27T14:21:00.000Z').valid, true,
+  'owner can continue collecting a debt whose valid historical repayment was made by a now-suspended seller');
 
 
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
