@@ -1471,6 +1471,15 @@ const reversalRecord = {
   idempotencyKey: 'reversal-key-1', createdBy: 'owner-1',
   createdAt: '2026-11-27T14:30:00.000Z'
 };
+assert.equal(validateDebtPaymentReversal(null, 'owner-1', debtForPayment,
+  priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').reason,
+  'invalid_payment_reversal_context',
+  'refund validator rejects a missing organization context without throwing');
+assert.equal(validateDebtPaymentReversal({ ...bundle, members: [null] }, 'owner-1',
+  debtForPayment, priorPayments[0], reversalRecord, [],
+  '2026-11-27T14:31:00.000Z').reason,
+  'invalid_payment_reversal_context',
+  'refund validator rejects malformed membership entries without throwing');
 assert.equal(validateDebtPaymentReversal(bundle, 'owner-1', debtForPayment,
   priorPayments[0], reversalRecord, [], '2026-11-27T14:31:00.000Z').valid, true,
   'owner can prevalidate exact repayment refund with explicit channel');
