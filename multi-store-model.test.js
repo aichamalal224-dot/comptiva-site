@@ -1343,6 +1343,9 @@ const newPayment = {
 assert.equal(validateDebtPayment(null, 'seller-A', debtForPayment,
   newPayment, priorPayments, null, '2026-11-27T14:21:00.000Z').reason,
   'invalid_debt_payment_context', 'repayment validation rejects a missing organization context without throwing');
+assert.equal(validateDebtPayment({ ...bundle, members: [null] }, 'seller-A', debtForPayment,
+  newPayment, priorPayments, null, '2026-11-27T14:21:00.000Z').reason,
+  'invalid_debt_payment_context', 'repayment validation rejects malformed membership entries without throwing');
 const repaymentCheck = validateDebtPayment(bundle, 'seller-A', debtForPayment,
   newPayment, priorPayments, null, '2026-11-27T14:21:00.000Z');
 assert.equal(repaymentCheck.valid, true, 'assigned seller can record valid partial repayment');
