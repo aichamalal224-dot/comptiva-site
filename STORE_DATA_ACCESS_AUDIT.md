@@ -159,3 +159,12 @@ Un défaut de continuité a été identifié dans la validation des remboursemen
 Le contrôle distingue maintenant l'auteur historique du nouvel acteur : un paiement antérieur peut rester valide si son auteur était le patron actif ou un vendeur affecté au magasin avec la permission `payments:create`, même si ce vendeur est désormais suspendu. La nouvelle opération reste soumise à l'autorisation courante de son propre auteur. Un test couvre le cas du patron qui poursuit le recouvrement après suspension du vendeur.
 
 La suite isolée passe à **661 assertions**. La validation serveur doit toujours relire l'historique et l'état d'adhésion dans une transaction Firestore ; ce changement ne remplace pas cette transaction et n'est pas encore un test d'intégration Firebase.
+
+
+## Correction — chronologie stricte des retours clients (30 novembre 2026)
+
+Le contrôle d'un retour client vérifiait le format ISO de sa date, mais ne comparait pas systématiquement cette date à l'heure de référence ni à la date de la vente d'origine. Un retour correctement formaté pouvait donc être horodaté dans le futur ou avant la vente.
+
+`validateSaleReturn` exige maintenant que la date du retour soit valide, postérieure ou égale à la création de la vente et antérieure ou égale à l'heure de référence fournie. Deux tests négatifs couvrent explicitement le retour futur et le retour antérieur à la vente.
+
+Cette correction valide le contrat du modèle JavaScript uniquement. Le backend doit continuer à attribuer les dates avec une horloge serveur fiable et à vérifier vente, retour, remboursements et mouvement de stock dans une transaction atomique. Aucun test Firebase ni déploiement n'est revendiqué.
