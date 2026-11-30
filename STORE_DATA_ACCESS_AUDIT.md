@@ -150,3 +150,12 @@ Trois tests de non-régression couvrent l'absence de date, une date future et un
 Une revue complémentaire a trouvé qu'un état `signed_out` accompagné d'une date de déconnexion pouvait encore être accepté lorsque l'horodatage du heartbeat était absent ou invalide. Le modèle exige maintenant les deux horodatages serveur valides : heartbeat antérieur ou égal à l'heure courante, puis `signedOutAt` postérieur ou égal au heartbeat et non futur. Sans heartbeat vérifiable, l'écran patron doit afficher « Connexion non confirmée », pas « Déconnecté ».
 
 Un test supplémentaire couvre explicitement le cas d'une date de déconnexion présente mais sans heartbeat valide. La suite isolée passe désormais à **660 assertions**. Cette correction reste une validation de modèle : le heartbeat et la déconnexion devront être écrits par un mécanisme serveur fiable et protégés par les règles Firebase. Elle ne constitue pas un test Firebase ni une intégration de l'écran.
+
+
+## 12. Historique des remboursements après suspension d'un vendeur (30 novembre 2026)
+
+Un défaut de continuité a été identifié dans la validation des remboursements de dette : l'historique exigeait que l'auteur d'un ancien paiement soit encore membre actif. Après suspension légitime d'un vendeur, le patron pouvait donc être empêché de poursuivre le recouvrement d'une dette contenant un remboursement valide effectué auparavant par ce vendeur.
+
+Le contrôle distingue maintenant l'auteur historique du nouvel acteur : un paiement antérieur peut rester valide si son auteur était le patron actif ou un vendeur affecté au magasin avec la permission `payments:create`, même si ce vendeur est désormais suspendu. La nouvelle opération reste soumise à l'autorisation courante de son propre auteur. Un test couvre le cas du patron qui poursuit le recouvrement après suspension du vendeur.
+
+La suite isolée passe à **661 assertions**. La validation serveur doit toujours relire l'historique et l'état d'adhésion dans une transaction Firestore ; ce changement ne remplace pas cette transaction et n'est pas encore un test d'intégration Firebase.
