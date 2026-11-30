@@ -206,6 +206,12 @@ assert.equal(validateOperationRecord(bundle, 'seller-A', 'sales:create',
   { ...saleRecord, createdAt: 'not-a-date' }).valid, false,
   'invalid creation timestamp is rejected');
 assert.equal(validateOperationRecord(bundle, 'seller-A', 'sales:create',
+  { ...saleRecord, createdAt: '2026-02-30T12:00:00.000Z' }).reason,
+  'invalid_creation_timestamp', 'impossible calendar creation timestamp is rejected');
+assert.equal(validateOperationRecord(bundle, 'owner-1', 'sales:update',
+  { ...saleRecord, updatedBy: 'owner-1', updatedAt: '2026-02-30T12:05:00.000Z' }).reason,
+  'invalid_update_provenance', 'impossible calendar update timestamp is rejected');
+assert.equal(validateOperationRecord(bundle, 'seller-A', 'sales:create',
   { ...saleRecord, updatedBy: 'seller-A' }).valid, false,
   'incomplete update provenance is rejected');
 assert.equal(validateOperationRecord(bundle, 'seller-A', 'sales:create',
