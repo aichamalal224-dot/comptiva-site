@@ -61,7 +61,7 @@ if (repeatedCancellation.ok || cancellationDb.products[0].quantity !== 5) {
 
 
 const mergeStart = html.indexOf('function krediStableStringify(value)');
-const mergeEnd = html.indexOf('\\nfunction krediMergeDatabases(', mergeStart);
+const mergeEnd = html.indexOf('\nfunction krediMergeDatabases(', mergeStart);
 if (mergeStart < 0 || mergeEnd < 0) throw new Error('Three-way synchronization merge helpers are missing.');
 const mergeSource = html.slice(mergeStart, mergeEnd);
 const mergeContext = {
