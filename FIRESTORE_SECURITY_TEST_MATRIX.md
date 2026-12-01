@@ -112,3 +112,16 @@ Le 1er décembre 2026, les règles candidates `merchantDirectory/{merchantUid}` 
 Le code d'inscription existant `krediTrackMerchant()` écrit précisément `uid`, `email`, `displayName` et `updatedAt` avec `serverTimestamp()`, ce qui est compatible avec ces contraintes.
 
 Des tests négatifs supplémentaires couvrent l'usurpation d'UID, l'horodatage falsifié et l'absence de champ obligatoire. Le workflow GitHub Actions `46609820380` a réussi : **7 tests Emulator passent**, et le contrôle syntaxique valide les 2 blocs JavaScript inline détectés.
+
+
+## Mise à jour de l'exécution — 1er décembre 2026, 10:43 UTC
+
+Le workflow GitHub Actions `46629281981` a terminé avec le statut **success** sur le commit `5d39deb42ffc9b38722aac46b6dc7e6ea9a82a16`.
+
+Résultats du journal CI :
+- **10 tests Firestore Emulator réussis**.
+- Contrôle de syntaxe : **2 blocs JavaScript inline** vérifiés.
+- Le test de fusion charge et exécute la fonction de production `krediMergeDatabases()` extraite de `index.html`. Il vérifie la conservation d'ajouts indépendants et la priorité locale pour un identifiant présent dans les deux copies.
+- Le test intitulé « allows concurrent transactional writes… » vérifie que les règles autorisent les transactions concurrentes sur le document. Il utilise un algorithme de test dédié et **ne lance pas le code réel `krediQueueCloudSave()` de l'application**.
+
+Cette suite teste le fichier candidat `firestore.rules` dans un projet Emulator de démonstration. Elle ne confirme toujours pas le contenu des règles actives dans Firebase Production et ne constitue pas un test de bout en bout de deux appareils. Les sections historiques ci-dessus décrivent l'état du dépôt au moment où elles ont été écrites ; le présent relevé est l'état le plus récent.
