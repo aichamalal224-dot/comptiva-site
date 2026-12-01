@@ -116,6 +116,28 @@ describe('COMPTIVA snapshot persistence safeguards', function () {
   });
 });
 
+describe('COMPTIVA subscription cloud-write guard', function () {
+  it('blocks cloud sync for known expired or suspended subscriptions while preserving the pending marker', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediQueueCloudSave()');
+    const end = html.indexOf('async function krediTestAuthNetwork()', start);
+    assert.ok(start >= 0 && end > start, 'The production cloud-save queue must be present');
+    const queue = html.slice(start, end);
+    const guard = queue.indexOf('const knownSubscriptionBlocked=');
+    const returnAfterGuard = queue.indexOf('if(knownSubscriptionBlocked){', guard);
+    const pending = queue.indexOf("localStorage.setItem('comptiva_pending_'+uid,'1')", returnAfterGuard);
+    const stop = queue.indexOf('return;', returnAfterGuard);
+    const firestoreWrite = queue.indexOf('transaction.set(ref,');
+    assert.ok(guard >= 0 && returnAfterGuard > guard && pending > returnAfterGuard &&
+      stop > pending && firestoreWrite > stop,
+      'Known expired/suspended subscriptions must keep pending local changes and stop before Firestore writes');
+    assert.match(queue.slice(returnAfterGuard, stop), /subscription\.cloudStatus==='expired'/);
+    assert.match(queue.slice(returnAfterGuard, stop), /subscription\.cloudStatus==='suspended'/);
+    assert.match(queue.slice(returnAfterGuard, stop), /subscription\.cloudStatus==='active'/);
+    assert.match(queue.slice(returnAfterGuard, stop), /subscription\.cloudStatus==='trial'/);
+  });
+});
+
 describe('COMPTIVA Firestore security rules', function () {
   this.timeout(30000);
 
