@@ -26,19 +26,24 @@ La fusion est une union des lignes par identifiant. Aucun tombstone ni journal d
 
 Pour un même identifiant, `krediMergeDatabases` choisit l'objet d'une seule source selon `preferLocal`. Il n'existe ni version par ligne, ni comparaison fiable de dernière modification, ni résolution explicite de conflit. Une modification concurrente peut être remplacée.
 
-### C. Écriture du document complet sans contrôle de version
+### C. Écriture transactionnelle — correction appliquée, validation encore requise
 
-La sauvegarde remplace le document `users/{uid}/comptivaData/main` par un snapshot complet avec `.set()`. Il n'y a pas de transaction ni de contrôle de version serveur qui refuse une écriture fondée sur une ancienne version. Deux appareils peuvent donc encore écraser des modifications concurrentes, notamment pour des lignes portant le même identifiant.
+La sauvegarde de la branche utilise maintenant `runTransaction()` : elle relit le document serveur à chaque tentative, fusionne les lignes par identifiant avec la copie locale, revalide le résultat puis écrit le document dans la même transaction. Cela protège les ajouts indépendants de deux appareils contre un simple écrasement par un `.set()` basé sur une lecture ancienne. Le verrou transactionnel Firestore arbitre les changements concurrents du document.
 
-### D. Snapshot reçu pendant une sauvegarde en cours
+Limites : ce n'est pas encore une résolution complète des modifications concurrentes du même enregistrement. La copie locale gagne pour un même identifiant ; il n'existe toujours pas de version par ligne ni de comparaison fiable de dernière modification.
 
-Le callback `onSnapshot` ne suspend pas l'application du snapshot lorsque `krediSaveInFlight` vaut déjà `true`. La file d'écriture empêche une deuxième sauvegarde simultanée, mais cela ne bloque pas l'application locale du snapshot reçu pendant la première écriture. Le comportement doit être reproduit sous Firebase Emulator avec deux sessions et des modifications concurrentes avant de choisir une correction sûre.
+### D. Snapshot reçu pendant une sauvegarde — mise en attente appliquée
+
+Le listener `onSnapshot` n'applique plus directement un instantané pendant `krediSaveInFlight`. Il marque l'événement comme différé ; après la transaction, le code relit le document depuis le serveur et passe cet instantané au même traitement validant/fusionnant. Cette correction statique doit encore être exercée avec deux sessions réelles dans Firebase Emulator.
 
 ## Tests
 
 - Relecture statique des validations locale, distante et après fusion : effectuée.
 - Relecture statique du choix de conflit et de l'absence de tombstones : effectuée.
-- Relecture statique de l'écriture complète sans transaction/version : effectuée.
+- Relecture statique de l'écriture transactionnelle et de la reprise du snapshot différé : effectuée.
+- Tests automatisés des règles Firestore : ajoutés au dépôt et en cours d'exécution CI au moment de cette révision.
+- Test d'intégration de la fonction de synchronisation de l'application avec deux sessions Emulator : NON EXÉCUTÉ.
+- Tests de concurrence réelle sur deux appareils : NON EXÉCUTÉS.
 - Reproduction concurrente navigateur/Firebase Emulator : NON EXÉCUTÉE.
 - Essais réels téléphone/ordinateur et multi-appareils : NON EXÉCUTÉS.
 
@@ -53,6 +58,6 @@ Le callback `onSnapshot` ne suspend pas l'application du snapshot lorsque `kredi
 
 ## Conclusion
 
-Les garde-fous de validation avant et après fusion sont présents dans le code actuel. La synchronisation multi-appareils n'est toutefois pas sûre pour la production tant que les suppressions, conflits, écritures concurrentes et le cas du snapshot pendant une sauvegarde ne sont pas traités et testés.
+Les garde-fous de validation, la transaction de fusion et la mise en attente des snapshots sont maintenant présents dans la branche d'audit. La synchronisation n'est pas encore certifiée pour la production : les suppressions restent non répliquées, les conflits sur un même identifiant restent résolus par priorité locale et les scénarios Emulator à deux sessions ainsi que les essais sur appareils restent à exécuter.
 
 Aucune donnée de production n'a été modifiée. Aucun merge ni déploiement n'a été effectué.
