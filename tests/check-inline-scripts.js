@@ -14,10 +14,12 @@ for (let i = 0; i < scripts.length; i++) {
 }
 if (!checked) throw new Error('No inline JavaScript blocks were checked.');
 
-const timestampHelper = html.match(/function comptivaIsValidIsoTimestamp\(value\)\{[^\n]*/);
-if (!timestampHelper) throw new Error('COMPTIVA cancellation timestamp validator is missing.');
+const timestampStart = html.indexOf('function comptivaIsValidIsoTimestamp(value)');
+if (timestampStart < 0) throw new Error('COMPTIVA cancellation timestamp validator is missing.');
+const timestampEnd = html.indexOf('\n', timestampStart);
+const timestampSource = html.slice(timestampStart, timestampEnd < 0 ? html.length : timestampEnd);
 const timestampContext = {};
-vm.runInNewContext(timestampHelper[0] + '; this.validateTimestamp = comptivaIsValidIsoTimestamp;', timestampContext);
+vm.runInNewContext(timestampSource + '; this.validateTimestamp = comptivaIsValidIsoTimestamp;', timestampContext);
 if (timestampContext.validateTimestamp('2026-02-30T14:02:00.000Z')) {
   throw new Error('Impossible calendar date must be rejected for cancellation timestamps.');
 }
