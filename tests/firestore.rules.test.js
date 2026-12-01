@@ -737,4 +737,20 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.equal(context.cancel(paid, 's1', '2026-12-01T10:00:00.000Z').reason, 'refund-required');
     assert.equal(paid.products[0].quantity, 2);
   });
+
+  it('keeps cancelled debts in history but removes their new-payment action', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function renderDebts(){');
+    const end = html.indexOf('function printDebtStatement(', start);
+    assert.ok(start >= 0 && end > start);
+    const render = html.slice(start, end);
+    assert.match(render, /d\.cancelledAt\?/);
+    assert.match(render, /Historique conservé/);
+    assert.doesNotMatch(render, /d\.cancelledAt\?[^:]*openPaymentFor/);
+    const ledgerStart = html.indexOf('function debtLedger(d)');
+    const ledgerEnd = html.indexOf('function paymentLedgerSummary(', ledgerStart);
+    const ledger = html.slice(ledgerStart, ledgerEnd);
+    assert.match(ledger, /if\(d\.cancelledAt\)/);
+    assert.match(ledger, /if\(history\.length\)return\{valid:false/);
+  });
 });
