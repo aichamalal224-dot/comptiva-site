@@ -239,6 +239,27 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.equal(byId.get('same').name, 'Local edit');
   });
 
+
+  it('detects same-ID edits instead of silently choosing a device version', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediFindSyncConflicts(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    assert.ok(start >= 0 && end > start, 'The production conflict detector must be present in index.html');
+    const source = html.slice(start, end).trim().replace(/;$/, '');
+    const findConflicts = vm.runInNewContext('(' + source + ')', {
+      krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
+    });
+
+    const local = { clients: [{ id: 'same', name: 'Local edit' }, { id: 'local-only', name: 'Local' }] };
+    const remote = { clients: [{ id: 'same', name: 'Remote edit' }, { id: 'remote-only', name: 'Remote' }] };
+    assert.deepEqual(JSON.parse(JSON.stringify(findConflicts(local, remote))), [{ table: 'clients', id: 'same' }]);
+
+    const identical = { clients: [{ id: 'same', name: 'Identical' }] };
+    assert.deepEqual(JSON.parse(JSON.stringify(findConflicts(identical, identical))), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(findConflicts({ clients: [{ id: 'A', name: 'A' }] }, { clients: [{ id: 'B', name: 'B' }] }))), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(findConflicts({ profile: { name: 'Local' } }, { profile: { name: 'Remote' } }))), [{ table: 'profile', id: 'profile' }]);
+  });
+
   it('denies access to unrelated paths by default', async () => {
     const db = testEnv.authenticatedContext('merchant-a').firestore();
     await assertFails(getDoc(doc(db, 'organizations/org-a')));
