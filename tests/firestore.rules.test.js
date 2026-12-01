@@ -389,9 +389,13 @@ describe('COMPTIVA Firestore security rules', function () {
       saveFromDevice(dbB, refB, localB)
     ]);
 
-    const finalSnapshot = await getDoc(doc(dbA, 'users/merchant-sync/comptivaData/main'));
-    const ids = finalSnapshot.data().db.clients.map(item => item.id).sort();
-    assert.deepEqual(ids, ['client-from-A', 'client-from-B']);
+    const finalSnapshotA = await getDoc(doc(dbA, 'users/merchant-sync/comptivaData/main'));
+    const finalSnapshotB = await getDoc(doc(dbB, 'users/merchant-sync/comptivaData/main'));
+    const idsA = finalSnapshotA.data().db.clients.map(item => item.id).sort();
+    const idsB = finalSnapshotB.data().db.clients.map(item => item.id).sort();
+    assert.deepEqual(idsA, ['client-from-A', 'client-from-B']);
+    assert.deepEqual(idsB, ['client-from-A', 'client-from-B'],
+      'The second authenticated device must read the same committed merged state');
   });
 
   it('aborts a concurrent same-record edit instead of silently overwriting either device', async () => {
