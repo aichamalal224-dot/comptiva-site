@@ -186,34 +186,51 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(creatorDb, 'users/merchant-a/comptivaData/main')));
   });
 
-  it('allows concurrent transactional writes to the merchant data document', async () => {
+  it('preserves independent edits from two concurrent devices using the production three-way merge', async () => {
     await seedSubscription('merchant-sync', 'trial', 10 * 86400000);
+    const base = {
+      clients: [], debts: [], payments: [], sales: [],
+      purchases: [], expenses: [], products: []
+    };
     await testEnv.withSecurityRulesDisabled(async context => {
       await setDoc(doc(context.firestore(), 'users/merchant-sync/comptivaData/main'), {
-        db: { clients: [], sales: [] }
+        db: base
       });
+    });
+
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    assert.ok(start >= 0 && end > start, 'The production three-way merge must be present in index.html');
+    const source = html.slice(start, end).trim();
+    const merge = vm.runInNewContext('(function(){' + source + '; return krediThreeWayMergeDatabases;})()', {
+      krediEmptyDB: () => ({
+        clients: [], debts: [], payments: [], sales: [],
+        purchases: [], expenses: [], products: []
+      })
     });
 
     const dbA = testEnv.authenticatedContext('merchant-sync', { device: 'A' }).firestore();
     const dbB = testEnv.authenticatedContext('merchant-sync', { device: 'B' }).firestore();
     const refA = doc(dbA, 'users/merchant-sync/comptivaData/main');
     const refB = doc(dbB, 'users/merchant-sync/comptivaData/main');
+    const localA = { ...base, clients: [{ id: 'client-from-A', name: 'Client A' }] };
+    const localB = { ...base, clients: [{ id: 'client-from-B', name: 'Client B' }] };
 
-    async function saveFromDevice(firestore, ref, row) {
+    async function saveFromDevice(firestore, ref, localCopy) {
       return runTransaction(firestore, async transaction => {
         const snapshot = await transaction.get(ref);
         const remote = snapshot.data().db;
-        const byId = new Map((remote.clients || []).map(item => [item.id, item]));
-        byId.set(row.id, row);
-        const merged = { ...remote, clients: [...byId.values()] };
-        transaction.set(ref, { db: merged, updatedAt: serverTimestamp() });
-        return merged;
+        const result = merge(base, localCopy, remote);
+        assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
+        transaction.set(ref, { db: result.data, updatedAt: serverTimestamp() });
+        return result.data;
       });
     }
 
     await Promise.all([
-      saveFromDevice(dbA, refA, { id: 'client-from-A', name: 'Client A' }),
-      saveFromDevice(dbB, refB, { id: 'client-from-B', name: 'Client B' })
+      saveFromDevice(dbA, refA, localA),
+      saveFromDevice(dbB, refB, localB)
     ]);
 
     const finalSnapshot = await getDoc(doc(dbA, 'users/merchant-sync/comptivaData/main'));
