@@ -824,9 +824,9 @@ function krediApplyCloudTrial(data){
   krediStatus('Fiche d’essai Firebase incohérente. Les dates locales sont conservées et aucune modification automatique n’a été enregistrée.');
   return null;
  }
- subscription.trialStart=start;subscription.trialEnd=end;subscription.cloudStatus='trial';
+ subscription.trialStart=start;subscription.trialEnd=end;subscription.cloudStatus='trial';delete subscription.cloudPaidUntil;
  if(!saveSubscription()){
-  subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;
+  subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;
   return false;
  }
  return true;
