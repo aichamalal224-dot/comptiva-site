@@ -1316,6 +1316,47 @@ function krediRemoteDBIsFinanciallyValid(data){
   for(const product of rows('products')){for(const field of ['quantity','purchasePrice','salePrice','alertAt'])if(product[field]!==undefined&&product[field]!==null&&product[field]!==''&&!finite(product[field]))return false;for(const field of ['purchasePrice','salePrice'])if(product[field]!==undefined&&product[field]!==null&&product[field]!==''&&!Number.isSafeInteger(product[field]))return false;for(const field of ['quantity','alertAt'])if(product[field]!==undefined&&product[field]!==null&&product[field]!==''&&!comptivaValidStockQuantity(product[field]))return false;}
   return true;
 }
+
+function krediStableStringify(value){
+  if(value===null||typeof value!=='object')return JSON.stringify(value);
+  if(Array.isArray(value))return '['+value.map(krediStableStringify).join(',')+']';
+  return '{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+krediStableStringify(value[key])).join(',')+'}';
+}
+function krediThreeWayMergeDatabases(baseData,localData,remoteData){
+  const base=krediEmptyDB(),merged={...base},conflicts=[];
+  const baseSource=baseData&&typeof baseData==='object'?baseData:base;
+  for(const table of Object.keys(base)){
+    const baseRows=Array.isArray(baseSource[table])?baseSource[table]:[];
+    const localRows=Array.isArray(localData&&localData[table])?localData[table]:[];
+    const remoteRows=Array.isArray(remoteData&&remoteData[table])?remoteData[table]:[];
+    const toMap=rows=>new Map(rows.filter(row=>row&&typeof row==='object'&&!Array.isArray(row)&&typeof row.id==='string'&&row.id).map(row=>[row.id,row]));
+    const bm=toMap(baseRows),lm=toMap(localRows),rm=toMap(remoteRows),ids=new Set([...bm.keys(),...lm.keys(),...rm.keys()]),out=[];
+    for(const id of ids){
+      const b=bm.get(id),l=lm.get(id),r=rm.get(id);
+      const localChanged=(b===undefined)!==(l===undefined)||krediStableStringify(b)!==krediStableStringify(l);
+      const remoteChanged=(b===undefined)!==(r===undefined)||krediStableStringify(b)!==krediStableStringify(r);
+      if(localChanged&&remoteChanged&&krediStableStringify(l)!==krediStableStringify(r)){
+        conflicts.push({table,id});
+        if(l!==undefined)out.push(l);
+        continue;
+      }
+      const chosen=localChanged?l:r;
+      if(chosen!==undefined)out.push(chosen);
+    }
+    const anonymous=(...groups)=>{const seen=new Set();for(const rows of groups)for(const row of rows){if(!row||typeof row!=='object'||Array.isArray(row)||typeof row.id==='string'&&row.id)continue;const key=krediStableStringify(row);if(!seen.has(key)){seen.add(key);out.push(row)}}};
+    anonymous(localRows,remoteRows);
+    merged[table]=out;
+  }
+  const b=baseSource.profile&&typeof baseSource.profile==='object'?baseSource.profile:null;
+  const l=localData&&localData.profile&&typeof localData.profile==='object'?localData.profile:null;
+  const r=remoteData&&remoteData.profile&&typeof remoteData.profile==='object'?remoteData.profile:null;
+  const localChanged=krediStableStringify(l)!==krediStableStringify(b);
+  const remoteChanged=krediStableStringify(r)!==krediStableStringify(b);
+  if(localChanged&&remoteChanged&&krediStableStringify(l)!==krediStableStringify(r))conflicts.push({table:'profile',id:'profile'});
+  merged.profile=localChanged?l:r;
+  return {data:merged,conflicts};
+}
+
 function krediMergeDatabases(localData,remoteData,preferLocal){
   const base=krediEmptyDB(),out={...base};
   for(const key of Object.keys(base)){
@@ -1488,7 +1529,23 @@ async function krediInitFirebase(){try{
         return;
       }
       let snapshotPendingMarker=null,snapshotPendingReadFailed=false;try{snapshotPendingMarker=localStorage.getItem('comptiva_pending_'+activeUid)}catch(storageError){snapshotPendingReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur avant fusion impossible ; priorité aux données locales.',storageError)}const hasPending=!!(krediLocalDirty||snapshotPendingMarker==='1'||snapshotPendingReadFailed);if(snapshotPendingReadFailed)krediLocalDirty=true;
-      const merged=krediMergeDatabases(localData,remoteData,hasPending||!snap.exists);
+      let merged;
+      if(hasPending){
+        let baseData=krediEmptyDB();
+        try{const rawBase=localStorage.getItem('comptiva_sync_base_'+activeUid);if(rawBase){const parsedBase=JSON.parse(rawBase);if(krediRemoteDBIsStructurallyValid(parsedBase)&&krediRemoteDBIsFinanciallyValid(parsedBase))baseData=parsedBase;}}catch(baseError){console.warn('[COMPTIVA] Base de synchronisation indisponible ; fusion conservatrice.',baseError)}
+        const threeWay=krediThreeWayMergeDatabases(baseData,localData,remoteData);
+        if(threeWay.conflicts.length){
+          krediCloudReady=false;krediLocalDirty=true;
+          try{localStorage.setItem('comptiva_pending_'+activeUid,'1');localStorage.setItem('comptiva_sync_conflicts_'+activeUid,JSON.stringify(threeWay.conflicts))}catch(conflictStorageError){console.error('[COMPTIVA] Conservation des conflits impossible.',conflictStorageError)}
+          krediStatus('Synchronisation mise en pause : '+threeWay.conflicts.length+' modification(s) concurrente(s) du même élément. Les deux copies sont conservées ; une résolution est nécessaire.');
+          console.error('[COMPTIVA] Conflits trois versions détectés :',threeWay.conflicts);
+          return;
+        }
+        merged=threeWay.data;
+      }else{
+        merged=snap.exists?{...krediEmptyDB(),...remoteData}:krediMergeDatabases(localData,remoteData,true);
+        try{localStorage.setItem('comptiva_sync_base_'+activeUid,JSON.stringify(remoteData))}catch(baseWriteError){console.warn('[COMPTIVA] Base de synchronisation non mémorisée.',baseWriteError)}
+      }
       // Revalider le résultat combiné : deux bases valides séparément peuvent
       // produire ensemble des références ou un registre financier incohérents.
       if(!krediRemoteDBIsStructurallyValid(merged)||!krediRemoteDBIsFinanciallyValid(merged)){
@@ -1583,16 +1640,25 @@ function krediQueueCloudSave(){
       const ref=krediStore.collection('users').doc(uid).collection('comptivaData').doc('main');
       // Transaction Firestore : relire la version serveur à chaque tentative et fusionner
       // avant écriture afin que deux appareils n'écrasent pas leurs ajouts indépendants.
+      let syncBase=krediEmptyDB();
+      try{const rawBase=localStorage.getItem('comptiva_sync_base_'+uid);if(rawBase){const parsedBase=JSON.parse(rawBase);if(krediRemoteDBIsStructurallyValid(parsedBase)&&krediRemoteDBIsFinanciallyValid(parsedBase))syncBase=parsedBase;}}catch(baseError){console.warn('[COMPTIVA] Base de synchronisation indisponible avant transaction.',baseError)}
       const committedText=await krediStore.runTransaction(async transaction=>{
         const serverSnap=await transaction.get(ref);
         const serverData=serverSnap.exists?(serverSnap.data()&&serverSnap.data().db):krediEmptyDB();
         if(!krediRemoteDBIsStructurallyValid(serverData)||!krediRemoteDBIsFinanciallyValid(serverData))throw new Error('sync-server-data-invalid: les données serveur ne passent pas les contrôles.');
-        const merged=krediMergeDatabases(JSON.parse(payload),serverData,true);
+        const threeWay=krediThreeWayMergeDatabases(syncBase,JSON.parse(payload),serverData);
+        if(threeWay.conflicts.length){
+          try{localStorage.setItem('comptiva_sync_conflicts_'+uid,JSON.stringify(threeWay.conflicts))}catch(conflictStorageError){console.error('[COMPTIVA] Liste des conflits non mémorisée.',conflictStorageError)}
+          throw new Error('sync-conflict: '+threeWay.conflicts.length+' modification(s) concurrente(s) du même élément. Les copies locales et distantes sont conservées.');
+        }
+        const merged=threeWay.data;
         if(!krediRemoteDBIsStructurallyValid(merged)||!krediRemoteDBIsFinanciallyValid(merged))throw new Error('sync-merge-invalid: la fusion des deux appareils est incohérente.');
         transaction.set(ref,{db:merged,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
         return JSON.stringify(merged);
       });
       if(!krediUser||krediUser.uid!==uid)return;
+      localStorage.setItem('comptiva_sync_base_'+uid,committedText);
+      localStorage.removeItem('comptiva_sync_conflicts_'+uid);
       krediLastWrite=committedText;
       if(JSON.stringify(db)===payload){
         const committedDB=JSON.parse(committedText);
