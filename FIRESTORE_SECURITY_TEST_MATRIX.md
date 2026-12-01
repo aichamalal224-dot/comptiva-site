@@ -84,3 +84,16 @@ Le code `startTrial()` calcule actuellement `trialEnd` avec `new Date()` sur l'a
 - Aucune preuve de tests avec de vrais comptes Firebase ni de synchronisation multi-appareils.
 
 **Conclusion :** cette matrice rend les exigences de sécurité vérifiables, mais elle n'active aucun droit et ne constitue pas une règle Firestore à copier-coller. La prochaine étape sûre est de récupérer le fichier complet des règles réellement utilisé par le projet et sa configuration, puis de construire les tests Emulator sur cette base.
+
+
+## Exécution réelle — 1er décembre 2026
+
+- Le fichier candidat `firestore.rules` a été ajouté à la branche d'audit à partir des règles communiquées par le propriétaire du projet.
+- Configuration Firestore Emulator et six tests automatisés ajoutés.
+- Premier passage : 5 tests sur 6 ont réussi ; le test d'écriture avec abonnement actif a révélé une erreur de syntaxe/usage dans `hasActiveSubscription` : `sub.exists()` n'est pas une fonction disponible dans les règles Firestore.
+- Correction candidate appliquée : vérification avec `exists(/databases/$(database)/documents/merchantSubscriptions/$(merchantUid))`.
+- Exécution suivante GitHub Actions : **6 tests réussis**, run `46607964164` (événement push sur la branche d'audit).
+
+Les six tests couvrent : lecture privée par UID, refus inter-comptes, écriture avec abonnement actif et refus après expiration, création d'un essai limité à 14 jours, interdiction de modifier son propre abonnement, accès à l'annuaire et refus par défaut sur les chemins non déclarés.
+
+**Limites :** ces tests valident le fichier candidat dans l'émulateur, pas les règles actuellement publiées dans le projet Firebase. Ils ne testent pas encore les droits patron/vendeur/magasins ni les opérations multi-documents transactionnelles. Aucune règle de production n'a été publiée.
