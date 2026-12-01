@@ -58,4 +58,37 @@ if (repeatedCancellation.ok || cancellationDb.products[0].quantity !== 5) {
   throw new Error('Repeated cancellation must not restore stock twice.');
 }
 
-console.log('PASS: syntax checked for ' + checked + ' inline JavaScript blocks; cancellation timestamp and atomic stock-restoration regression checks passed.');
+
+
+const mergeStart = html.indexOf('function krediStableStringify(value)');
+const mergeEnd = html.indexOf('\\nfunction krediMergeDatabases(', mergeStart);
+if (mergeStart < 0 || mergeEnd < 0) throw new Error('Three-way synchronization merge helpers are missing.');
+const mergeSource = html.slice(mergeStart, mergeEnd);
+const mergeContext = {
+  krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
+};
+vm.runInNewContext(mergeSource + '; this.mergeDatabases = krediThreeWayMergeDatabases;', mergeContext);
+const emptySyncBase = mergeContext.krediEmptyDB();
+const localSync = { ...emptySyncBase, products: [{ id: 'P-LOCAL', name: 'Riz', quantity: 4 }] };
+const remoteSync = { ...emptySyncBase, sales: [{ id: 'S-REMOTE', total: 100 }] };
+const independentMerge = mergeContext.mergeDatabases(emptySyncBase, localSync, remoteSync);
+if (independentMerge.conflicts.length || independentMerge.data.products.length !== 1 || independentMerge.data.sales.length !== 1) {
+  throw new Error('Independent changes from two devices must merge without conflicts or lost records.');
+}
+const commonBase = { ...emptySyncBase, products: [{ id: 'P-1', name: 'Riz', quantity: 5 }] };
+const localEdit = { ...emptySyncBase, products: [{ id: 'P-1', name: 'Riz', quantity: 4 }] };
+const remoteEdit = { ...emptySyncBase, products: [{ id: 'P-1', name: 'Riz', quantity: 3 }] };
+const concurrentMerge = mergeContext.mergeDatabases(commonBase, localEdit, remoteEdit);
+if (concurrentMerge.conflicts.length !== 1 || concurrentMerge.conflicts[0].table !== 'products' || concurrentMerge.conflicts[0].id !== 'P-1' || concurrentMerge.data.products[0].quantity !== 4) {
+  throw new Error('Concurrent edits to the same product must be reported and must not silently overwrite the local copy.');
+}
+const sameEditMerge = mergeContext.mergeDatabases(commonBase, localEdit, localEdit);
+if (sameEditMerge.conflicts.length || sameEditMerge.data.products[0].quantity !== 4) {
+  throw new Error('Identical edits from two devices must merge without a false conflict.');
+}
+const deleteVersusEdit = mergeContext.mergeDatabases(commonBase, { ...emptySyncBase, products: [] }, remoteEdit);
+if (deleteVersusEdit.conflicts.length !== 1 || deleteVersusEdit.data.products.length !== 0) {
+  throw new Error('A deletion racing with an edit must be surfaced as a conflict, not silently resolved.');
+}
+
+console.log('PASS: syntax checked for ' + checked + ' inline JavaScript blocks; cancellation atomicity and three-way multi-device merge regression checks passed.');
