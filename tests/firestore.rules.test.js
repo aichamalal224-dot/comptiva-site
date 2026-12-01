@@ -731,7 +731,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const end = html.indexOf('function cancelUnpaidCreditSale(', start);
     assert.ok(start >= 0 && end > start, 'The production cancellation helper must exist');
     const source = html.slice(start, end);
-    const context = { comptivaIsValidIsoTimestamp: value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value, comptivaValidStockQuantity: value => Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8 };
+    const context = { comptivaIsValidIsoTimestamp: value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value, comptivaValidStockQuantity: value => Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8 };
     vm.runInNewContext(source + '; this.cancel = comptivaCancelUnpaidCreditSale;', context);
     const db = {
       sales: [{ id: 's1', saleType: 'credit', paidAmount: 0, creditAmount: 2000, total: 2000, quantity: 2, stockProductId: 'p1' }],
@@ -754,7 +754,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function comptivaCancelUnpaidCreditSale(');
     const end = html.indexOf('function cancelUnpaidCreditSale(', start);
-    const context = { comptivaIsValidIsoTimestamp: value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value, comptivaValidStockQuantity: value => Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8 };
+    const context = { comptivaIsValidIsoTimestamp: value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value, comptivaValidStockQuantity: value => Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8 };
     vm.runInNewContext(html.slice(start, end) + '; this.cancel = comptivaCancelUnpaidCreditSale;', context);
     const base = { sales: [{ id: 's1', saleType: 'credit', paidAmount: 0, creditAmount: 2000, total: 2000, quantity: 1, stockProductId: 'p1' }], products: [{ id: 'p1', quantity: 2 }], debts: [{ id: 'd1', saleId: 's1', amount: 2000 }], payments: [{ id: 'pay1', debtId: 'd1', amount: 100 }] };
     assert.equal(context.cancel(base, 's1', '2026-12-01T10:00:00.000Z').reason, 'repayments-exist');
