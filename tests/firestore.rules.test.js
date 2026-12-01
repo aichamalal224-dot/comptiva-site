@@ -168,6 +168,24 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(setDoc(doc(expiredDb, 'users/merchant-b/comptivaData/main'), { db: { clients: [] } }));
   });
 
+  it('allows active and paid subscriptions only until their server expiry, and blocks expired or suspended accounts', async () => {
+    const activeDb = testEnv.authenticatedContext('merchant-active').firestore();
+    await seedSubscription('merchant-active', 'active', 10 * 86400000);
+    await assertSucceeds(setDoc(doc(activeDb, 'users/merchant-active/comptivaData/main'), { db: { clients: [] } }));
+
+    const paidDb = testEnv.authenticatedContext('merchant-paid').firestore();
+    await seedSubscription('merchant-paid', 'paid', 10 * 86400000);
+    await assertSucceeds(setDoc(doc(paidDb, 'users/merchant-paid/comptivaData/main'), { db: { clients: [] } }));
+
+    const expiredPaidDb = testEnv.authenticatedContext('merchant-expired-paid').firestore();
+    await seedSubscription('merchant-expired-paid', 'paid', -1000);
+    await assertFails(setDoc(doc(expiredPaidDb, 'users/merchant-expired-paid/comptivaData/main'), { db: { clients: [] } }));
+
+    const suspendedDb = testEnv.authenticatedContext('merchant-suspended').firestore();
+    await seedSubscription('merchant-suspended', 'suspended', 10 * 86400000);
+    await assertFails(setDoc(doc(suspendedDb, 'users/merchant-suspended/comptivaData/main'), { db: { clients: [] } }));
+  });
+
   it('allows a merchant to create one valid 14-day trial but not extend or edit it', async () => {
     const db = testEnv.authenticatedContext('merchant-a').firestore();
     const validEnd = Timestamp.fromMillis(Date.now() + 13 * 86400000);
