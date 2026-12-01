@@ -923,3 +923,39 @@ describe('COMPTIVA sync deletion semantics', function () {
     assert.equal(result.data.clients[0].name, 'Legacy anonymous row');
   });
 });
+
+
+describe('COMPTIVA stable identifiers for synchronizable records', function () {
+  it('assigns stable IDs when creating every client, debt, payment, sale, purchase, expense and product row', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function saveForm(e)');
+    const end = html.indexOf('function openPaymentFor(', start);
+    assert.ok(start >= 0 && end > start, 'The production saveForm handler must be present');
+    const handler = html.slice(start, end);
+    const cases = [
+      ['client', 'db.clients.push({id:id(\'C\')'],
+      ['sale', 'const sale={id:id(\'V\')'],
+      ['credit debt', "db.debts.push({id:id('D')"],
+      ['payment', "db.payments.push({id:id('P')"],
+      ['purchase', "const purchaseRecord={id:id('A')"],
+      ['expense', "db.expenses.push({id:id('E')"],
+      ['debt', "db.debts.push({id:id('D')"],
+      ['product', "db.products.push({id:id('PR')"]
+    ];
+    for (const [label, marker] of cases) {
+      assert.ok(handler.includes(marker), 'New ' + label + ' rows must receive an ID at creation');
+    }
+    assert.match(handler, /if\(!saveDB\(\)\)\{db=previousDB/);
+  });
+
+  it('rejects duplicate IDs in every database table before cloud synchronization', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediRemoteDBIsStructurallyValid(');
+    const end = html.indexOf('function krediSaleClientReferenceValid(', start);
+    assert.ok(start >= 0 && end > start, 'The production structural validator must be present');
+    const validator = html.slice(start, end);
+    assert.match(validator, /const seen=new Set\(\)/);
+    assert.match(validator, /seen\.has\(row\.id\)/);
+    assert.match(validator, /seen\.add\(row\.id\)/);
+  });
+});
