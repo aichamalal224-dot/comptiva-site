@@ -16,8 +16,11 @@ Analyse statique de `index.html` : `loadSubscription`, `saveSubscription`, `kred
 
 ### 2. Abonnements payants
 - `krediLoadMerchantSubscription` lit bien le document Firebase, mais délègue à `krediApplyCloudTrial`.
-- Les statuts payants `active` et `paid` ne sont pas traités par cette fonction. La vue actuelle ne charge donc pas un abonnement payé confirmé depuis Firebase.
-- `paidUntil` existe dans le modèle local, mais `renderSubscription` l'étiquette explicitement comme « ancienne validation locale — non reconnue ». Ce champ local ne constitue pas une activation fiable.
+- **Correction de l'audit précédent :** le code actuel de `krediApplyCloudTrial` traite bien les statuts `active` et `paid`. Il exige un `uid` correspondant et une échéance `paidUntil` convertible en date, puis enregistre `cloudStatus` et `cloudPaidUntil` dans le stockage local. Les statuts `expired` et `suspended` sont également pris en charge.
+- `krediLoadMerchantSubscription` lit le document correspondant à l'UID depuis la source serveur (`get({source:'server'})`) et applique cette fonction après avoir revérifié que la session et la boutique n'ont pas changé.
+- La suite contient déjà des tests statiques qui acceptent un statut `paid` avec une échéance valide et rejettent une échéance absente/invalide ou un UID différent. Cela valide le traitement client du document, pas l'existence d'un vrai paiement.
+- `paidUntil` local sans `cloudStatus` reste explicitement traité comme « ancienne validation locale — non reconnue ». Ce champ local seul ne constitue pas une activation fiable.
+- La comparaison d'affichage de `paidUntil` utilise l'horloge du navigateur (`Date.now()`), mais les règles Firestore contrôlent les écritures avec `request.time` contre l'échéance serveur. L'affichage peut donc être décalé si l'horloge du téléphone est fausse ; l'autorisation d'écrire reste contrôlée côté règles.
 - Aucun verrouillage central de toutes les opérations de l'application par état d'abonnement n'a été démontré dans ce périmètre.
 
 ### 3. Demandes et vérification des paiements
@@ -29,7 +32,7 @@ Analyse statique de `index.html` : `loadSubscription`, `saveSubscription`, `kred
 - Aucun webhook ou vérificateur serveur de paiement n'a été identifié dans les fichiers inspectés. Le Worker présent dans le dépôt est consacré à COMPTIVA PUB, pas à l'activation d'abonnements marchands.
 
 ## Décision de correction
-Aucun changement fonctionnel n'a été poussé dans cette étape. Il serait dangereux de simplement accepter `active/paid` côté navigateur : sans écriture serveur réservée au Créateur ou confirmation vérifiée du prestataire, un client pourrait fabriquer son statut ou son échéance. De même, transformer une demande locale en paiement confirmé serait trompeur.
+Le précédent constat disant que les statuts `active/paid` n'étaient pas lus était inexact au regard du code présent sur cette branche ; il est corrigé ici. Le traitement client de ces statuts existe déjà et les règles réservent leur modification au Créateur. Il reste néanmoins impossible de conclure à un paiement réel : aucune API/webhook de prestataire ni procédure de rapprochement serveur n'a été identifiée. Il serait dangereux d'ajouter une activation depuis le navigateur ou de transformer une demande locale en paiement confirmé.
 
 ## Corrections nécessaires avant lancement
 1. Définir un schéma serveur unique pour les statuts `trial`, `active`, `expired`, `suspended`, avec `paidUntil` et dates de référence serveur.
@@ -37,11 +40,12 @@ Aucun changement fonctionnel n'a été poussé dans cette étape. Il serait dang
 3. Enregistrer les demandes de paiement dans Firestore avec UID, montant, devise, moyen, référence normalisée, date serveur et statut.
 4. Mettre en place une vérification serveur réelle (API/webhook du prestataire ou rapprochement manuel authentifié par le Créateur) avant tout passage à `active`.
 5. Appliquer le contrôle d'accès à chaque opération d'écriture via règles Firestore et/ou backend ; l'affichage du statut dans l'interface ne suffit pas.
-6. Charger et valider les abonnements payants depuis Firebase, avec tests d'expiration, suspension, changement de compte et perte de réseau.
+6. Compléter les tests d'expiration, suspension, changement de compte et perte de réseau pour les statuts payants déjà lus depuis Firebase ; distinguer l'état affiché localement de l'autorisation serveur.
 7. Configurer les coordonnées de paiement depuis une source serveur protégée, pas depuis le stockage local du navigateur.
 
 ## Tests réalisés et limites
 - Relecture du code source réel sur la branche indiquée et extraction des fonctions ciblées.
 - Vérification statique des chemins de création, lecture, affichage et validation des paiements.
+- Vérification des tests existants sur l'acceptation d'un statut `paid` avec UID correspondant et échéance valide, et sur le rejet des données payantes incohérentes.
 - Aucun test de paiement réel, webhook, émulateur Firestore, règles actives ou parcours multi-appareils n'a été exécuté.
 - Conclusion : abonnement payant et vérification des paiements **non validés pour la mise en production**.
