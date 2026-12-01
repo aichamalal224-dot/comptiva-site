@@ -1436,6 +1436,8 @@ async function krediInitFirebase(){try{
     const activeUid=activeUser.uid;
     const ref=krediStore.collection('users').doc(activeUid).collection('comptivaData').doc('main');
     let serverProbeFinished=false;
+    let krediSnapshotDeferred=false;
+    let krediSnapshotHandler=null;
     const serverProbeTimer=setTimeout(()=>{
       if(!krediUser||krediUser.uid!==activeUid||krediServerReady||serverProbeFinished)return;
       krediCloudReady=false;
@@ -1453,7 +1455,7 @@ async function krediInitFirebase(){try{
         krediShowDiagnostic(err,'LECTURE SERVEUR users/'+activeUid+'/comptivaData/main | navigator.onLine='+(navigator.onLine?'true':'false'));
       }
     });
-    krediUnsubscribe=ref.onSnapshot({includeMetadataChanges:true},async snap=>{
+    krediSnapshotHandler=async snap=>{
       if(!krediUser||krediUser.uid!==activeUid)return;
       if(krediRestoreInProgress){krediStatus('Restauration en cours · instantané cloud temporairement mis en attente.');return}
       if(snap.metadata&&snap.metadata.fromCache){if(!krediServerReady&&!serverProbeFinished){krediCloudReady=false;krediStatus('Connexion au serveur en cours… Les données locales sont conservées.')}return}
@@ -1523,6 +1525,11 @@ async function krediInitFirebase(){try{
         return;
       }
       try{localStorage.removeItem('comptiva_pending_'+activeUid);krediCloudReady=true;krediLocalDirty=false;krediStatus(navigator.onLine?'Connecté · données synchronisées':'Hors connexion · données locales disponibles')}catch(storageError){krediCloudReady=false;krediLocalDirty=true;krediStatus('Données reçues et enregistrées, mais le marqueur local de synchronisation ne peut pas être effacé. Les données restent protégées.');console.error('[COMPTIVA] Suppression du marqueur de synchronisation impossible.',storageError)}renderAll();
+    };
+    krediUnsubscribe=ref.onSnapshot({includeMetadataChanges:true},snap=>{
+      // Ne jamais appliquer un ancien snapshot sur la base locale pendant une transaction d'écriture.
+      if(krediSaveInFlight){krediSnapshotDeferred=true;return;}
+      return krediSnapshotHandler(snap);
     },err=>{clearTimeout(serverProbeTimer);krediCloudReady=false;krediShowDiagnostic(err,'ECOUTE TEMPS REEL users/'+activeUid+'/comptivaData/main | navigator.onLine='+(navigator.onLine?'true':'false'))});
   },err=>{
     krediAuthStateReceived=true;
@@ -1573,12 +1580,25 @@ function krediQueueCloudSave(){
     krediSaveInFlight=true;
     const payload=JSON.stringify(db);
     try{
-      await krediStore.collection('users').doc(uid).collection('comptivaData').doc('main').set({db:JSON.parse(payload),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+      const ref=krediStore.collection('users').doc(uid).collection('comptivaData').doc('main');
+      // Transaction Firestore : relire la version serveur à chaque tentative et fusionner
+      // avant écriture afin que deux appareils n'écrasent pas leurs ajouts indépendants.
+      const committedText=await krediStore.runTransaction(async transaction=>{
+        const serverSnap=await transaction.get(ref);
+        const serverData=serverSnap.exists?(serverSnap.data()&&serverSnap.data().db):krediEmptyDB();
+        if(!krediRemoteDBIsStructurallyValid(serverData)||!krediRemoteDBIsFinanciallyValid(serverData))throw new Error('sync-server-data-invalid: les données serveur ne passent pas les contrôles.');
+        const merged=krediMergeDatabases(JSON.parse(payload),serverData,true);
+        if(!krediRemoteDBIsStructurallyValid(merged)||!krediRemoteDBIsFinanciallyValid(merged))throw new Error('sync-merge-invalid: la fusion des deux appareils est incohérente.');
+        transaction.set(ref,{db:merged,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+        return JSON.stringify(merged);
+      });
       if(!krediUser||krediUser.uid!==uid)return;
-      krediLastWrite=payload;
+      krediLastWrite=committedText;
       if(JSON.stringify(db)===payload){
+        const committedDB=JSON.parse(committedText);
+        localStorage.setItem(STORE,JSON.stringify(committedDB));db=committedDB;
         krediLocalDirty=false;krediCloudReady=true;localStorage.removeItem('comptiva_pending_'+uid);
-        krediStatus('Synchronisation réussie · données sauvegardées sur Firebase');
+        krediStatus('Synchronisation transactionnelle réussie · données fusionnées et sauvegardées sur Firebase');
       }else{
         krediLocalDirty=true;localStorage.setItem('comptiva_pending_'+uid,'1');
         krediStatus('Nouvelle modification détectée · envoi en cours…');
@@ -1594,6 +1614,15 @@ function krediQueueCloudSave(){
       }
     }finally{
       krediSaveInFlight=false;
+      // Reprendre un snapshot différé uniquement après la fin de la transaction.
+      if(krediSnapshotDeferred&&krediUser&&krediUser.uid===uid){
+        krediSnapshotDeferred=false;
+        ref.get({source:'server'}).then(snap=>{if(krediSnapshotHandler&&krediUser&&krediUser.uid===uid)return krediSnapshotHandler(snap)}).catch(snapshotError=>{
+          krediCloudReady=false;krediLocalDirty=true;
+          try{localStorage.setItem('comptiva_pending_'+uid,'1')}catch(markerError){console.error('[COMPTIVA] Marqueur conservé impossible après reprise snapshot.',markerError)}
+          console.warn('[COMPTIVA] Relecture serveur après transaction différée impossible ; synchronisation conservée en attente.',snapshotError);
+        });
+      }
       // Si la session a changé pendant cette écriture, relancer la file
       // du compte actuellement actif : son UID sera relu par krediQueueCloudSave().
       if(krediUser&&krediLocalDirty&&navigator.onLine){clearTimeout(krediSaveTimer);krediSaveTimer=setTimeout(()=>krediQueueCloudSave(),1200)}
