@@ -223,7 +223,7 @@ describe('COMPTIVA Firestore security rules', function () {
         const remote = snapshot.data().db;
         const result = merge(base, localCopy, remote);
         assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
-        transaction.set(ref, { db: result.data, updatedAt: serverTimestamp() });
+        transaction.set(ref, { db: JSON.parse(JSON.stringify(result.data)), updatedAt: serverTimestamp() });
         return result.data;
       });
     }
