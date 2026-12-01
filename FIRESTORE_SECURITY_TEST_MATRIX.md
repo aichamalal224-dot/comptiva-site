@@ -125,3 +125,19 @@ Résultats du journal CI :
 - Le test intitulé « allows concurrent transactional writes… » vérifie que les règles autorisent les transactions concurrentes sur le document. Il utilise un algorithme de test dédié et **ne lance pas le code réel `krediQueueCloudSave()` de l'application**.
 
 Cette suite teste le fichier candidat `firestore.rules` dans un projet Emulator de démonstration. Elle ne confirme toujours pas le contenu des règles actives dans Firebase Production et ne constitue pas un test de bout en bout de deux appareils. Les sections historiques ci-dessus décrivent l'état du dépôt au moment où elles ont été écrites ; le présent relevé est l'état le plus récent.
+
+
+## État de validation courant — 1er décembre 2026, 10:51 UTC
+
+Le workflow 46630512410 sur le commit 03d9cdd1c8d954974650bc5a9675edd0ff34bd83 est terminé avec succès :
+- 10 tests de règles Firestore dans l'émulateur ;
+- contrôle syntaxique des 2 blocs JavaScript inline ;
+- aucune erreur dans les étapes CI.
+
+La tentative précédente 46630498481 avait échoué pendant les tests Emulator après le retrait du contrôle de conflit. La version consolidée et la documentation ont ensuite été validées par 46630512410.
+
+**Synchronisation multi-appareils :** le code applicatif emploie une transaction Firestore qui relit la copie serveur et fusionne les lignes par identifiant. Les ajouts indépendants sont conservés dans le scénario de test transactionnel. En cas de même identifiant modifié sur deux appareils, la fusion garde actuellement la priorité locale : il n'existe pas encore de comparaison à trois versions ni d'écran de résolution. Le test de transaction concurrente est un test dédié dans la suite Emulator, pas un appel à la file réelle krediQueueCloudSave().
+
+**Règles Firebase en production :** non vérifiées et non modifiées. firestore.rules est le candidat de la branche d'audit uniquement.
+
+**Reste à faire avant certification :** tester le vrai cycle Auth + snapshot + krediQueueCloudSave() avec deux clients Emulator ; introduire une base de synchronisation versionnée pour résoudre les conflits ; traiter les suppressions de façon répliquée ; effectuer des essais sur deux appareils réels. Aucun merge ni déploiement n'a été autorisé ou effectué.
