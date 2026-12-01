@@ -686,14 +686,14 @@ describe('COMPTIVA Firestore security rules', function () {
     const saveStart = html.indexOf('function saveDB()');
     const saveEnd = html.indexOf('function id(', saveStart);
     assert.ok(saveStart >= 0 && saveEnd > saveStart);
-    assert.match(html.slice(saveStart, saveEnd), /krediKnownSubscriptionBlocksLocalWrites\\(\\)/);
+    assert.match(html.slice(saveStart, saveEnd), /krediKnownSubscriptionBlocksLocalWrites\(\)/);
     const queueStart = html.indexOf('function krediQueueCloudSave()');
     const queueEnd = html.indexOf('function ', queueStart + 10);
     assert.ok(queueStart >= 0 && queueEnd > queueStart);
     const queue = html.slice(queueStart, queueEnd);
     assert.match(queue, /knownSubscriptionBlocked/);
-    assert.match(queue, /subscription\\.cloudStatus==='expired'/);
-    assert.match(queue, /subscription\\.cloudStatus==='suspended'/);
+    assert.match(queue, /subscription\.cloudStatus==='expired'/);
+    assert.match(queue, /subscription\.cloudStatus==='suspended'/);
   });
 
 });
