@@ -203,12 +203,14 @@ describe('COMPTIVA Firestore security rules', function () {
     const end = html.indexOf('function krediMergeDatabases(', start);
     assert.ok(start >= 0 && end > start, 'The production three-way merge must be present in index.html');
     const source = html.slice(start, end).trim();
-    const merge = vm.runInNewContext('(function(){' + source + '; return krediThreeWayMergeDatabases;})()', {
+    const mergeInVm = vm.runInNewContext('(function(){' + source + '; return krediThreeWayMergeDatabases;})()', {
       krediEmptyDB: () => ({
         clients: [], debts: [], payments: [], sales: [],
         purchases: [], expenses: [], products: []
       })
     });
+    // Convert the VM result back into this test runner's realm before passing it to Firestore.
+    const merge = (...args) => JSON.parse(JSON.stringify(mergeInVm(...args)));
 
     const dbA = testEnv.authenticatedContext('merchant-sync', { device: 'A' }).firestore();
     const dbB = testEnv.authenticatedContext('merchant-sync', { device: 'B' }).firestore();
@@ -223,7 +225,7 @@ describe('COMPTIVA Firestore security rules', function () {
         const remote = snapshot.data().db;
         const result = merge(base, localCopy, remote);
         assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
-        transaction.set(ref, { db: JSON.parse(JSON.stringify(result.data)), updatedAt: serverTimestamp() });
+        transaction.set(ref, { db: result.data, updatedAt: serverTimestamp() });
         return result.data;
       });
     }
