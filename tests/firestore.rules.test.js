@@ -509,6 +509,24 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.deepEqual(JSON.parse(JSON.stringify(collision.conflicts)), [{ table: 'clients', id: 'same' }]);
   });
 
+
+  it('guards commercial form submissions and prevents invalid stock or repayment mutations', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function saveForm(e)');
+    const end = html.indexOf('function openPaymentFor(', start);
+    assert.ok(start >= 0 && end > start, 'The production commercial form handler must be present');
+    const saveForm = html.slice(start, end);
+    assert.match(saveForm, /form\.dataset\.comptivaSaving==='1'\)return/);
+    assert.match(saveForm, /submitButton\.disabled=true/);
+    assert.match(saveForm, /nextUnits<0/);
+    assert.match(saveForm, /if\(amount>remaining\)/);
+    assert.match(saveForm, /v\.date<latestPaymentDate/);
+    assert.match(saveForm, /if\(!saveDB\(\)\)\{db=previousDB/);
+    assert.match(saveForm, /db\.sales\.push\(sale\)/);
+    assert.match(saveForm, /db\.payments\.push\(\{id:id\('P'\)/);
+  });
+
+
   it('preserves read access after expiry but blocks new writes', async () => {
     const uid = 'merchant-expired-read';
     await seedSubscription(uid, 'trial', -1000);
