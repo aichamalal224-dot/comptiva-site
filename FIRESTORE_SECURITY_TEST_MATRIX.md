@@ -89,11 +89,11 @@ Le code `startTrial()` calcule actuellement `trialEnd` avec `new Date()` sur l'a
 ## Exécution réelle — 1er décembre 2026
 
 - Le fichier candidat `firestore.rules` a été ajouté à la branche d'audit à partir des règles communiquées par le propriétaire du projet.
-- Configuration Firestore Emulator et six tests automatisés ajoutés.
+- Configuration Firestore Emulator et six tests automatisés initiaux, puis un septième test de concurrence à deux clients ajouté.
 - Premier passage : 5 tests sur 6 ont réussi ; le test d'écriture avec abonnement actif a révélé une erreur de syntaxe/usage dans `hasActiveSubscription` : `sub.exists()` n'est pas une fonction disponible dans les règles Firestore.
 - Correction candidate appliquée : vérification avec `exists(/databases/$(database)/documents/merchantSubscriptions/$(merchantUid))`.
-- Exécution suivante GitHub Actions : **6 tests réussis**, run `46607964164` (événement push sur la branche d'audit).
+- Exécution suivante GitHub Actions : **7 tests réussis**, run `46608333276` (événement push sur la branche d'audit). Le contrôle syntaxique CI a également validé les 2 blocs JavaScript inline détectés dans `index.html`.
 
-Les six tests couvrent : lecture privée par UID, refus inter-comptes, écriture avec abonnement actif et refus après expiration, création d'un essai limité à 14 jours, interdiction de modifier son propre abonnement, accès à l'annuaire et refus par défaut sur les chemins non déclarés.
+Les sept tests couvrent : lecture privée par UID, refus inter-comptes, écriture avec abonnement actif et refus après expiration, création d'un essai limité à 14 jours, interdiction de modifier son propre abonnement, accès à l'annuaire, refus par défaut sur les chemins non déclarés et conservation de deux ajouts indépendants lors de sauvegardes transactionnelles concurrentes depuis deux clients Emulator.
 
 **Limites :** ces tests valident le fichier candidat dans l'émulateur, pas les règles actuellement publiées dans le projet Firebase. Ils ne testent pas encore les droits patron/vendeur/magasins ni les opérations multi-documents transactionnelles. Aucune règle de production n'a été publiée.
