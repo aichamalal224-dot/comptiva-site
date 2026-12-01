@@ -240,6 +240,66 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.deepEqual(ids, ['client-from-A', 'client-from-B']);
   });
 
+  it('aborts a concurrent same-record edit instead of silently overwriting either device', async () => {
+    await seedSubscription('merchant-conflict', 'trial', 10 * 86400000);
+    const base = {
+      clients: [{ id: 'shared-client', name: 'Original' }],
+      debts: [], payments: [], sales: [], purchases: [], expenses: [], products: []
+    };
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'users/merchant-conflict/comptivaData/main'), { db: base });
+    });
+
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    const source = html.slice(start, end).trim();
+    const mergeInVm = vm.runInNewContext('(function(){' + source + '; return krediThreeWayMergeDatabases;})()', {
+      krediEmptyDB: () => ({
+        clients: [], debts: [], payments: [], sales: [],
+        purchases: [], expenses: [], products: []
+      })
+    });
+    const merge = (...args) => JSON.parse(JSON.stringify(mergeInVm(...args)));
+
+    const dbA = testEnv.authenticatedContext('merchant-conflict', { device: 'A' }).firestore();
+    const dbB = testEnv.authenticatedContext('merchant-conflict', { device: 'B' }).firestore();
+    const refA = doc(dbA, 'users/merchant-conflict/comptivaData/main');
+    const refB = doc(dbB, 'users/merchant-conflict/comptivaData/main');
+    const localA = { ...base, clients: [{ id: 'shared-client', name: 'Edit A' }] };
+    const localB = { ...base, clients: [{ id: 'shared-client', name: 'Edit B' }] };
+
+    async function saveWithConflictCheck(firestore, ref, localCopy) {
+      return runTransaction(firestore, async transaction => {
+        const snapshot = await transaction.get(ref);
+        const result = merge(base, localCopy, snapshot.data().db);
+        if (result.conflicts.length) {
+          const error = new Error('sync-conflict');
+          error.code = 'sync-conflict';
+          throw error;
+        }
+        transaction.set(ref, {
+          db: result.data,
+          updatedAt: serverTimestamp()
+        });
+      });
+    }
+
+    const outcomes = await Promise.allSettled([
+      saveWithConflictCheck(dbA, refA, localA),
+      saveWithConflictCheck(dbB, refB, localB)
+    ]);
+    const successes = outcomes.filter(x => x.status === 'fulfilled');
+    const failures = outcomes.filter(x => x.status === 'rejected');
+    assert.equal(successes.length, 1, 'Exactly one conflicting edit should commit');
+    assert.equal(failures.length, 1, 'The competing edit must be surfaced as a conflict');
+
+    const finalSnapshot = await getDoc(doc(dbA, 'users/merchant-conflict/comptivaData/main'));
+    const finalName = finalSnapshot.data().db.clients[0].name;
+    assert.ok(['Edit A', 'Edit B'].includes(finalName));
+    assert.notEqual(finalName, 'Original');
+  });
+
   it('merges independent app records but currently gives local data priority for the same ID', async () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function krediMergeDatabases(');
