@@ -886,3 +886,40 @@ describe('COMPTIVA production cloud-save transaction guard', function () {
     assert.match(queue, /localStorage\.setItem\('comptiva_pending_'\+uid,'1'\)/);
   });
 });
+
+
+describe('COMPTIVA sync deletion semantics', function () {
+  function productionMerge() {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    assert.ok(start >= 0 && end > start, 'The production three-way merge must be present in index.html');
+    return vm.runInNewContext('(function(){' + html.slice(start, end).trim() + '; return krediThreeWayMergeDatabases;})()', {
+      krediEmptyDB: () => ({
+        clients: [], debts: [], payments: [], sales: [],
+        purchases: [], expenses: [], products: []
+      })
+    });
+  }
+
+  it('propagates a confirmed deletion of an identified record when the other device has not changed it', () => {
+    const merge = productionMerge();
+    const base = { clients: [{ id: 'client-1', name: 'To delete' }] };
+    const local = { clients: [] };
+    const remote = { clients: [{ id: 'client-1', name: 'To delete' }] };
+    const result = merge(base, local, remote);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.data.clients)), []);
+  });
+
+  it('keeps anonymous records from either device because they have no stable identity for safe deletion', () => {
+    const merge = productionMerge();
+    const base = { clients: [] };
+    const local = { clients: [] };
+    const remote = { clients: [{ name: 'Legacy anonymous row' }] };
+    const result = merge(base, local, remote);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
+    assert.equal(result.data.clients.length, 1);
+    assert.equal(result.data.clients[0].name, 'Legacy anonymous row');
+  });
+});
