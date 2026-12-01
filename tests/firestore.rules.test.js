@@ -934,7 +934,7 @@ describe('COMPTIVA stable identifiers for synchronizable records', function () {
     const handler = html.slice(start, end);
     const cases = [
       ['client', 'db.clients.push({id:id(\'C\')'],
-      ['sale', 'const sale={id:id(\'V\')'],
+      ['sale', "let sale={id:id('S')"],
       ['credit debt', "db.debts.push({id:id('D')"],
       ['payment', "db.payments.push({id:id('P')"],
       ['purchase', "const purchaseRecord={id:id('A')"],
