@@ -22,6 +22,27 @@ const assert = require('node:assert/strict');
 const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 let testEnv;
 
+describe('COMPTIVA backup restore safeguards', function () {
+  it('checks account identity and in-flight sync before replacing data, then resumes cloud sync after unlock', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function restoreData(event)');
+    const end = html.indexOf('function restoreSaleTypeValid(', start);
+    assert.ok(start >= 0 && end > start, 'The production restore handler must be present');
+    const restore = html.slice(start, end);
+    const accountGuard = restore.indexOf("if(STORE!==restoreStore||(krediUser?.uid||'')!==restoreUid)");
+    const syncGuard = restore.indexOf("if(krediSaveInFlight)throw new Error('cloud-save-in-progress')");
+    const lock = restore.indexOf('krediRestoreInProgress=true');
+    const archive = restore.indexOf("const preRestoreArchive=");
+    const replace = restore.indexOf('db={clients:restored.clients');
+    const save = restore.indexOf('if(!saveDB())');
+    const unlock = restore.indexOf('krediRestoreInProgress=false;krediQueueCloudSave()', save);
+    assert.ok(accountGuard >= 0 && syncGuard > accountGuard && lock > syncGuard,
+      'Account changes and in-flight cloud writes must block restoration before the restore lock');
+    assert.ok(archive > lock && replace > archive && save > replace && unlock > save,
+      'The pre-restore copy must be created before replacement, and cloud sync must resume only after local save and unlock');
+  });
+});
+
 describe('COMPTIVA account-scoped sync state', function () {
   it('keeps sync baselines and conflict records scoped to the captured account UID', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
