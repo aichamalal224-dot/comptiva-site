@@ -1644,6 +1644,20 @@ function krediQueueCloudSave(){
   if(krediRecoveryBlocked){krediCloudReady=false;krediStatus('Synchronisation bloquée : données locales à protéger avant toute écriture cloud.');return}
   if(!krediUser||krediApplyingCloud)return;
   const uid=krediUser.uid;
+  // Refuser les tentatives cloud lorsque le dernier état serveur connu est expiré/suspendu.
+  // Les règles Firestore restent l'autorité finale ; les données locales en attente sont conservées.
+  const subscriptionNow=Date.now();
+  const paidExpiry=subscription.cloudPaidUntil?Date.parse(subscription.cloudPaidUntil):NaN;
+  const trialExpiry=subscription.trialEnd?Date.parse(subscription.trialEnd):NaN;
+  const knownSubscriptionBlocked=subscription.cloudStatus==='expired'||subscription.cloudStatus==='suspended'||
+    (subscription.cloudStatus==='active'&&(!Number.isFinite(paidExpiry)||paidExpiry<=subscriptionNow))||
+    (subscription.cloudStatus==='trial'&&(!Number.isFinite(trialExpiry)||trialExpiry<=subscriptionNow));
+  if(knownSubscriptionBlocked){
+    krediLocalDirty=true;krediCloudReady=false;
+    try{localStorage.setItem('comptiva_pending_'+uid,'1')}catch(markerError){console.error('[COMPTIVA] Marqueur de synchronisation après expiration impossible.',markerError)}
+    krediStatus('Abonnement expiré ou suspendu : envoi Firebase bloqué. Les données locales en attente sont conservées ; renouvelle ou contacte le support.');
+    return;
+  }
   // Ne jamais envoyer une base locale incohérente vers Firestore, même si
   // une autre partie de l'interface l'a modifiée sans passer par saveForm().
   if(!krediRemoteDBIsStructurallyValid(db)||!krediRemoteDBIsFinanciallyValid(db)){
