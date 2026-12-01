@@ -1,0 +1,97 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isCreator() {
+      return signedIn()
+        && request.auth.uid == "ELopCSbMMrSTDEMCzNhchqonGci2";
+    }
+
+    // Vérifier si l'essai ou l'abonnement est encore valide.
+    function hasActiveSubscription(merchantUid) {
+      let sub = get(
+        /databases/$(database)/documents/merchantSubscriptions/$(merchantUid)
+      );
+
+      return sub.exists() && (
+        (
+          sub.data.status == 'trial'
+          && sub.data.trialEnd is timestamp
+          && request.time < sub.data.trialEnd
+        )
+        ||
+        (
+          sub.data.status in ['active', 'paid']
+          && sub.data.paidUntil is timestamp
+          && request.time < sub.data.paidUntil
+        )
+      );
+    }
+
+    // Données privées de chaque commerçant.
+    match /users/{userId}/{document=**} {
+      allow read: if signedIn()
+        && request.auth.uid == userId;
+
+      allow write: if signedIn()
+        && request.auth.uid == userId
+        && (isCreator() || hasActiveSubscription(userId));
+    }
+
+    // Annuaire des commerçants.
+    match /merchantDirectory/{merchantUid} {
+      allow read, delete: if isCreator();
+
+      allow create: if signedIn()
+        && request.auth.uid == merchantUid
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'displayName',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == merchantUid;
+
+      allow update: if signedIn()
+        && request.auth.uid == merchantUid
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly([
+            'email', 'displayName', 'updatedAt'
+          ])
+        && request.resource.data.uid == merchantUid;
+    }
+
+    // Abonnements des commerçants.
+    match /merchantSubscriptions/{merchantUid} {
+      allow read, write: if isCreator();
+
+      allow get: if signedIn()
+        && (request.auth.uid == merchantUid || isCreator());
+
+      // Création unique de l'essai gratuit de 14 jours.
+      allow create: if signedIn()
+        && request.auth.uid == merchantUid
+        && request.resource.data.keys().hasOnly([
+          'uid', 'status', 'trialStart', 'trialEnd',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'status', 'trialStart', 'trialEnd',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == merchantUid
+        && request.resource.data.status == 'trial'
+        && request.resource.data.trialStart == request.time
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.trialEnd > request.time
+        && request.resource.data.trialEnd
+          <= request.time + duration.value(14, 'd');
+
+      allow update, delete: if isCreator();
+    }
+  }
+}
