@@ -133,6 +133,48 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertSucceeds(getDoc(doc(creatorDb, 'merchantDirectory/merchant-a')));
   });
 
+  it('restricts subscription reads and prevents merchants from granting themselves paid status', async () => {
+    const merchantA = testEnv.authenticatedContext('merchant-a').firestore();
+    const merchantB = testEnv.authenticatedContext('merchant-b').firestore();
+    const creator = testEnv.authenticatedContext(CREATOR_UID).firestore();
+    await seedSubscription('merchant-a', 'trial', 10 * 86400000);
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'merchantSubscriptions/merchant-b'), {
+        uid: 'merchant-b',
+        status: 'paid',
+        paidUntil: Timestamp.fromMillis(Date.now() + 30 * 86400000)
+      });
+    });
+
+    await assertSucceeds(getDoc(doc(merchantA, 'merchantSubscriptions/merchant-a')));
+    await assertFails(getDoc(doc(merchantA, 'merchantSubscriptions/merchant-b')));
+    await assertFails(getDoc(doc(merchantB, 'merchantSubscriptions/merchant-a')));
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'merchantSubscriptions/merchant-a')));
+    await assertFails(getDoc(doc(merchantA, 'merchantSubscriptions')));
+    await assertFails(updateDoc(doc(merchantA, 'merchantSubscriptions/merchant-a'), {
+      status: 'paid',
+      paidUntil: Timestamp.fromMillis(Date.now() + 30 * 86400000)
+    }));
+    await assertFails(setDoc(doc(merchantA, 'merchantSubscriptions/merchant-a'), {
+      uid: 'merchant-a',
+      status: 'paid',
+      paidUntil: Timestamp.fromMillis(Date.now() + 30 * 86400000)
+    }));
+    await assertSucceeds(getDoc(doc(creator, 'merchantSubscriptions/merchant-b')));
+  });
+
+  it('rejects a trial end value that is not a Firestore timestamp', async () => {
+    const db = testEnv.authenticatedContext('merchant-invalid-trial').firestore();
+    await assertFails(setDoc(doc(db, 'merchantSubscriptions/merchant-invalid-trial'), {
+      uid: 'merchant-invalid-trial',
+      status: 'trial',
+      trialStart: serverTimestamp(),
+      trialEnd: 'in two weeks',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }));
+  });
+
   it('does not let the Creator bypass the UID boundary under users/{userId}', async () => {
     const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
     await testEnv.withSecurityRulesDisabled(async context => {
