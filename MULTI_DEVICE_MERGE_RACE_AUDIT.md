@@ -95,4 +95,21 @@ La transaction `krediQueueCloudSave()` utilise désormais cette fusion à trois 
 
 **Limites restantes :** aucune interface de résolution des conflits n'est encore intégrée ; un conflit réel conserve les deux copies et nécessite une intervention. Les lignes sans identifiant stable ne peuvent pas bénéficier d'une réplication fiable des suppressions. Les tests ajoutés extraient et exécutent la fonction pure de fusion réelle depuis `index.html`, mais ne pilotent pas encore le cycle Auth + snapshot + file de sauvegarde avec deux clients Emulator. Les essais physiques sur appareils restent à faire.
 
-Validation CI du code applicatif : workflow `46635700790` terminé avec succès (syntaxe et suite existante). La suite étendue des tests de fusion trois versions est en cours dans le workflow `46635818040` ; ne pas la considérer réussie avant sa conclusion.
+Validation CI du code applicatif : workflow `46635700790` terminé avec succès (syntaxe et suite existante). La suite étendue des tests de fusion trois versions a depuis été exécutée et validée ; voir la mise à jour ci-dessous.
+
+## Validation des tests de fusion à trois versions — 1er décembre 2026
+
+Le workflow GitHub Actions `46636083016`, commit `c8feca521611f53560db1522ea91bb36995a462e`, est terminé avec succès.
+
+Résultats vérifiés dans les journaux :
+- **16 tests réussis** dans Firebase Firestore Emulator ;
+- syntaxe de **2 blocs JavaScript inline** vérifiée ;
+- les sept tests de fusion à trois versions passent : édition locale seule, édition distante seule, éditions divergentes, suppression locale, suppression distante, ajouts indépendants et ajouts simultanés avec le même ID.
+
+Les avertissements `PERMISSION_DENIED` visibles dans les journaux sont les refus attendus par plusieurs tests négatifs des règles ; ils ne sont pas des échecs du workflow.
+
+**Ce que cette validation prouve :** la suite de règles candidate fonctionne sur l'émulateur pour les scénarios couverts, et la fonction pure `krediThreeWayMergeDatabases()` extraite de `index.html` passe les cas de fusion ciblés.
+
+**Ce qu'elle ne prouve pas :** le cycle réel de synchronisation Auth + listener Firestore + file transactionnelle `krediQueueCloudSave()` n'a pas encore été piloté par deux clients Emulator. Aucun test sur deux appareils physiques n'a été exécuté. La résolution des conflits n'a pas encore d'interface ; les lignes sans ID stable ne disposent pas d'une réplication fiable des suppressions.
+
+Le workflow ne déploie pas les règles candidates vers Firebase de production. Aucune modification de données de production, aucun merge vers `main` et aucun déploiement n'ont été effectués.
