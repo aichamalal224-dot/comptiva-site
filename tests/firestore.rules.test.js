@@ -227,7 +227,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const end = html.indexOf('async function krediInitFirebase()', start);
     assert.ok(start >= 0 && end > start, 'The production merge function must be present in index.html');
     const source = html.slice(start, end).trim().replace(/;$/, '');
-    const merge = vm.runInNewContext('(' + source + ')', { krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] }) });
+    const merge = vm.runInNewContext(source + '; krediThreeWayMergeDatabases', { krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] }) });
 
     const local = { clients: [{ id: 'same', name: 'Local edit' }, { id: 'local-only', name: 'Local' }] };
     const remote = { clients: [{ id: 'same', name: 'Remote edit' }, { id: 'remote-only', name: 'Remote' }] };
@@ -261,7 +261,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function krediStableStringify(');
     const end = html.indexOf('function krediMergeDatabases(', start);
-    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    const merge = vm.runInNewContext(html.slice(start, end).trim() + '; krediThreeWayMergeDatabases', {
       krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
     });
     const base = { clients: [{ id: 'c1', name: 'Base' }] };
@@ -274,7 +274,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function krediStableStringify(');
     const end = html.indexOf('function krediMergeDatabases(', start);
-    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    const merge = vm.runInNewContext(html.slice(start, end).trim() + '; krediThreeWayMergeDatabases', {
       krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
     });
     const base = { clients: [{ id: 'c1', name: 'Base' }] };
@@ -286,7 +286,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function krediStableStringify(');
     const end = html.indexOf('function krediMergeDatabases(', start);
-    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    const merge = vm.runInNewContext(html.slice(start, end).trim() + '; krediThreeWayMergeDatabases', {
       krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
     });
     const base = { clients: [{ id: 'c1', name: 'Base' }] };
@@ -299,7 +299,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function krediStableStringify(');
     const end = html.indexOf('function krediMergeDatabases(', start);
-    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    const merge = vm.runInNewContext(html.slice(start, end).trim() + '; krediThreeWayMergeDatabases', {
       krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
     });
     const base = { clients: [{ id: 'c1', name: 'Base' }] };
@@ -312,7 +312,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function krediStableStringify(');
     const end = html.indexOf('function krediMergeDatabases(', start);
-    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+    const merge = vm.runInNewContext(html.slice(start, end).trim() + '; krediThreeWayMergeDatabases', {
       krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
     });
     const base = { clients: [] };
