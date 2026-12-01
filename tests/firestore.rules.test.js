@@ -22,6 +22,22 @@ const assert = require('node:assert/strict');
 const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 let testEnv;
 
+describe('COMPTIVA account-scoped sync state', function () {
+  it('keeps sync baselines and conflict records scoped to the captured account UID', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediQueueCloudSave()');
+    const end = html.indexOf('async function krediTestAuthNetwork()', start);
+    assert.ok(start >= 0 && end > start, 'The production cloud-save queue must be present');
+    const queue = html.slice(start, end);
+    assert.match(queue, /const uid=krediUser\.uid/);
+    assert.match(queue, /collection\('users'\)\.doc\(uid\)/);
+    assert.match(queue, /'comptiva_sync_base_'\+uid/);
+    assert.match(queue, /'comptiva_sync_conflicts_'\+uid/);
+    assert.doesNotMatch(queue, /'comptiva_sync_base_'\+krediUser\.uid/);
+    assert.doesNotMatch(queue, /'comptiva_sync_conflicts_'\+krediUser\.uid/);
+  });
+});
+
 describe('COMPTIVA sync persistence safeguards', function () {
   it('persists the committed local database before advancing the sync baseline', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
