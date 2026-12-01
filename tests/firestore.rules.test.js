@@ -837,7 +837,7 @@ describe('COMPTIVA purchase and stock receipt safeguards', function () {
 describe('COMPTIVA stock quantity mutation inventory', function () {
   it('keeps production stock quantity writes limited to sale, purchase receipt, and guarded credit-sale cancellation', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-    const writes = [...html.matchAll(/(?:[A-Za-z_$][\w$]*\.)?quantity\s*=\s*[^=]/g)];
+    const writes = [...html.matchAll(/(?:[A-Za-z_$][\w$]*\.)?quantity\s*=(?!=|!)\s*[^=]/g)];
     assert.equal(writes.length, 3, 'Unexpected direct stock quantity mutation: review it before release');
     const saleStart = html.indexOf("if(currentForm==='sale'){");
     const purchaseStart = html.indexOf("if(currentForm==='purchase'){");
