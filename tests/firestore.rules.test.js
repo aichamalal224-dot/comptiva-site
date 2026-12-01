@@ -300,6 +300,31 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.notEqual(finalName, 'Original');
   });
 
+  it('flags deletion-versus-edit conflicts in either direction', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    assert.ok(start >= 0 && end > start, 'The production three-way merge must be present in index.html');
+    const source = html.slice(start, end).trim();
+    const merge = vm.runInNewContext('(function(){' + source + '; return krediThreeWayMergeDatabases;})()', {
+      krediEmptyDB: () => ({
+        clients: [], debts: [], payments: [], sales: [],
+        purchases: [], expenses: [], products: []
+      })
+    });
+    const base = { clients: [{ id: 'c1', name: 'Original' }] };
+    const localDelete = { clients: [] };
+    const remoteEdit = { clients: [{ id: 'c1', name: 'Remote edit' }] };
+    const localEdit = { clients: [{ id: 'c1', name: 'Local edit' }] };
+    const remoteDelete = { clients: [] };
+
+    const localDeleted = merge(base, localDelete, remoteEdit);
+    assert.deepEqual(JSON.parse(JSON.stringify(localDeleted.conflicts)), [{ table: 'clients', id: 'c1' }]);
+
+    const remoteDeleted = merge(base, localEdit, remoteDelete);
+    assert.deepEqual(JSON.parse(JSON.stringify(remoteDeleted.conflicts)), [{ table: 'clients', id: 'c1' }]);
+  });
+
   it('merges independent app records but currently gives local data priority for the same ID', async () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function krediMergeDatabases(');
