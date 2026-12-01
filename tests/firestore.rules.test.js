@@ -681,7 +681,7 @@ describe('COMPTIVA Firestore security rules', function () {
 
   it('keeps direct primary-store writes limited to saveDB and sync/session persistence paths', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-    const directWrites = [...html.matchAll(/localStorage\\.setItem\\(STORE,/g)];
+    const directWrites = [...html.matchAll(/localStorage\.setItem\(STORE,/g)];
     assert.equal(directWrites.length, 4, 'Only saveDB, incoming cloud snapshot, confirmed cloud commit, and sign-out may write the primary store directly');
     const saveStart = html.indexOf('function saveDB()');
     const saveEnd = html.indexOf('function id(', saveStart);
