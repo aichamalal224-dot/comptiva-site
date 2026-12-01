@@ -1617,7 +1617,7 @@ function krediQueueCloudSave(){
       // Reprendre un snapshot différé uniquement après la fin de la transaction.
       if(krediSnapshotDeferred&&krediUser&&krediUser.uid===uid){
         krediSnapshotDeferred=false;
-        ref.get({source:'server'}).then(snap=>{if(krediSnapshotHandler&&krediUser&&krediUser.uid===uid)return krediSnapshotHandler(snap)}).catch(snapshotError=>{
+        krediStore.collection('users').doc(uid).collection('comptivaData').doc('main').get({source:'server'}).then(snap=>{if(krediSnapshotHandler&&krediUser&&krediUser.uid===uid)return krediSnapshotHandler(snap)}).catch(snapshotError=>{
           krediCloudReady=false;krediLocalDirty=true;
           try{localStorage.setItem('comptiva_pending_'+uid,'1')}catch(markerError){console.error('[COMPTIVA] Marqueur conservé impossible après reprise snapshot.',markerError)}
           console.warn('[COMPTIVA] Relecture serveur après transaction différée impossible ; synchronisation conservée en attente.',snapshotError);
