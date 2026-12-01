@@ -8,6 +8,8 @@ const {
 const {
   doc,
   getDoc,
+  getDocs,
+  collection,
   setDoc,
   updateDoc,
   serverTimestamp,
@@ -150,7 +152,7 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(merchantA, 'merchantSubscriptions/merchant-b')));
     await assertFails(getDoc(doc(merchantB, 'merchantSubscriptions/merchant-a')));
     await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'merchantSubscriptions/merchant-a')));
-    await assertFails(getDoc(doc(merchantA, 'merchantSubscriptions')));
+    await assertFails(getDocs(collection(merchantA, 'merchantSubscriptions')));
     await assertFails(updateDoc(doc(merchantA, 'merchantSubscriptions/merchant-a'), {
       status: 'paid',
       paidUntil: Timestamp.fromMillis(Date.now() + 30 * 86400000)
