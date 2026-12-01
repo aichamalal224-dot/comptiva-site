@@ -11,8 +11,10 @@ const {
   setDoc,
   updateDoc,
   serverTimestamp,
-  Timestamp
+  Timestamp,
+  runTransaction
 } = require('firebase/firestore');
+const assert = require('node:assert/strict');
 
 const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 let testEnv;
@@ -123,6 +125,41 @@ describe('COMPTIVA Firestore security rules', function () {
       await setDoc(doc(context.firestore(), 'users/merchant-a/comptivaData/main'), { db: { clients: [] } });
     });
     await assertFails(getDoc(doc(creatorDb, 'users/merchant-a/comptivaData/main')));
+  });
+
+  it('keeps independent records when two devices save concurrently through transactions', async () => {
+    await seedSubscription('merchant-sync', 'trial', 10 * 86400000);
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'users/merchant-sync/comptivaData/main'), {
+        db: { clients: [], sales: [] }
+      });
+    });
+
+    const dbA = testEnv.authenticatedContext('merchant-sync', { device: 'A' }).firestore();
+    const dbB = testEnv.authenticatedContext('merchant-sync', { device: 'B' }).firestore();
+    const refA = doc(dbA, 'users/merchant-sync/comptivaData/main');
+    const refB = doc(dbB, 'users/merchant-sync/comptivaData/main');
+
+    async function saveFromDevice(ref, row) {
+      return runTransaction(ref.firestore, async transaction => {
+        const snapshot = await transaction.get(ref);
+        const remote = snapshot.data().db;
+        const byId = new Map((remote.clients || []).map(item => [item.id, item]));
+        byId.set(row.id, row);
+        const merged = { ...remote, clients: [...byId.values()] };
+        transaction.set(ref, { db: merged, updatedAt: serverTimestamp() });
+        return merged;
+      });
+    }
+
+    await Promise.all([
+      saveFromDevice(refA, { id: 'client-from-A', name: 'Client A' }),
+      saveFromDevice(refB, { id: 'client-from-B', name: 'Client B' })
+    ]);
+
+    const finalSnapshot = await getDoc(doc(dbA, 'users/merchant-sync/comptivaData/main'));
+    const ids = finalSnapshot.data().db.clients.map(item => item.id).sort();
+    assert.deepEqual(ids, ['client-from-A', 'client-from-B']);
   });
 
   it('denies access to unrelated paths by default', async () => {
