@@ -73,3 +73,10 @@ Le workflow GitHub Actions `46629281981` sur le commit `5d39deb42ffc9b38722aac46
 **Limite importante de la preuve :** le test de concurrence restant dans `tests/firestore.rules.test.js` utilise une fonction de test qui effectue des transactions sur le document. Il vérifie les permissions des règles et le comportement de transactions Firestore, mais n'appelle pas la fonction applicative `krediQueueCloudSave()`. Le test de fusion exécute seulement la fonction pure `krediMergeDatabases()`, pas l'ensemble du cycle Auth + listener + file d'écriture. Il serait donc inexact de dire que la synchronisation réelle de l'application à deux appareils est déjà testée.
 
 Le code actuel relit le document serveur dans une transaction, fusionne puis écrit ; les snapshots reçus pendant la transaction sont différés puis relus depuis le serveur. Les risques de conflit sur un même ID et de suppression restent ouverts. Aucun test de bout en bout à deux sessions Emulator ni test sur deux appareils physiques n'a encore été exécuté.
+
+
+## Rectification du correctif de conflit — 1er décembre 2026
+
+Le blocage automatique fondé uniquement sur une différence entre copie locale et copie distante a été retiré. Sans copie de base commune (dernier état confirmé synchronisé), cette comparaison ne permet pas de savoir si la version distante est une ancienne version normale ou une modification concurrente indépendante. Le blocage pouvait donc empêcher une modification hors ligne légitime de se synchroniser.
+
+La branche revient au mécanisme transactionnel de fusion précédent, avec priorité locale en cas de même identifiant. Ce comportement conserve les ajouts indépendants, mais **ne résout pas les conflits de modifications concurrentes**. La résolution correcte exige un état de base versionné par appareil ou un journal de mutations avec versions/identifiants idempotents, puis un test à deux sessions Emulator. Aucune politique automatique de fusion de ventes, paiements ou dettes ne doit être ajoutée sans cette base.
