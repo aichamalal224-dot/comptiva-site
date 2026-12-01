@@ -1529,7 +1529,7 @@ async function krediInitFirebase(){try{
         return;
       }
       let snapshotPendingMarker=null,snapshotPendingReadFailed=false;try{snapshotPendingMarker=localStorage.getItem('comptiva_pending_'+activeUid)}catch(storageError){snapshotPendingReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur avant fusion impossible ; priorité aux données locales.',storageError)}const hasPending=!!(krediLocalDirty||snapshotPendingMarker==='1'||snapshotPendingReadFailed);if(snapshotPendingReadFailed)krediLocalDirty=true;
-      let merged;
+      let merged,snapshotBaselineWriteFailed=false;
       if(hasPending){
         let baseData=krediEmptyDB();
         try{const rawBase=localStorage.getItem('comptiva_sync_base_'+activeUid);if(rawBase){const parsedBase=JSON.parse(rawBase);if(krediRemoteDBIsStructurallyValid(parsedBase)&&krediRemoteDBIsFinanciallyValid(parsedBase))baseData=parsedBase;}}catch(baseError){console.warn('[COMPTIVA] Base de synchronisation indisponible ; fusion conservatrice.',baseError)}
@@ -1565,7 +1565,7 @@ async function krediInitFirebase(){try{
           // du snapshot reçu. Sinon un échec STORE laisserait une base en avance
           // sur les données locales et pourrait masquer une divergence au prochain démarrage.
           try{localStorage.setItem('comptiva_sync_base_'+activeUid,JSON.stringify(remoteData))}
-          catch(baseWriteError){console.warn('[COMPTIVA] Base de synchronisation non mémorisée après réception locale.',baseWriteError)}
+          catch(baseWriteError){snapshotBaselineWriteFailed=true;console.warn('[COMPTIVA] Base de synchronisation non mémorisée après réception locale.',baseWriteError)}
         }
         try{renderAll()}catch(renderError){
           console.error('[COMPTIVA] Données synchronisées localement, mais affichage non actualisé :',renderError);
@@ -1579,6 +1579,12 @@ async function krediInitFirebase(){try{
         return;
       }finally{
         krediApplyingCloud=false;
+      }
+      if(snapshotBaselineWriteFailed){
+        krediCloudReady=false;krediLocalDirty=true;
+        try{localStorage.setItem('comptiva_pending_'+activeUid,'1')}catch(markerError){console.error('[COMPTIVA] Marqueur de synchronisation impossible après échec de la base.',markerError)}
+        krediStatus('Données locales enregistrées, mais la référence de synchronisation n’a pas pu être sauvegardée. Synchronisation suspendue pour éviter un écrasement.');
+        return;
       }
       if(!snap.exists||mergedText!==remoteText){
         krediStatus('Envoi des données locales vers Firebase…');
