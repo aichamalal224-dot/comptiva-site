@@ -22,6 +22,24 @@ const assert = require('node:assert/strict');
 const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 let testEnv;
 
+describe('COMPTIVA sync persistence safeguards', function () {
+  it('persists the committed local database before advancing the sync baseline', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediQueueCloudSave()');
+    const end = html.indexOf('async function krediTestAuthNetwork()', start);
+    assert.ok(start >= 0 && end > start, 'The production cloud-save queue must be present');
+    const queue = html.slice(start, end);
+    const branchStart = queue.indexOf('if(JSON.stringify(db)===payload)');
+    const branchEnd = queue.indexOf('}else{', branchStart);
+    assert.ok(branchStart >= 0 && branchEnd > branchStart, 'The unchanged-local-payload branch must be present');
+    const branch = queue.slice(branchStart, branchEnd);
+    const localCommitWrite = branch.indexOf("localStorage.setItem(STORE,JSON.stringify(committedDB))");
+    const baselineWrite = branch.indexOf("localStorage.setItem('comptiva_sync_base_'+uid,committedText)");
+    assert.ok(localCommitWrite >= 0 && baselineWrite > localCommitWrite,
+      'The sync baseline must not advance before the confirmed database is persisted locally');
+  });
+});
+
 describe('COMPTIVA Firestore security rules', function () {
   this.timeout(30000);
 
