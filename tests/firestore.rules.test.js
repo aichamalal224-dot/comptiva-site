@@ -833,3 +833,30 @@ describe('COMPTIVA purchase and stock receipt safeguards', function () {
     assert.match(submit, /form\.dataset\.comptivaSaving==='1'\)return/);
   });
 });
+
+describe('COMPTIVA stock quantity mutation inventory', function () {
+  it('keeps production stock quantity writes limited to sale, purchase receipt, and guarded credit-sale cancellation', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const writes = [...html.matchAll(/(?:[A-Za-z_$][\\w$]*\\.)?quantity\\s*=\\s*[^=]/g)];
+    assert.equal(writes.length, 3, 'Unexpected direct stock quantity mutation: review it before release');
+    const saleStart = html.indexOf("if(currentForm==='sale'){");
+    const purchaseStart = html.indexOf("if(currentForm==='purchase'){");
+    const cancelStart = html.indexOf('function comptivaCancelUnpaidCreditSale(');
+    const cancelEnd = html.indexOf('function cancelUnpaidCreditSale(', cancelStart);
+    assert.ok(saleStart >= 0 && purchaseStart > saleStart && cancelStart > purchaseStart && cancelEnd > cancelStart);
+    const sale = html.slice(saleStart, purchaseStart);
+    const purchase = html.slice(purchaseStart, html.indexOf("if(currentForm==='expense'){", purchaseStart));
+    const cancel = html.slice(cancelStart, cancelEnd);
+    assert.match(sale, /nextUnits<0/);
+    assert.match(sale, /stockProduct\\.quantity=nextStock/);
+    assert.match(purchase, /Number\\.isSafeInteger\\(nextUnits\\)/);
+    assert.match(purchase, /matchedProduct\\.quantity=nextUnits\\/100/);
+    assert.match(cancel, /matches\\.length!==1/);
+    assert.match(cancel, /product\\.quantity=restored\\/100/);
+    assert.match(cancel, /sale\\.cancelledAt=timestamp/);
+    const cancelUiStart = cancelEnd;
+    const cancelUiEnd = html.indexOf('function ', cancelUiStart + 10);
+    const cancelUi = html.slice(cancelUiStart, cancelUiEnd > cancelUiStart ? cancelUiEnd : cancelUiStart + 5000);
+    assert.match(cancelUi, /if\\(!saveDB\\(\\)\\)\\{db=previousDB/);
+  });
+});
