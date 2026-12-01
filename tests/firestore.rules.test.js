@@ -239,6 +239,90 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.equal(byId.get('same').name, 'Local edit');
   });
 
+
+  it('three-way sync keeps local-only edits when the server still matches the base', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    assert.ok(start >= 0 && end > start, 'The production three-way merge must be present in index.html');
+    const source = html.slice(start, end).trim();
+    const merge = vm.runInNewContext('(' + source + ')', {
+      krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
+    });
+    const base = { clients: [{ id: 'c1', name: 'Base' }] };
+    const local = { clients: [{ id: 'c1', name: 'Local edit' }] };
+    const remote = { clients: [{ id: 'c1', name: 'Base' }] };
+    const result = merge(base, local, remote);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
+    assert.equal(result.data.clients[0].name, 'Local edit');
+  });
+
+  it('three-way sync takes server-only edits when the local copy matches the base', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+      krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
+    });
+    const base = { clients: [{ id: 'c1', name: 'Base' }] };
+    const result = merge(base, base, { clients: [{ id: 'c1', name: 'Server edit' }] });
+    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
+    assert.equal(result.data.clients[0].name, 'Server edit');
+  });
+
+  it('three-way sync flags divergent edits to the same record', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+      krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
+    });
+    const base = { clients: [{ id: 'c1', name: 'Base' }] };
+    const result = merge(base, { clients: [{ id: 'c1', name: 'Local edit' }] }, { clients: [{ id: 'c1', name: 'Server edit' }] });
+    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), [{ table: 'clients', id: 'c1' }]);
+  });
+
+  it('three-way sync propagates a local deletion when the server is unchanged', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+      krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
+    });
+    const base = { clients: [{ id: 'c1', name: 'Base' }] };
+    const result = merge(base, { clients: [] }, base);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
+    assert.equal(result.data.clients.length, 0);
+  });
+
+  it('three-way sync preserves a server deletion when the local copy is unchanged', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+      krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
+    });
+    const base = { clients: [{ id: 'c1', name: 'Base' }] };
+    const result = merge(base, base, { clients: [] });
+    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
+    assert.equal(result.data.clients.length, 0);
+  });
+
+  it('three-way sync unions independent additions and detects simultaneous additions with the same ID', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediStableStringify(');
+    const end = html.indexOf('function krediMergeDatabases(', start);
+    const merge = vm.runInNewContext('(' + html.slice(start, end).trim() + ')', {
+      krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
+    });
+    const base = { clients: [] };
+    const independent = merge(base, { clients: [{ id: 'local', name: 'L' }] }, { clients: [{ id: 'remote', name: 'R' }] });
+    assert.deepEqual(JSON.parse(JSON.stringify(independent.conflicts)), []);
+    assert.deepEqual(independent.data.clients.map(row => row.id).sort(), ['local', 'remote']);
+    const collision = merge(base, { clients: [{ id: 'same', name: 'L' }] }, { clients: [{ id: 'same', name: 'R' }] });
+    assert.deepEqual(JSON.parse(JSON.stringify(collision.conflicts)), [{ table: 'clients', id: 'same' }]);
+  });
+
   it('denies access to unrelated paths by default', async () => {
     const db = testEnv.authenticatedContext('merchant-a').firestore();
     await assertFails(getDoc(doc(db, 'organizations/org-a')));
