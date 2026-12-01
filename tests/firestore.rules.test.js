@@ -771,3 +771,33 @@ describe('COMPTIVA cancelled and paid sale actions', function () {
     assert.match(render, /shareSaleReceipt\(/);
   });
 });
+
+
+describe('COMPTIVA cancelled debt repayment safeguards', function () {
+  it('excludes cancelled and zero-balance debts from the repayment form', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf("if(kind==='payment'){");
+    const end = html.indexOf("document.getElementById('formTitle')", start);
+    assert.ok(start >= 0 && end > start, 'The repayment form builder must exist');
+    const form = html.slice(start, end);
+    assert.match(form, /balance\(d\)>0/);
+    assert.match(form, /debts\.map\(d=>/);
+  });
+
+  it('validates the debt ledger and remaining balance again before accepting a repayment', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf("if(currentForm==='payment'){");
+    const end = html.indexOf("\nif(!saveDB())", start);
+    assert.ok(start >= 0 && end > start, 'The repayment submit handler must exist');
+    const handler = html.slice(start, end);
+    assert.match(handler, /debtLedger\(d\)/);
+    assert.match(handler, /if\(!ledger\.valid\)/);
+    assert.match(handler, /if\(amount>remaining\)/);
+    assert.match(handler, /db\.payments\.push\(/);
+    const ledgerStart = html.indexOf('function debtLedger(d)');
+    const ledgerEnd = html.indexOf('function paymentLedgerSummary(', ledgerStart);
+    const ledger = html.slice(ledgerStart, ledgerEnd);
+    assert.match(ledger, /if\(d\.cancelledAt\)\{if\(history\.length\)return\{valid:false/);
+    assert.match(ledger, /return\{valid:true,paid:0,remaining:0\}/);
+  });
+});
