@@ -574,4 +574,48 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(db, 'organizations/org-a')));
     await assertFails(setDoc(doc(db, 'organizations/org-a'), { ownerUid: 'merchant-a' }));
   });
+
+  it('loads a paid subscription only from a matching Firebase record with a valid server expiry', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediApplyCloudTrial(data)');
+    const end = html.indexOf('async function krediLoadMerchantSubscription()', start);
+    assert.ok(start >= 0 && end > start, 'The production Firebase subscription reader must be present');
+    const source = html.slice(start, end);
+    const context = {
+      subscription: { trialStart: 'old-start', trialEnd: 'old-end', cloudStatus: 'trial' },
+      krediUser: { uid: 'merchant-paid' },
+      saveSubscription: () => true,
+      krediStatus: () => {},
+      console
+    };
+    vm.runInNewContext(source + '; this.applySubscription = krediApplyCloudTrial;', context);
+    const accepted = context.applySubscription({
+      uid: 'merchant-paid',
+      status: 'paid',
+      paidUntil: '2099-12-31T23:59:59.000Z'
+    });
+    assert.equal(accepted, true);
+    assert.equal(context.subscription.cloudStatus, 'active');
+    assert.equal(context.subscription.cloudPaidUntil, '2099-12-31T23:59:59.000Z');
+    assert.equal(context.subscription.trialStart, null);
+  });
+
+  it('does not accept a paid status without a valid expiry or from another UID', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediApplyCloudTrial(data)');
+    const end = html.indexOf('async function krediLoadMerchantSubscription()', start);
+    const context = {
+      subscription: { trialStart: 'keep-start', trialEnd: 'keep-end', cloudStatus: 'trial' },
+      krediUser: { uid: 'merchant-a' },
+      saveSubscription: () => true,
+      krediStatus: () => {},
+      console
+    };
+    vm.runInNewContext(html.slice(start, end) + '; this.applySubscription = krediApplyCloudTrial;', context);
+    assert.equal(context.applySubscription({ uid: 'merchant-a', status: 'active' }), null);
+    assert.equal(context.subscription.cloudStatus, 'trial');
+    assert.equal(context.applySubscription({ uid: 'merchant-b', status: 'paid', paidUntil: '2099-12-31T23:59:59.000Z' }), null);
+    assert.equal(context.subscription.cloudStatus, 'trial');
+  });
+
 });
