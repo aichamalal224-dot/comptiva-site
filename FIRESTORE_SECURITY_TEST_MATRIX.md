@@ -97,3 +97,18 @@ Le code `startTrial()` calcule actuellement `trialEnd` avec `new Date()` sur l'a
 Les sept tests couvrent : lecture privée par UID, refus inter-comptes, écriture avec abonnement actif et refus après expiration, création d'un essai limité à 14 jours, interdiction de modifier son propre abonnement, accès à l'annuaire, refus par défaut sur les chemins non déclarés et conservation de deux ajouts indépendants lors de sauvegardes transactionnelles concurrentes depuis deux clients Emulator.
 
 **Limites :** ces tests valident le fichier candidat dans l'émulateur, pas les règles actuellement publiées dans le projet Firebase. Ils ne testent pas encore les droits patron/vendeur/magasins ni les opérations multi-documents transactionnelles. Aucune règle de production n'a été publiée.
+
+
+## Renforcement complémentaire — annuaire commerçant
+
+Le 1er décembre 2026, les règles candidates `merchantDirectory/{merchantUid}` ont été durcies :
+- UID du document obligatoirement égal à l'UID authentifié ;
+- `email`, `displayName` et `updatedAt` obligatoires à la création ;
+- types chaîne vérifiés pour l'e-mail et le nom affiché ;
+- `updatedAt` doit correspondre à `request.time` à la création et à chaque mise à jour ;
+- `createdAt`, lorsqu'il est fourni, doit également être un horodatage serveur ;
+- mise à jour limitée à `email`, `displayName` et `updatedAt`.
+
+Le code d'inscription existant `krediTrackMerchant()` écrit précisément `uid`, `email`, `displayName` et `updatedAt` avec `serverTimestamp()`, ce qui est compatible avec ces contraintes.
+
+Des tests négatifs supplémentaires couvrent l'usurpation d'UID, l'horodatage falsifié et l'absence de champ obligatoire. Le passage CI correspondant est en cours ; ne pas considérer ces nouveaux tests comme réussis avant la fin du workflow.
