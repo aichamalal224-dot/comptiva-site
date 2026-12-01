@@ -961,6 +961,18 @@ assert.equal(fractionalTransferReceipt.remainingToAccountFor, 1.2,
   'decimal partial receipt computes remaining quantity without float drift');
 assert.equal(fractionalTransferReceipt.resultingStockQuantity, 10.2,
   'only accepted decimal quantity is added to destination stock');
+
+const impossibleCalendarReceipt = validateStockTransferReceiptEvent(
+  bundle, 'seller-B',
+  { ...dispatchedTransfer, createdAt: '2026-02-28T13:00:00.000Z',
+    dispatchedAt: '2026-02-28T14:01:00.000Z', quantity: 1 },
+  { ...partialReceipt1, id: 'receipt-impossible-date',
+    idempotencyKey: 'receipt-impossible-date-key', quantity: 1,
+    acceptedQuantity: 1, refusedQuantity: 0, damagedQuantity: 0,
+    receivedAt: '2026-02-30T14:02:00.000Z' },
+  [], destinationStockSnapshot, '2026-03-02T14:03:00.000Z');
+assert.equal(impossibleCalendarReceipt.reason, 'invalid_receipt_timestamp',
+  'partial receipt event rejects impossible calendar dates instead of accepting Date.parse normalization');
 const receiptMovement = {
   id: 'receipt-move-1', idempotencyKey: 'receipt-move-key-1',
   movementType: 'transfer_receipt', operationId: partialReceipt1.id,
