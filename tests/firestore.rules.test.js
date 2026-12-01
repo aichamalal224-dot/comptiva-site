@@ -116,6 +116,25 @@ describe('COMPTIVA snapshot persistence safeguards', function () {
   });
 });
 
+describe('COMPTIVA local subscription write lock', function () {
+  it('blocks local commercial saves for known expired/suspended subscriptions but permits restore flow', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const helperStart = html.indexOf('function krediKnownSubscriptionBlocksLocalWrites()');
+    const saveStart = html.indexOf('function saveDB()', helperStart);
+    const saveEnd = html.indexOf('function id(', saveStart);
+    assert.ok(helperStart >= 0 && saveStart > helperStart && saveEnd > saveStart);
+    const helper = html.slice(helperStart, saveStart);
+    const save = html.slice(saveStart, saveEnd);
+    assert.match(helper, /cloudStatus==='expired'/);
+    assert.match(helper, /cloudStatus==='suspended'/);
+    assert.match(helper, /cloudStatus==='active'/);
+    assert.match(helper, /cloudStatus==='trial'/);
+    assert.match(save, /!krediRestoreInProgress&&!krediIsCreator\(\)&&krediKnownSubscriptionBlocksLocalWrites\(\)/);
+    assert.ok(save.indexOf('return false') < save.indexOf('localStorage.setItem(STORE'));
+    assert.match(save, /données déjà présentes sur cet appareil sont conservées/);
+  });
+});
+
 describe('COMPTIVA subscription cloud-write guard', function () {
   it('blocks cloud sync for known expired or suspended subscriptions while preserving the pending marker', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
