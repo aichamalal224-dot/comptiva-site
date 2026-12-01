@@ -860,3 +860,29 @@ describe('COMPTIVA stock quantity mutation inventory', function () {
     assert.match(cancelUi, /if\(!saveDB\(\)\)\{db=previousDB/);
   });
 });
+
+
+describe('COMPTIVA production cloud-save transaction guard', function () {
+  it('uses the production three-way merge and refuses to write when the same record conflicts', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediQueueCloudSave()');
+    const end = html.indexOf('async function krediTestAuthNetwork()', start);
+    assert.ok(start >= 0 && end > start, 'The production cloud-save queue must be present');
+    const queue = html.slice(start, end);
+    const transactionStart = queue.indexOf('krediStore.runTransaction(async transaction=>');
+    const transactionEnd = queue.indexOf('});', transactionStart);
+    const transaction = queue.slice(transactionStart, transactionEnd + 3);
+    const merge = transaction.indexOf('krediThreeWayMergeDatabases(syncBase,JSON.parse(payload),serverData)');
+    const conflict = transaction.indexOf('if(threeWay.conflicts.length)');
+    const abort = transaction.indexOf("throw new Error('sync-conflict:");
+    const validate = transaction.indexOf('krediRemoteDBIsStructurallyValid(merged)');
+    const write = transaction.indexOf('transaction.set(ref,{db:merged');
+    assert.ok(transactionStart >= 0 && transactionEnd > transactionStart,
+      'The production Firestore transaction callback must be identifiable');
+    assert.ok(merge >= 0 && conflict > merge && abort > conflict && validate > abort && write > validate,
+      'The actual application transaction must merge against the server, abort on conflict, validate, and only then write');
+    assert.match(transaction, /transaction\.get\(ref\)/);
+    assert.match(queue, /localStorage\.setItem\('comptiva_sync_conflicts_'\+uid,JSON\.stringify\(threeWay\.conflicts\)\)/);
+    assert.match(queue, /localStorage\.setItem\('comptiva_pending_'\+uid,'1'\)/);
+  });
+});
