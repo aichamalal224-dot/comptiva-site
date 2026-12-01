@@ -102,6 +102,7 @@ service cloud.firestore {
         && request.resource.data.trialStart == request.time
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
+        && request.resource.data.trialEnd is timestamp
         && request.resource.data.trialEnd > request.time
         && request.resource.data.trialEnd
           <= request.time + duration.value(14, 'd');
