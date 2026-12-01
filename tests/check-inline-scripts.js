@@ -14,7 +14,7 @@ for (let i = 0; i < scripts.length; i++) {
 }
 if (!checked) throw new Error('No inline JavaScript blocks were checked.');
 
-const timestampHelper = html.match(/function comptivaIsValidIsoTimestamp\\(value\\)\\{[^}]*\\}/);
+const timestampHelper = html.match(/function comptivaIsValidIsoTimestamp\(value\)\{[^}]*\}/);
 if (!timestampHelper) throw new Error('COMPTIVA cancellation timestamp validator is missing.');
 const timestampContext = {};
 vm.runInNewContext(timestampHelper[0] + '; this.validateTimestamp = comptivaIsValidIsoTimestamp;', timestampContext);
