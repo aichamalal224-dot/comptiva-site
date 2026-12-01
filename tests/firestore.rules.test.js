@@ -754,3 +754,20 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.match(ledger, /if\(history\.length\)return\{valid:false/);
   });
 });
+
+
+describe('COMPTIVA cancelled and paid sale actions', function () {
+  it('keeps cancelled sales in history without receipt/share actions and offers cancellation only for unpaid credit', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function renderSales(){');
+    const end = html.indexOf('function renderStock(){', start);
+    assert.ok(start >= 0 && end > start, 'The production sales renderer must exist');
+    const render = html.slice(start, end);
+    assert.match(render, /s\.cancelledAt\?/);
+    assert.match(render, /Historique conservé/);
+    assert.match(render, /s\.saleType==='credit'&&Number\(s\.paidAmount\)===0/);
+    assert.doesNotMatch(render, /s\.cancelledAt\?[^:]*printReceipt/);
+    assert.match(render, /printReceipt\(/);
+    assert.match(render, /shareSaleReceipt\(/);
+  });
+});
