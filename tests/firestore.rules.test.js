@@ -114,7 +114,21 @@ describe('COMPTIVA Firestore security rules', function () {
     }));
     await assertFails(getDoc(doc(merchantDb, 'merchantDirectory/merchant-a')));
     await assertFails(updateDoc(doc(otherDb, 'merchantDirectory/merchant-a'), {
-      displayName: 'Usurpation'
+      displayName: 'Usurpation',
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
+      uid: 'merchant-b',
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
+      displayName: 'Horodatage falsifié',
+      updatedAt: Timestamp.fromMillis(Date.now() - 60000)
+    }));
+    await assertFails(setDoc(doc(otherDb, 'merchantDirectory/merchant-b'), {
+      uid: 'merchant-b',
+      email: 'merchant-b@example.test',
+      updatedAt: serverTimestamp()
     }));
     await assertSucceeds(getDoc(doc(creatorDb, 'merchantDirectory/merchant-a')));
   });
