@@ -31,13 +31,18 @@ describe('COMPTIVA backup restore safeguards', function () {
     const restore = html.slice(start, end);
     const accountGuard = restore.indexOf("if(STORE!==restoreStore||(krediUser?.uid||'')!==restoreUid)");
     const syncGuard = restore.indexOf("if(krediSaveInFlight)throw new Error('cloud-save-in-progress')");
+    const baselineGuard = restore.indexOf("localStorage.getItem('comptiva_sync_base_'+restoreUid)");
+    const baselineValidation = restore.indexOf("!krediRemoteDBIsStructurallyValid(restoreBase)||!krediRemoteDBIsFinanciallyValid(restoreBase)");
+    const confirmation = restore.indexOf("if(!confirm(");
     const lock = restore.indexOf('krediRestoreInProgress=true');
     const archive = restore.indexOf("const preRestoreArchive=");
     const replace = restore.indexOf('db={clients:restored.clients');
     const save = restore.indexOf('if(!saveDB())');
     const unlock = restore.indexOf('krediRestoreInProgress=false;krediQueueCloudSave()', save);
-    assert.ok(accountGuard >= 0 && syncGuard > accountGuard && lock > syncGuard,
-      'Account changes and in-flight cloud writes must block restoration before the restore lock');
+    assert.ok(accountGuard >= 0 && syncGuard > accountGuard && baselineGuard > syncGuard &&
+      baselineValidation > baselineGuard && confirmation > baselineValidation && lock > confirmation,
+      'Account identity, in-flight writes, and a valid account-scoped sync baseline must be checked before confirmation and mutation');
+    assert.match(restore, /restore-sync-base-unavailable/);
     assert.ok(archive > lock && replace > archive && save > replace && unlock > save,
       'The pre-restore copy must be created before replacement, and cloud sync must resume only after local save and unlock');
   });
