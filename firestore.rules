@@ -55,7 +55,17 @@ service cloud.firestore {
           'uid', 'email', 'displayName',
           'createdAt', 'updatedAt'
         ])
-        && request.resource.data.uid == merchantUid;
+        && request.resource.data.keys().hasAll([
+          'uid', 'email', 'displayName', 'updatedAt'
+        ])
+        && request.resource.data.uid == merchantUid
+        && request.resource.data.email is string
+        && request.resource.data.displayName is string
+        && request.resource.data.updatedAt == request.time
+        && (
+          !('createdAt' in request.resource.data)
+          || request.resource.data.createdAt == request.time
+        );
 
       allow update: if signedIn()
         && request.auth.uid == merchantUid
@@ -63,7 +73,10 @@ service cloud.firestore {
           .affectedKeys().hasOnly([
             'email', 'displayName', 'updatedAt'
           ])
-        && request.resource.data.uid == merchantUid;
+        && request.resource.data.uid == merchantUid
+        && request.resource.data.email is string
+        && request.resource.data.displayName is string
+        && request.resource.data.updatedAt == request.time;
     }
 
     // Abonnements des commerçants.
