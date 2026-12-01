@@ -80,3 +80,19 @@ Le code actuel relit le document serveur dans une transaction, fusionne puis éc
 Le blocage automatique fondé uniquement sur une différence entre copie locale et copie distante a été retiré. Sans copie de base commune (dernier état confirmé synchronisé), cette comparaison ne permet pas de savoir si la version distante est une ancienne version normale ou une modification concurrente indépendante. Le blocage pouvait donc empêcher une modification hors ligne légitime de se synchroniser.
 
 La branche revient au mécanisme transactionnel de fusion précédent, avec priorité locale en cas de même identifiant. Ce comportement conserve les ajouts indépendants, mais **ne résout pas les conflits de modifications concurrentes**. La résolution correcte exige un état de base versionné par appareil ou un journal de mutations avec versions/identifiants idempotents, puis un test à deux sessions Emulator. Aucune politique automatique de fusion de ventes, paiements ou dettes ne doit être ajoutée sans cette base.
+
+
+## Correctif de fusion à trois versions — 1er décembre 2026
+
+Une base de synchronisation par compte (`comptiva_sync_base_<uid>`) est maintenant conservée après une synchronisation confirmée. La fusion applicative compare la base commune, la copie locale et la copie distante :
+- modification locale seule : la version locale est gardée ;
+- modification distante seule : la version distante est gardée ;
+- ajouts indépendants : les deux sont conservés ;
+- suppression d'un côté sans changement de l'autre : la suppression est propagée ;
+- modifications divergentes du même identifiant (ou ajout simultané du même identifiant) : synchronisation mise en pause et conflit conservé dans `comptiva_sync_conflicts_<uid>`.
+
+La transaction `krediQueueCloudSave()` utilise désormais cette fusion à trois versions au lieu de choisir systématiquement la copie locale. Le gestionnaire de snapshot applique la même règle. La comparaison JSON canonique trie les clés d'objet pour éviter les faux conflits dus à l'ordre des propriétés.
+
+**Limites restantes :** aucune interface de résolution des conflits n'est encore intégrée ; un conflit réel conserve les deux copies et nécessite une intervention. Les lignes sans identifiant stable ne peuvent pas bénéficier d'une réplication fiable des suppressions. Les tests ajoutés extraient et exécutent la fonction pure de fusion réelle depuis `index.html`, mais ne pilotent pas encore le cycle Auth + snapshot + file de sauvegarde avec deux clients Emulator. Les essais physiques sur appareils restent à faire.
+
+Validation CI du code applicatif : workflow `46635700790` terminé avec succès (syntaxe et suite existante). La suite étendue des tests de fusion trois versions est en cours dans le workflow `46635818040` ; ne pas la considérer réussie avant sa conclusion.
