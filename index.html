@@ -620,7 +620,8 @@ const amount=Number(p.amount),date=String(p.date||'');
 if(typeof p.id!=='string'||!p.id||seen.has(p.id)||db.payments.filter(x=>x&&x.id===p.id).length!==1||(p.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Virement','Autre'].includes(p.method))||!Number.isSafeInteger(amount)||amount<=0||!isValidDateKey(date)||!isValidDateKey(d.date)||date<d.date||date>dayKey(new Date()))return{valid:false,paid:NaN,remaining:NaN};
 seen.add(p.id);paid+=amount;if(!Number.isSafeInteger(paid)||paid>total)return{valid:false,paid:NaN,remaining:NaN};
 }
-if(d.cancelledAt){if(history.length)return{valid:false,paid:NaN,remaining:NaN};return{valid:true,paid:0,remaining:0}}\n return{valid:true,paid,remaining:total-paid};
+if(d.cancelledAt){if(history.length)return{valid:false,paid:NaN,remaining:NaN};return{valid:true,paid:0,remaining:0}}
+ return{valid:true,paid,remaining:total-paid};
 }
 function paymentLedgerSummary(dateFilter){
 if(!Array.isArray(db.payments)||!Array.isArray(db.debts))return{valid:false,total:NaN,count:0};
