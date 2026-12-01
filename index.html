@@ -707,7 +707,7 @@ if(!saveDB()){db=previousDB;try{renderAll()}catch(rollbackRenderError){console.e
 function openPaymentFor(debtId){openForm('payment',{debtId})}
 
 function updateSaleTotal(){let q=Number(document.getElementById('quantity')?.value||0),p=Number(document.getElementById('unitPrice')?.value||0),el=document.getElementById('saleTotalPreview');if(el)el.textContent=money(q*p)}
-function comptivaIsValidIsoTimestamp(value){return typeof value==='string'&&/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value}
+function comptivaIsValidIsoTimestamp(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value}
 function comptivaCancelUnpaidCreditSale(database,saleId,nowIso){
  if(!database||!Array.isArray(database.sales)||!Array.isArray(database.products)||!Array.isArray(database.debts)||!Array.isArray(database.payments))return{ok:false,reason:'invalid-database'};
  const sales=database.sales.filter(s=>s&&typeof s==='object'&&!Array.isArray(s)&&s.id===saleId);
