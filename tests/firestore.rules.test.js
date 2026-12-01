@@ -48,6 +48,18 @@ describe('COMPTIVA backup restore safeguards', function () {
   });
 });
 
+describe('COMPTIVA restore cloud confirmation messaging', function () {
+  it('does not present a queued cloud sync as confirmed after local restore', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function restoreData(event)');
+    const end = html.indexOf('reader.readAsText(file)}', start) + 'reader.readAsText(file)}'.length;
+    assert.ok(start >= 0 && end > start, 'The production restore handler must be present');
+    const restore = html.slice(start, end);
+    assert.match(restore, /Sauvegarde restaurée sur cet appareil\. Synchronisation cloud en attente de confirmation Firebase\./);
+    assert.doesNotMatch(restore, /Sauvegarde restaurée et enregistrée sur cet appareil\. La synchronisation cloud est relancée\./);
+  });
+});
+
 describe('COMPTIVA account-scoped sync state', function () {
   it('keeps sync baselines and conflict records scoped to the captured account UID', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
