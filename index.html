@@ -1544,7 +1544,6 @@ async function krediInitFirebase(){try{
         merged=threeWay.data;
       }else{
         merged=snap.exists?{...krediEmptyDB(),...remoteData}:krediMergeDatabases(localData,remoteData,true);
-        try{localStorage.setItem('comptiva_sync_base_'+activeUid,JSON.stringify(remoteData))}catch(baseWriteError){console.warn('[COMPTIVA] Base de synchronisation non mémorisée.',baseWriteError)}
       }
       // Revalider le résultat combiné : deux bases valides séparément peuvent
       // produire ensemble des références ou un registre financier incohérents.
@@ -1561,6 +1560,13 @@ async function krediInitFirebase(){try{
       try{
         localStorage.setItem(STORE,JSON.stringify(merged));
         db=merged;
+        if(!hasPending){
+          // N'avancer la base de synchronisation qu'après la persistance locale
+          // du snapshot reçu. Sinon un échec STORE laisserait une base en avance
+          // sur les données locales et pourrait masquer une divergence au prochain démarrage.
+          try{localStorage.setItem('comptiva_sync_base_'+activeUid,JSON.stringify(remoteData))}
+          catch(baseWriteError){console.warn('[COMPTIVA] Base de synchronisation non mémorisée après réception locale.',baseWriteError)}
+        }
         try{renderAll()}catch(renderError){
           console.error('[COMPTIVA] Données synchronisées localement, mais affichage non actualisé :',renderError);
           krediStatus('Données reçues de Firebase et enregistrées localement. Un rafraîchissement de l’interface est nécessaire.');
