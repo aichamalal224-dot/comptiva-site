@@ -140,8 +140,8 @@ describe('COMPTIVA Firestore security rules', function () {
     const refA = doc(dbA, 'users/merchant-sync/comptivaData/main');
     const refB = doc(dbB, 'users/merchant-sync/comptivaData/main');
 
-    async function saveFromDevice(ref, row) {
-      return runTransaction(ref.firestore, async transaction => {
+    async function saveFromDevice(firestore, ref, row) {
+      return runTransaction(firestore, async transaction => {
         const snapshot = await transaction.get(ref);
         const remote = snapshot.data().db;
         const byId = new Map((remote.clients || []).map(item => [item.id, item]));
@@ -153,8 +153,8 @@ describe('COMPTIVA Firestore security rules', function () {
     }
 
     await Promise.all([
-      saveFromDevice(refA, { id: 'client-from-A', name: 'Client A' }),
-      saveFromDevice(refB, { id: 'client-from-B', name: 'Client B' })
+      saveFromDevice(dbA, refA, { id: 'client-from-A', name: 'Client A' }),
+      saveFromDevice(dbB, refB, { id: 'client-from-B', name: 'Client B' })
     ]);
 
     const finalSnapshot = await getDoc(doc(dbA, 'users/merchant-sync/comptivaData/main'));
