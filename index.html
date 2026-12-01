@@ -1657,15 +1657,24 @@ function krediQueueCloudSave(){
         return JSON.stringify(merged);
       });
       if(!krediUser||krediUser.uid!==uid)return;
-      localStorage.setItem('comptiva_sync_base_'+uid,committedText);
-      localStorage.removeItem('comptiva_sync_conflicts_'+uid);
       krediLastWrite=committedText;
       if(JSON.stringify(db)===payload){
         const committedDB=JSON.parse(committedText);
-        localStorage.setItem(STORE,JSON.stringify(committedDB));db=committedDB;
+        // Persister d'abord la base confirmée dans le stockage principal.
+        // Si cette écriture locale échoue, conserver l'ancienne base de sync :
+        // la prochaine fusion pourra comparer les deux versions sans considérer
+        // à tort le commit serveur comme une nouvelle modification locale.
+        localStorage.setItem(STORE,JSON.stringify(committedDB));
+        db=committedDB;
+        localStorage.setItem('comptiva_sync_base_'+uid,committedText);
+        localStorage.removeItem('comptiva_sync_conflicts_'+uid);
         krediLocalDirty=false;krediCloudReady=true;localStorage.removeItem('comptiva_pending_'+uid);
         krediStatus('Synchronisation transactionnelle réussie · données fusionnées et sauvegardées sur Firebase');
       }else{
+        // La base serveur est confirmée, mais de nouvelles modifications locales
+        // sont arrivées pendant l'écriture : avancer la base sans écraser ces changements.
+        localStorage.setItem('comptiva_sync_base_'+uid,committedText);
+        localStorage.removeItem('comptiva_sync_conflicts_'+uid);
         krediLocalDirty=true;localStorage.setItem('comptiva_pending_'+uid,'1');
         krediStatus('Nouvelle modification détectée · envoi en cours…');
       }
