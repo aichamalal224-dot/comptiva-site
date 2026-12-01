@@ -719,6 +719,8 @@ function comptivaCancelUnpaidCreditSale(database,saleId,nowIso){
  if(linkedDebts.length!==1)return{ok:false,reason:'linked-debt-not-unique'};
  const debt=linkedDebts[0];
  if(database.payments.some(p=>p&&p.debtId===debt.id))return{ok:false,reason:'repayments-exist'};
+ const timestamp=nowIso===undefined||nowIso===null?new Date().toISOString():nowIso;
+ if(!comptivaIsValidIsoTimestamp(timestamp))return{ok:false,reason:'invalid-cancellation-timestamp'};
  let product=null;
  if(sale.stockProductId){
   const matches=database.products.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)&&p.id===sale.stockProductId);
@@ -728,8 +730,6 @@ function comptivaCancelUnpaidCreditSale(database,saleId,nowIso){
   if(!Number.isSafeInteger(restored)||restored<0||!comptivaValidStockQuantity(restored/100))return{ok:false,reason:'stock-overflow'};
   product.quantity=restored/100;
  }
- const timestamp=nowIso===undefined||nowIso===null?new Date().toISOString():nowIso;
- if(!comptivaIsValidIsoTimestamp(timestamp))return{ok:false,reason:'invalid-cancellation-timestamp'};
  sale.cancelledAt=timestamp;
  sale.cancellationReason='Annulation de vente à crédit sans remboursement reçu';
  sale.stockRestoredAt=product?timestamp:null;
