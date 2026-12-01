@@ -801,3 +801,35 @@ describe('COMPTIVA cancelled debt repayment safeguards', function () {
     assert.match(ledger, /return\{valid:true,paid:0,remaining:0\}/);
   });
 });
+
+describe('COMPTIVA purchase and stock receipt safeguards', function () {
+  it('validates purchase input and uniquely identifies the stock product before receiving quantity', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf("if(currentForm==='purchase'){");
+    const end = html.indexOf("if(currentForm==='expense'){", start);
+    assert.ok(start >= 0 && end > start, 'The production purchase submit handler must exist');
+    const handler = html.slice(start, end);
+    assert.match(handler, /Number\.isSafeInteger\(amount\)/);
+    assert.match(handler, /comptivaValidStockQuantity\(purchaseQty\)/);
+    assert.match(handler, /matchingProducts\.length>1/);
+    assert.match(handler, /productIdMatches\.length!==1/);
+    assert.match(handler, /purchaseRecord\.productId=matchedProduct\.id/);
+    assert.match(handler, /db\.purchases\.push\(purchaseRecord\)/);
+  });
+
+  it('checks stock arithmetic before applying a purchase receipt and relies on save rollback', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf("if(currentForm==='purchase'){");
+    const end = html.indexOf("if(currentForm==='expense'){", start);
+    assert.ok(start >= 0 && end > start);
+    const handler = html.slice(start, end);
+    assert.match(handler, /Number\.isSafeInteger\(nextUnits\)/);
+    assert.match(handler, /nextUnits>Number\.MAX_SAFE_INTEGER/);
+    assert.match(handler, /matchedProduct\.quantity=nextUnits\/100/);
+    const saveStart = html.indexOf('function saveForm(e)');
+    const saveEnd = html.indexOf('function openPaymentFor(', saveStart);
+    const submit = html.slice(saveStart, saveEnd);
+    assert.match(submit, /if\(!saveDB\(\)\)\{db=previousDB/);
+    assert.match(submit, /form\.dataset\.comptivaSaving==='1'\)return/);
+  });
+});
