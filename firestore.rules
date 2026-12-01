@@ -18,7 +18,9 @@ service cloud.firestore {
         /databases/$(database)/documents/merchantSubscriptions/$(merchantUid)
       );
 
-      return sub.exists() && (
+      return exists(
+        /databases/$(database)/documents/merchantSubscriptions/$(merchantUid)
+      ) && (
         (
           sub.data.status == 'trial'
           && sub.data.trialEnd is timestamp
