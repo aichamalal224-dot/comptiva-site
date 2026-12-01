@@ -131,10 +131,11 @@ describe('COMPTIVA subscription cloud-write guard', function () {
     assert.ok(guard >= 0 && returnAfterGuard > guard && pending > returnAfterGuard &&
       stop > pending && firestoreWrite > stop,
       'Known expired/suspended subscriptions must keep pending local changes and stop before Firestore writes');
-    assert.match(queue.slice(returnAfterGuard, stop), /subscription\.cloudStatus==='expired'/);
-    assert.match(queue.slice(returnAfterGuard, stop), /subscription\.cloudStatus==='suspended'/);
-    assert.match(queue.slice(returnAfterGuard, stop), /subscription\.cloudStatus==='active'/);
-    assert.match(queue.slice(returnAfterGuard, stop), /subscription\.cloudStatus==='trial'/);
+    const decision = queue.slice(guard, returnAfterGuard);
+    assert.match(decision, /subscription\.cloudStatus==='expired'/);
+    assert.match(decision, /subscription\.cloudStatus==='suspended'/);
+    assert.match(decision, /subscription\.cloudStatus==='active'/);
+    assert.match(decision, /subscription\.cloudStatus==='trial'/);
   });
 });
 
