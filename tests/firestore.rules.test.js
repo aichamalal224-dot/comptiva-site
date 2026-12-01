@@ -959,3 +959,44 @@ describe('COMPTIVA stable identifiers for synchronizable records', function () {
     assert.match(validator, /seen\.add\(row\.id\)/);
   });
 });
+
+
+describe('COMPTIVA financial referential integrity parity', function () {
+  it('keeps restore and cloud validation aligned for client, sale, debt, payment and product references', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const restoreStart = html.indexOf('function restoreData(event)');
+    const restoreEnd = html.indexOf('function ', restoreStart + 20);
+    const restore = html.slice(restoreStart, restoreEnd);
+    const validatorStart = html.indexOf('function krediRemoteDBIsFinanciallyValid(data)');
+    const validatorEnd = html.indexOf('function krediStableStringify(', validatorStart);
+    const validator = html.slice(validatorStart, validatorEnd);
+    assert.ok(restoreStart >= 0 && restoreEnd > restoreStart, 'Backup restore handler must exist');
+    assert.ok(validatorStart >= 0 && validatorEnd > validatorStart, 'Cloud financial validator must exist');
+    for (const marker of [
+      "checkReference('debts','clientId','clients')",
+      "checkReference('debts','saleId','sales')",
+      "checkReference('payments','debtId','debts')",
+      "checkReference('sales','clientId','clients')",
+      "checkReference('sales','stockProductId','products')",
+      "checkReference('purchases','productId','products')"
+    ]) assert.ok(restore.includes(marker), 'Backup restore must validate ' + marker);
+    assert.match(validator, /!krediSaleClientReferenceValid\(sale,clients\)/);
+    assert.match(validator, /!krediSaleStockProductReferenceValid\(sale,products\)/);
+    assert.match(validator, /!krediDebtSaleReferenceValid\(debt,sales\)/);
+    assert.match(validator, /!krediPurchaseProductReferenceValid\(purchase,products\)/);
+    assert.match(validator, /!debt\.clientId\|\|!clients\.has\(debt\.clientId\)/);
+    assert.match(validator, /!payment\.debtId\|\|!debts\.has\(payment\.debtId\)/);
+  });
+
+  it('rejects mismatched credit-sale/debt links, duplicate sale links and overpaid debts', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediRemoteDBIsFinanciallyValid(data)');
+    const end = html.indexOf('function krediStableStringify(', start);
+    const validator = html.slice(start, end);
+    assert.match(validator, /linkedIsCredit/);
+    assert.match(validator, /sale\.clientId!==debt\.clientId/);
+    assert.match(validator, /Number\(debt\.amount\)!==linkedCredit/);
+    assert.match(validator, /linkedSales\.has\(debt\.saleId\)/);
+    assert.match(validator, /totalPaid>Number\(debts\.get\(debtId\)\.amount\)/);
+  });
+});
