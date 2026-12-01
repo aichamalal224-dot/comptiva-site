@@ -696,4 +696,45 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.match(queue, /subscription\.cloudStatus==='suspended'/);
   });
 
+
+  it('cancels an unpaid credit sale once and restores linked stock exactly once', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function comptivaCancelUnpaidCreditSale(');
+    const end = html.indexOf('function cancelUnpaidCreditSale(', start);
+    assert.ok(start >= 0 && end > start, 'The production cancellation helper must exist');
+    const source = html.slice(start, end);
+    const context = { comptivaValidStockQuantity: value => Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8 };
+    vm.runInNewContext(source + '; this.cancel = comptivaCancelUnpaidCreditSale;', context);
+    const db = {
+      sales: [{ id: 's1', saleType: 'credit', paidAmount: 0, creditAmount: 2000, total: 2000, quantity: 2, stockProductId: 'p1' }],
+      products: [{ id: 'p1', quantity: 3 }],
+      debts: [{ id: 'd1', saleId: 's1', amount: 2000 }],
+      payments: []
+    };
+    const first = context.cancel(db, 's1', '2026-12-01T10:00:00.000Z');
+    assert.equal(first.ok, true);
+    assert.equal(db.products[0].quantity, 5);
+    assert.ok(db.sales[0].cancelledAt);
+    assert.ok(db.debts[0].cancelledAt);
+    const second = context.cancel(db, 's1', '2026-12-01T10:01:00.000Z');
+    assert.equal(second.ok, false);
+    assert.equal(second.reason, 'already-cancelled');
+    assert.equal(db.products[0].quantity, 5);
+  });
+
+  it('blocks cancellation when repayments exist or the sale is already paid', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function comptivaCancelUnpaidCreditSale(');
+    const end = html.indexOf('function cancelUnpaidCreditSale(', start);
+    const context = { comptivaValidStockQuantity: value => Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8 };
+    vm.runInNewContext(html.slice(start, end) + '; this.cancel = comptivaCancelUnpaidCreditSale;', context);
+    const base = { sales: [{ id: 's1', saleType: 'credit', paidAmount: 0, creditAmount: 2000, total: 2000, quantity: 1, stockProductId: 'p1' }], products: [{ id: 'p1', quantity: 2 }], debts: [{ id: 'd1', saleId: 's1', amount: 2000 }], payments: [{ id: 'pay1', debtId: 'd1', amount: 100 }] };
+    assert.equal(context.cancel(base, 's1', '2026-12-01T10:00:00.000Z').reason, 'repayments-exist');
+    assert.equal(base.products[0].quantity, 2);
+    const paid = JSON.parse(JSON.stringify(base));
+    paid.payments = [];
+    paid.sales[0].paidAmount = 100;
+    assert.equal(context.cancel(paid, 's1', '2026-12-01T10:00:00.000Z').reason, 'refund-required');
+    assert.equal(paid.products[0].quantity, 2);
+  });
 });
