@@ -111,4 +111,4 @@ Le 1er décembre 2026, les règles candidates `merchantDirectory/{merchantUid}` 
 
 Le code d'inscription existant `krediTrackMerchant()` écrit précisément `uid`, `email`, `displayName` et `updatedAt` avec `serverTimestamp()`, ce qui est compatible avec ces contraintes.
 
-Des tests négatifs supplémentaires couvrent l'usurpation d'UID, l'horodatage falsifié et l'absence de champ obligatoire. Le passage CI correspondant est en cours ; ne pas considérer ces nouveaux tests comme réussis avant la fin du workflow.
+Des tests négatifs supplémentaires couvrent l'usurpation d'UID, l'horodatage falsifié et l'absence de champ obligatoire. Le workflow GitHub Actions `46609820380` a réussi : **7 tests Emulator passent**, et le contrôle syntaxique valide les 2 blocs JavaScript inline détectés.
