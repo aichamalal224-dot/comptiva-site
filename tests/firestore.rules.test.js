@@ -246,7 +246,7 @@ describe('COMPTIVA Firestore security rules', function () {
     const end = html.indexOf('function krediMergeDatabases(', start);
     assert.ok(start >= 0 && end > start, 'The production three-way merge must be present in index.html');
     const source = html.slice(start, end).trim();
-    const merge = vm.runInNewContext('(' + source + ')', {
+    const merge = vm.runInNewContext('(function(){' + source + '; return krediThreeWayMergeDatabases;})()', {
       krediEmptyDB: () => ({ clients: [], debts: [], payments: [], sales: [], purchases: [], expenses: [], products: [] })
     });
     const base = { clients: [{ id: 'c1', name: 'Base' }] };
