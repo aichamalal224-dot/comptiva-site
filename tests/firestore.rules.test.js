@@ -88,6 +88,14 @@ describe('COMPTIVA snapshot persistence safeguards', function () {
     const baselineWrite = handler.indexOf("localStorage.setItem('comptiva_sync_base_'+activeUid,JSON.stringify(remoteData))");
     assert.ok(localWrite >= 0 && baselineWrite > localWrite,
       'The snapshot baseline must advance only after the merged local database has been persisted');
+    assert.match(handler, /let merged,snapshotBaselineWriteFailed=false/);
+    assert.match(handler, /catch\(baseWriteError\)\{snapshotBaselineWriteFailed=true/);
+    const failedBaselineGuard = handler.indexOf('if(snapshotBaselineWriteFailed)');
+    const pendingMark = handler.indexOf("localStorage.setItem('comptiva_pending_'+activeUid,'1')", failedBaselineGuard);
+    const pendingClear = handler.indexOf("localStorage.removeItem('comptiva_pending_'+activeUid)", failedBaselineGuard);
+    assert.ok(failedBaselineGuard > localWrite && pendingMark > failedBaselineGuard &&
+      (pendingClear < 0 || pendingClear > handler.indexOf('return;', failedBaselineGuard)),
+      'A failed baseline write must pause sync and preserve the pending marker rather than clearing it');
   });
 });
 
