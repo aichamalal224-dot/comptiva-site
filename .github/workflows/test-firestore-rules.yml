@@ -23,7 +23,7 @@ jobs:
           java-version: "21"
       - name: Install test dependencies
         run: npm install --no-audit --no-fund
-      - name: Check inline application JavaScript syntax
+      - name: Check inline application JavaScript syntax (validated script extraction)
         run: npm run test:syntax
       - name: Run Firestore Emulator security tests
         run: npm run test:firestore-rules
