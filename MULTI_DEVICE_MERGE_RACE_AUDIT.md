@@ -61,3 +61,15 @@ Le listener `onSnapshot` n'applique plus directement un instantané pendant `kre
 Les garde-fous de validation, la transaction de fusion et la mise en attente des snapshots sont maintenant présents dans la branche d'audit. La synchronisation n'est pas encore certifiée pour la production : les suppressions restent non répliquées, les conflits sur un même identifiant restent résolus par priorité locale et les scénarios Emulator à deux sessions ainsi que les essais sur appareils restent à exécuter.
 
 Aucune donnée de production n'a été modifiée. Aucun merge ni déploiement n'a été effectué.
+
+
+## Mise à jour des preuves — 1er décembre 2026
+
+Le workflow GitHub Actions `46629281981` sur le commit `5d39deb42ffc9b38722aac46b6dc7e6ea9a82a16` est terminé avec succès :
+- 10 tests Firestore Emulator réussis ;
+- syntaxe de 2 blocs JavaScript inline vérifiée ;
+- la fonction réelle `krediMergeDatabases()`, extraite de `index.html`, est exécutée directement dans un test isolé.
+
+**Limite importante de la preuve :** le test de concurrence restant dans `tests/firestore.rules.test.js` utilise une fonction de test qui effectue des transactions sur le document. Il vérifie les permissions des règles et le comportement de transactions Firestore, mais n'appelle pas la fonction applicative `krediQueueCloudSave()`. Le test de fusion exécute seulement la fonction pure `krediMergeDatabases()`, pas l'ensemble du cycle Auth + listener + file d'écriture. Il serait donc inexact de dire que la synchronisation réelle de l'application à deux appareils est déjà testée.
+
+Le code actuel relit le document serveur dans une transaction, fusionne puis écrit ; les snapshots reçus pendant la transaction sont différés puis relus depuis le serveur. Les risques de conflit sur un même ID et de suppression restent ouverts. Aucun test de bout en bout à deux sessions Emulator ni test sur deux appareils physiques n'a encore été exécuté.
