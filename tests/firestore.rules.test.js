@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const {
   initializeTestEnvironment,
   assertSucceeds,
@@ -185,7 +186,7 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(creatorDb, 'users/merchant-a/comptivaData/main')));
   });
 
-  it('keeps independent records when two devices save concurrently through transactions', async () => {
+  it('allows concurrent transactional writes to the merchant data document', async () => {
     await seedSubscription('merchant-sync', 'trial', 10 * 86400000);
     await testEnv.withSecurityRulesDisabled(async context => {
       await setDoc(doc(context.firestore(), 'users/merchant-sync/comptivaData/main'), {
@@ -218,6 +219,24 @@ describe('COMPTIVA Firestore security rules', function () {
     const finalSnapshot = await getDoc(doc(dbA, 'users/merchant-sync/comptivaData/main'));
     const ids = finalSnapshot.data().db.clients.map(item => item.id).sort();
     assert.deepEqual(ids, ['client-from-A', 'client-from-B']);
+  });
+
+  it('merges independent app records but currently gives local data priority for the same ID', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('function krediMergeDatabases(');
+    const end = html.indexOf('async function krediInitFirebase()', start);
+    assert.ok(start >= 0 && end > start, 'The production merge function must be present in index.html');
+    const source = html.slice(start, end).trim().replace(/;$/, '');
+    const merge = vm.runInNewContext('(' + source + ')');
+
+    const local = { clients: [{ id: 'same', name: 'Local edit' }, { id: 'local-only', name: 'Local' }] };
+    const remote = { clients: [{ id: 'same', name: 'Remote edit' }, { id: 'remote-only', name: 'Remote' }] };
+    const merged = merge(local, remote, true);
+    const byId = new Map(merged.clients.map(row => [row.id, row]));
+
+    assert.equal(byId.get('local-only').name, 'Local');
+    assert.equal(byId.get('remote-only').name, 'Remote');
+    assert.equal(byId.get('same').name, 'Local edit');
   });
 
   it('denies access to unrelated paths by default', async () => {
