@@ -999,7 +999,7 @@ function printLatestPayment(){const item=(Array.isArray(db.payments)?db.payments
 // Firebase Auth + Firestore — nouvelle copie de travail COMPTIVA
 // COMPTIVA V15 : écouteur Auth enregistré sans attendre setPersistence ; préparation SESSION en arrière-plan. V12/V13/V14 restent inchangées.
 const krediFirebaseConfig={apiKey:"AIzaSyCaSdPxt35_zhkBbMOlY4s0-2kPtsvGMHw",authDomain:"comptiva-6c3cb.firebaseapp.com",projectId:"comptiva-6c3cb",storageBucket:"comptiva-6c3cb.firebasestorage.app",messagingSenderId:"273024333402",appId:"1:273024333402:web:b106b4a4630773006f4a63"};
-let krediAuth=null,krediStore=null,krediUser=null,krediUnsubscribe=null,krediCloudReady=false,krediApplyingCloud=false,krediSaveTimer=null,krediServerReady=false,krediLocalDirty=false,krediLastWrite='',krediSaveInFlight=false,krediRestoreInProgress=false;
+let krediAuth=null,krediStore=null,krediUser=null,krediUnsubscribe=null,krediCloudReady=false,krediApplyingCloud=false,krediSaveTimer=null,krediServerReady=false,krediLocalDirty=false,krediLastWrite='',krediSaveInFlight=false,krediSnapshotDeferred=false,krediSnapshotHandler=null,krediRestoreInProgress=false;
 const krediEmptyDB=()=>({clients:[],debts:[],payments:[],sales:[],purchases:[],expenses:[],products:[]});
 function krediStatus(t){['cloudSyncStatus','authCloudStatus'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=t});const loginStatus=document.getElementById('authRuntimeStatus');if(loginStatus&&!document.body.classList.contains('auth-ready')){loginStatus.textContent=t||'';loginStatus.hidden=!t}}
 function krediAuthMessage(t,ok=false){const el=document.getElementById('authMessage');if(el){el.textContent=t||'';el.classList.toggle('ok',!!ok)}}
@@ -1436,8 +1436,8 @@ async function krediInitFirebase(){try{
     const activeUid=activeUser.uid;
     const ref=krediStore.collection('users').doc(activeUid).collection('comptivaData').doc('main');
     let serverProbeFinished=false;
-    let krediSnapshotDeferred=false;
-    let krediSnapshotHandler=null;
+    krediSnapshotDeferred=false;
+    krediSnapshotHandler=null;
     const serverProbeTimer=setTimeout(()=>{
       if(!krediUser||krediUser.uid!==activeUid||krediServerReady||serverProbeFinished)return;
       krediCloudReady=false;
