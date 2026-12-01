@@ -323,6 +323,36 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.deepEqual(JSON.parse(JSON.stringify(collision.conflicts)), [{ table: 'clients', id: 'same' }]);
   });
 
+  it('preserves read access after expiry but blocks new writes', async () => {
+    const uid = 'merchant-expired-read';
+    await seedSubscription(uid, 'trial', -1000);
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'users/' + uid + '/comptivaData/main'), {
+        db: { clients: [{ id: 'existing-client' }] }
+      });
+      await setDoc(doc(context.firestore(), 'users/' + uid + '/privateNotes/n1'), {
+        note: 'existing private record'
+      });
+    });
+    const db = testEnv.authenticatedContext(uid).firestore();
+    await assertSucceeds(getDoc(doc(db, 'users/' + uid + '/comptivaData/main')));
+    await assertSucceeds(getDoc(doc(db, 'users/' + uid + '/privateNotes/n1')));
+    await assertFails(setDoc(doc(db, 'users/' + uid + '/privateNotes/n2'), {
+      note: 'new write after expiry'
+    }));
+  });
+
+  it('lets the Creator write only inside the Creator UID namespace', async () => {
+    const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
+    await assertSucceeds(setDoc(doc(creatorDb, 'users/' + CREATOR_UID + '/comptivaData/main'), {
+      db: { clients: [] }
+    }));
+    await assertFails(setDoc(doc(creatorDb, 'users/merchant-a/comptivaData/main'), {
+      db: { clients: [] }
+    }));
+    await assertFails(getDoc(doc(creatorDb, 'users/merchant-a/comptivaData/main')));
+  });
+
   it('denies access to unrelated paths by default', async () => {
     const db = testEnv.authenticatedContext('merchant-a').firestore();
     await assertFails(getDoc(doc(db, 'organizations/org-a')));
