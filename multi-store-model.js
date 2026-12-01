@@ -1011,7 +1011,7 @@ function validateStockTransferReceiptEvent(
     return { valid: false, reason: 'transfer_receipt_mismatch_or_replay' };
   }
   const receivedMs = Date.parse(receipt.receivedAt);
-  if (!Number.isFinite(receivedMs) ||
+  if (!isValidIsoTimestamp(receipt.receivedAt) || !Number.isFinite(receivedMs) ||
       receivedMs > nowMs ||
       (dispatchedMs !== null && receivedMs < dispatchedMs) ||
       receivedMs < lastPriorReceivedMs ||
