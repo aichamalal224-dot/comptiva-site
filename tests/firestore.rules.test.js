@@ -332,6 +332,30 @@ describe('COMPTIVA Firestore security rules', function () {
     }));
   });
 
+  it('keeps a seller account outside the owner legacy database and subscription namespace', async () => {
+    const ownerUid = 'merchant-owner';
+    const sellerUid = 'seller-account-a';
+    await seedSubscription(ownerUid, 'trial', 10 * 86400000);
+    await seedSubscription(sellerUid, 'trial', 10 * 86400000);
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'users/' + ownerUid + '/comptivaData/main'), {
+        db: { clients: [{ id: 'owner-private-client' }], products: [{ id: 'owner-private-product', purchasePrice: 42 }] }
+      });
+      await setDoc(doc(adminDb, 'merchantSubscriptions/' + ownerUid), {
+        uid: ownerUid, status: 'trial',
+        trialEnd: Timestamp.fromMillis(Date.now() + 10 * 86400000)
+      });
+    });
+
+    const sellerDb = testEnv.authenticatedContext(sellerUid).firestore();
+    await assertFails(getDoc(doc(sellerDb, 'users/' + ownerUid + '/comptivaData/main')));
+    await assertFails(setDoc(doc(sellerDb, 'users/' + ownerUid + '/comptivaData/main'), {
+      db: { clients: [{ id: 'injected-client' }] }
+    }));
+    await assertFails(getDoc(doc(sellerDb, 'merchantSubscriptions/' + ownerUid)));
+  });
+
   it('does not let the Creator bypass the UID boundary under users/{userId}', async () => {
     const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
     await testEnv.withSecurityRulesDisabled(async context => {
