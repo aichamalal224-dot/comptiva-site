@@ -77,6 +77,20 @@ describe('COMPTIVA sync persistence safeguards', function () {
   });
 });
 
+describe('COMPTIVA snapshot persistence safeguards', function () {
+  it('does not advance the clean snapshot baseline before the local database write succeeds', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const start = html.indexOf('krediSnapshotHandler=');
+    const end = html.indexOf('krediUnsubscribe=ref.onSnapshot', start);
+    assert.ok(start >= 0 && end > start, 'The production Firestore snapshot handler must be present');
+    const handler = html.slice(start, end);
+    const localWrite = handler.indexOf('localStorage.setItem(STORE,JSON.stringify(merged))');
+    const baselineWrite = handler.indexOf("localStorage.setItem('comptiva_sync_base_'+activeUid,JSON.stringify(remoteData))");
+    assert.ok(localWrite >= 0 && baselineWrite > localWrite,
+      'The snapshot baseline must advance only after the merged local database has been persisted');
+  });
+});
+
 describe('COMPTIVA Firestore security rules', function () {
   this.timeout(30000);
 
