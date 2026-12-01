@@ -26,7 +26,7 @@ describe('COMPTIVA backup restore safeguards', function () {
   it('checks account identity and in-flight sync before replacing data, then resumes cloud sync after unlock', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const start = html.indexOf('function restoreData(event)');
-    const end = html.indexOf('function restoreSaleTypeValid(', start);
+    const end = html.indexOf('reader.readAsText(file)}', start) + 'reader.readAsText(file)}'.length;
     assert.ok(start >= 0 && end > start, 'The production restore handler must be present');
     const restore = html.slice(start, end);
     const accountGuard = restore.indexOf("if(STORE!==restoreStore||(krediUser?.uid||'')!==restoreUid)");
