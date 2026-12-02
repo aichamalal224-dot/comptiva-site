@@ -7,6 +7,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 initializeApp();
 const db = getFirestore();
 const REGION = 'europe-west9';
+const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 const nowIso = () => new Date().toISOString();
 const fail = (code, message) => { throw new HttpsError(code, message); };
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -351,6 +352,38 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
 // ces fonctions Admin SDK ; les clients ne choisissent jamais createdBy/updatedBy.
 // Création d'un magasin contrôlée côté serveur : le compteur déclaré ne suffit pas,
 // on compare le nombre réel de magasins actifs dans la transaction.
+exports.setMerchantMultiStoreEntitlement = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  if (uid !== CREATOR_UID) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  const { merchantUid, enabled } = request.data || {};
+  if (!safeId(merchantUid) || typeof enabled !== 'boolean') {
+    fail('invalid-argument', 'Commerçant ou autorisation multi-magasins invalide.');
+  }
+  const directoryRef = db.collection('merchantDirectory').doc(merchantUid);
+  const subscriptionRef = db.collection('merchantSubscriptions').doc(merchantUid);
+  await db.runTransaction(async tx => {
+    const [directorySnap, subscriptionSnap] = await Promise.all([
+      tx.get(directoryRef), tx.get(subscriptionRef)
+    ]);
+    if (!directorySnap.exists) fail('not-found', 'Commerçant introuvable dans le répertoire.');
+    if (!subscriptionSnap.exists) fail('failed-precondition', 'La fiche d’abonnement du commerçant doit exister.');
+    const current = subscriptionSnap.data() || {};
+    tx.set(subscriptionRef, {
+      multiStoreEnabled: enabled,
+      multiStoreEntitlementUpdatedAt: FieldValue.serverTimestamp(),
+      multiStoreEntitlementUpdatedBy: uid
+    }, { merge: true });
+    const auditRef = db.collection('creatorAuditLog').doc();
+    tx.create(auditRef, {
+      action: 'merchant_multi_store_entitlement_changed',
+      merchantUid, previousValue: current.multiStoreEnabled === true,
+      newValue: enabled, actorUid: uid, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, merchantUid, multiStoreEnabled: enabled };
+});
+
 exports.createOrganizationStore = onCall({ region: REGION }, async function(request) {
   const { orgId, name } = request.data || {};
   if (!safeId(orgId) || typeof name !== 'string' || !name.trim() || name.trim().length > 80) {
