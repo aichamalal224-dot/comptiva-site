@@ -990,6 +990,24 @@ describe('COMPTIVA stable identifiers for synchronizable records', function () {
 
 
 describe('COMPTIVA financial referential integrity parity', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    testEnv = await initializeTestEnvironment({
+      projectId: 'demo-comptiva-org-rules',
+      firestore: {
+        rules: fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8')
+      }
+    });
+  });
+
+  afterEach(async () => {
+    await testEnv.clearFirestore();
+  });
+
+  after(async () => {
+    await testEnv.cleanup();
+  });
   it('keeps restore and cloud validation aligned for client, sale, debt, payment and product references', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const restoreStart = html.indexOf('function restoreData(event)');
