@@ -81,6 +81,7 @@
     const orgSnap=await krediStore.collection('organizations').doc(orgId).get();
     if(!orgSnap.exists)throw new Error('Organisation introuvable.');
     organization=Object.assign({id:orgId},orgSnap.data()||{});
+    try{localStorage.setItem('comptiva_seller_org_'+krediUser.uid,orgId)}catch(e){}
     const rows=[];
     if(member.status==='active'){
       for(const storeId of (member.storeIds||[])){
@@ -419,6 +420,8 @@
       $('multiStoreSetup')?.classList.remove('hidden');
       $('multiStoreOwnerPanel')?.classList.add('hidden');
       $('multiStoreSellerPanel')?.classList.add('hidden');
+      let savedOrg='';try{savedOrg=localStorage.getItem('comptiva_seller_org_'+krediUser.uid)||''}catch(e){}
+      if(savedOrg){try{await loadSeller(savedOrg);return}catch(error){try{localStorage.removeItem('comptiva_seller_org_'+krediUser.uid)}catch(e){}}}
       await loadOwner();
     }catch(error){status('Chargement multi-magasins impossible : '+(error.message||error),true)}
   };
