@@ -248,14 +248,15 @@ exports.createPatronTask = onCall({ region: REGION }, async function(request) {
   const idemRef = actor.orgRef.collection('orderIdempotency').doc(idempotencyKey);
   const sellerRef = actor.orgRef.collection('members').doc(assignedSellerUid);
   await db.runTransaction(async tx => {
-    const [orderSnap, idemSnap, sellerSnap] = await Promise.all([
-      tx.get(orderRef), tx.get(idemRef), tx.get(sellerRef)
+    const [orderSnap, idemSnap, sellerSnap, storeSnap] = await Promise.all([
+      tx.get(orderRef), tx.get(idemRef), tx.get(sellerRef), tx.get(actor.storeRef)
     ]);
     if (orderSnap.exists || idemSnap.exists) fail('already-exists', 'Cette commande ou sa clé existe déjà.');
     if (!sellerSnap.exists) fail('not-found', 'Vendeur introuvable.');
     const seller = sellerSnap.data();
-    if (seller.uid !== assignedSellerUid || seller.role !== 'seller' ||
-        seller.status !== 'active' || !Array.isArray(seller.storeIds) ||
+    if (!storeSnap.exists || storeSnap.data().status !== 'active' ||
+        seller.uid !== assignedSellerUid || seller.organizationId && seller.organizationId !== orgId ||
+        seller.role !== 'seller' || seller.status !== 'active' || !Array.isArray(seller.storeIds) ||
         !seller.storeIds.includes(storeId)) {
       fail('failed-precondition', 'Le vendeur doit être actif et affecté à ce magasin.');
     }
@@ -269,6 +270,32 @@ exports.createPatronTask = onCall({ region: REGION }, async function(request) {
     tx.create(idemRef, { orderId, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
   });
   return { ok: true, orderId, status: 'assigned' };
+});
+
+exports.getSellerPatronTasks = onCall({ region: REGION }, async function(request) {
+  const { orgId } = request.data || {};
+  if (!safeId(orgId)) fail('invalid-argument', 'Organisation invalide.');
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  const orgRef = db.collection('organizations').doc(orgId);
+  const memberSnap = await orgRef.collection('members').doc(uid).get();
+  if (!memberSnap.exists) fail('permission-denied', 'Adhésion vendeur introuvable.');
+  const member = memberSnap.data();
+  if (member.role !== 'seller' || member.status !== 'active' ||
+      !Array.isArray(member.storeIds) || !member.storeIds.some(safeId)) {
+    fail('permission-denied', 'Adhésion vendeur inactive.');
+  }
+  await actorFor.call(request, orgId, member.storeIds.find(safeId), 'store:read');
+  const ordersSnap = await orgRef.collection('orders')
+    .where('assignedSellerUid', '==', uid).limit(100).get();
+  return { orders: ordersSnap.docs.map(doc => {
+    const o = doc.data() || {};
+    if (o.workflowType !== 'patron_task' || !member.storeIds.includes(o.storeId)) return null;
+    return { id: doc.id, storeId: o.storeId, title: o.title || '',
+      description: o.description || '', status: o.status || 'unknown',
+      createdAt: o.createdAt && typeof o.createdAt.toMillis === 'function'
+        ? new Date(o.createdAt.toMillis()).toISOString() : null };
+  }).filter(Boolean).filter(o => !['completed', 'cancelled'].includes(o.status)) };
 });
 
 exports.transitionPatronTask = onCall({ region: REGION }, async function(request) {
