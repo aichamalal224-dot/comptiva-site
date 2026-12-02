@@ -60,6 +60,47 @@ if (repeatedCancellation.ok || cancellationDb.products[0].quantity !== 5) {
 
 
 
+
+const debtLedgerStart = html.indexOf('function debtLedger(d)');
+const debtLedgerEnd = html.indexOf('\nfunction paymentLedgerSummary(', debtLedgerStart);
+if (debtLedgerStart < 0 || debtLedgerEnd < 0) throw new Error('Debt ledger helper is missing.');
+const debtLedgerSource = html.slice(debtLedgerStart, debtLedgerEnd);
+const debtLedgerContext = {
+  db: { debts: [], payments: [] },
+  dayKey: date => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0'),
+  isValidDateKey: value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value + 'T00:00:00').toISOString().slice(0, 10) === value
+};
+vm.runInNewContext(debtLedgerSource + '; this.checkDebtLedger = debtLedger;', debtLedgerContext);
+const todayForLedger = debtLedgerContext.dayKey(new Date());
+const ledgerDebt = { id: 'D-LEDGER', amount: 1000, date: '2026-01-01' };
+debtLedgerContext.db = { debts: [ledgerDebt], payments: [
+  { id: 'PAY-1', debtId: 'D-LEDGER', amount: 300, date: '2026-01-02', method: 'Espèces' }
+] };
+const partialLedger = debtLedgerContext.checkDebtLedger(ledgerDebt);
+if (!partialLedger.valid || partialLedger.paid !== 300 || partialLedger.remaining !== 700) {
+  throw new Error('A valid partial repayment must produce the exact paid and remaining balances.');
+}
+debtLedgerContext.db.payments.push({ id: 'PAY-2', debtId: 'D-LEDGER', amount: 701, date: todayForLedger, method: 'Orange Money' });
+if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
+  throw new Error('Repayments exceeding the original debt must invalidate the ledger.');
+}
+debtLedgerContext.db.payments = [
+  { id: 'PAY-1', debtId: 'D-LEDGER', amount: 300, date: '2026-01-02', method: 'Espèces' },
+  { id: 'PAY-2', debtId: 'D-LEDGER', amount: 100, date: '2026-01-01', method: 'Orange Money' }
+];
+if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
+  throw new Error('A repayment dated before the debt creation must invalidate the ledger.');
+}
+debtLedgerContext.db.payments = [
+  { id: 'PAY-1', debtId: 'D-LEDGER', amount: 300, date: todayForLedger, method: 'Espèces' },
+  { id: 'PAY-1', debtId: 'D-LEDGER', amount: 100, date: todayForLedger, method: 'Orange Money' }
+];
+if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
+  throw new Error('Duplicate repayment IDs must invalidate the ledger.');
+}
+
+
+
 const mergeStart = html.indexOf('function krediStableStringify(value)');
 const mergeEnd = html.indexOf('\nfunction krediMergeDatabases(', mergeStart);
 if (mergeStart < 0 || mergeEnd < 0) throw new Error('Three-way synchronization merge helpers are missing.');
@@ -91,4 +132,4 @@ if (deleteVersusEdit.conflicts.length !== 1 || deleteVersusEdit.data.products.le
   throw new Error('A deletion racing with an edit must be surfaced as a conflict, not silently resolved.');
 }
 
-console.log('PASS: syntax checked for ' + checked + ' inline JavaScript blocks; cancellation atomicity and three-way multi-device merge regression checks passed.');
+console.log('PASS: syntax checked for ' + checked + ' inline JavaScript blocks; cancellation atomicity, debt ledger, and three-way multi-device merge regression checks passed.');
