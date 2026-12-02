@@ -149,13 +149,13 @@
     try{
       const result=await callComptivaTaskFunction('getSellerPatronTasks',{orgId});
       const tasks=result.orders||[];
-      node.innerHTML=tasks.length?tasks.map(o=>{
+      node.innerHTML=(result.ordersTruncated?'<div class="notice">Au moins 100 commandes correspondent à cette liste. Certaines peuvent ne pas être affichées ; actualisez ou consultez le patron.</div>':'')+(tasks.length?tasks.map(o=>{
         const actions=o.status==='assigned'
           ?'<button class="soft" type="button" onclick="comptivaTransitionSellerTask(\''+esc(o.id)+'\',\'accepted\')">Accepter</button> <button class="soft" type="button" onclick="comptivaTransitionSellerTask(\''+esc(o.id)+'\',\'refused\')">Refuser</button>'
           :o.status==='accepted'?'<button class="soft" type="button" onclick="comptivaTransitionSellerTask(\''+esc(o.id)+'\',\'in_progress\')">Commencer</button>'
           :o.status==='in_progress'?'<button class="soft" type="button" onclick="comptivaTransitionSellerTask(\''+esc(o.id)+'\',\'completed\')">Terminer</button>':'';
         return '<div class="card" style="margin:8px 0"><b>'+esc(o.title||o.id)+'</b><div>'+esc(o.description||'')+'</div><div class="footer">Statut : '+esc(o.status)+' · Magasin : '+esc((stores.find(s=>s.id===o.storeId)||{}).name||o.storeId)+'</div><div class="formactions">'+actions+'</div></div>';
-      }).join(''):'<div class="empty">Aucune commande en attente du patron.</div>';
+      }).join(''):'<div class="empty">Aucune commande en attente du patron.</div>');
     }catch(error){node.textContent='Commandes indisponibles : '+(error.message||error);}
   };
   window.comptivaTransitionSellerTask=async function(orderId,nextStatus){
@@ -200,7 +200,7 @@
       const migration=payload.result?.migration;
       if(statusNode)statusNode.textContent=(migration?.status==='legacy_data_pending'
         ? 'ATTENTION — données historiques non migrées : les totaux affichés ne couvrent que les magasins déjà raccordés. '+(migration.message||'')
-        : 'Données du serveur reçues. ')+ 'Dernière actualisation : '+new Date(payload.result.generatedAt).toLocaleString('fr-FR');
+        : 'Données du serveur reçues. ')+(payload.result?.ordersTruncated?' ATTENTION — au moins 100 commandes : la liste peut être incomplète. ':'')+ 'Dernière actualisation : '+new Date(payload.result.generatedAt).toLocaleString('fr-FR');
       const list=$('multiStoreDashboardStores');
       if(list)list.innerHTML=rows.length?rows.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+Number(s.salesTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.debtRemaining||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.repaymentsTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+esc(s.lowStockCount)+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">Aucune donnée de magasin migrée pour le moment.</td></tr>';
       const taskNode=$('multiStorePatronTasks');
