@@ -1409,6 +1409,14 @@ assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
   { ...newPayment, storeId: 'store-B' }, priorPayments, null,
   '2026-11-27T14:21:00.000Z').valid, false, 'payment cannot cross store boundary');
+assert.equal(validateDebtPayment(bundle, 'seller-B', debtForPayment,
+  { ...newPayment, storeId: 'store-B', debtStoreId: 'store-A', createdBy: 'seller-B' },
+  priorPayments, null, '2026-11-27T14:21:00.000Z').valid, true,
+  'seller assigned to the collecting store can repay a debt owned by another store when the debt origin is explicit');
+assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
+  { ...newPayment, storeId: 'store-B', debtStoreId: 'store-A', createdBy: 'seller-A' },
+  priorPayments, null, '2026-11-27T14:21:00.000Z').valid, false,
+  'seller cannot collect payment in a store they are not assigned to');
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
   { ...newPayment, createdBy: 'seller-B' }, priorPayments, null,
   '2026-11-27T14:21:00.000Z').valid, false, 'payment actor cannot be forged');
