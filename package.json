@@ -6,7 +6,8 @@
   "scripts": {
     "test:firestore-rules": "firebase emulators:exec --only firestore --project demo-comptiva-rules \"mocha tests/firestore.rules.test.js\"",
     "test:syntax": "node tests/check-inline-scripts.js",
-    "test:multi-store-model": "node multi-store-model.test.js"
+    "test:multi-store-model": "node multi-store-model.test.js",
+    "test:patron-tasks-integration": "firebase emulators:exec --only firestore,functions,auth --project demo-comptiva-patron-tasks \"mocha tests/patron-tasks.integration.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",
