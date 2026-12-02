@@ -88,6 +88,14 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     );
     await login(creatorUid);
     const change = callable('setMerchantMultiStoreEntitlement');
+    await assert.rejects(
+      change({ merchantUid: ownerUid, enabled: 'true' }),
+      error => error.code === 'functions/invalid-argument'
+    );
+    await assert.rejects(
+      change({ merchantUid: 'unknown-merchant', enabled: true }),
+      error => error.code === 'functions/not-found'
+    );
     const enabled = await change({ merchantUid: ownerUid, enabled: true });
     assert.equal(enabled.data.multiStoreEnabled, true);
     assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().multiStoreEnabled, true);
