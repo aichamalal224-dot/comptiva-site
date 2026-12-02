@@ -556,6 +556,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   });
 
   it('consolidates active stores only and excludes archived store figures', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({ uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000) });
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
     await org.collection('stores').doc('store-archived').set({ name: 'Ancien magasin', status: 'archived' });
@@ -578,6 +579,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
 
   it('previews legacy migration without changing source or destination data', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({ uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000) });
     const org = adminDb.collection('organizations').doc(orgId);
     const legacyRef = adminDb.collection('users').doc(ownerUid).collection('comptivaData').doc('main');
     await legacyRef.set({ db: {
