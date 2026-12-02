@@ -80,7 +80,7 @@ exports.createStockTransfer = onCall({ region: REGION }, async function(request)
 
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
   const { orgId, transferId, idempotencyKey } = request.data || {};
-  if (!safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de transfert invalide.');
+  if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de transfert invalide.');
   const transferRef = db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
   const first = await transferRef.get();
   if (!first.exists) fail('not-found', 'Transfert introuvable.');
