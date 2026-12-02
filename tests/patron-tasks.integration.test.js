@@ -290,6 +290,17 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(debtAfterFirst.data().paidAmount, 4000);
     assert.equal(debtAfterFirst.data().remaining, 6000);
 
+    const retry = await record({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-1', idempotencyKey: 'shared-payment-key-1',
+      amount: 4000, method: 'Espèces'
+    });
+    assert.equal(retry.data.ok, true);
+    const debtAfterRetry = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('shared-debt-1').get();
+    assert.equal(debtAfterRetry.data().paidAmount, 4000);
+    assert.equal(debtAfterRetry.data().remaining, 6000);
+
     await assert.rejects(record({
       orgId, storeId: 'store-a', debtStoreId: 'store-a', debtId: 'shared-debt-1',
       paymentId: 'shared-payment-2', idempotencyKey: 'shared-payment-key-1',
