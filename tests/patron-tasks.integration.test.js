@@ -571,6 +571,13 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       if (![sellerAUid, sellerBUid].includes(memberDoc.id)) memberCleanup.delete(memberDoc.ref);
     }
     await memberCleanup.commit();
+    // Nettoyer aussi les dettes laissées par les tests précédents dans les magasins conservés.
+    for (const storeId of ['store-a', 'store-b']) {
+      const oldDebts = await org.collection('stores').doc(storeId).collection('debts').get();
+      const debtCleanup = adminDb.batch();
+      for (const debtDoc of oldDebts.docs) debtCleanup.delete(debtDoc.ref);
+      await debtCleanup.commit();
+    }
     await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
     await org.collection('stores').doc('store-archived').set({ name: 'Ancien magasin', status: 'archived' });
