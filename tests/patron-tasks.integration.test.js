@@ -60,7 +60,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
     await org.collection('members').doc(sellerAUid).set({
       uid: sellerAUid, organizationId: orgId, role: 'seller', status: 'active',
-      storeIds: ['store-a', 'store-b'], permissions: ['store:read', 'payments:create', 'transfers:receive']
+      storeIds: ['store-a', 'store-b'], permissions: ['store:read', 'payments:create', 'transfers:receive', 'products:read', 'sales:create', 'debts:create']
     });
     await org.collection('members').doc(sellerBUid).set({
       uid: sellerBUid, organizationId: orgId, role: 'seller', status: 'active',
@@ -76,6 +76,51 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     if (clientAuth) await signOut(clientAuth).catch(() => {});
     if (clientApp) await deleteApp(clientApp);
     if (adminApp) await deleteAdminApp(adminApp);
+  });
+
+
+  it('records a seller store sale, optional client debt and stock movement atomically and idempotently', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    await store.collection('products').doc('sale-product').set({
+      organizationId:orgId, storeId:'store-a', productId:'sale-product',
+      name:'Riz 5 kg', quantity:5, salePrice:1000, purchasePrice:700
+    });
+    await login(sellerAUid);
+    const catalog = await callable('getStoreSaleCatalog')({orgId,storeId:'store-a'});
+    assert.equal(catalog.data.products.some(p=>p.productId==='sale-product'),true);
+    const payload = {
+      orgId, storeId:'store-a', saleId:'sale-credit-001', idempotencyKey:'sale-credit-key-001',
+      productId:'sale-product', quantity:2, method:'Crédit client',
+      cashAmount:0, mobileAmount:0, clientName:'Client test', clientPhone:'+224600000000'
+    };
+    const first = await callable('recordStoreSale')(payload);
+    assert.equal(first.data.ok,true);
+    assert.equal(first.data.total,2000);
+    assert.ok(first.data.debtId);
+    const productAfter = (await store.collection('products').doc('sale-product').get()).data();
+    assert.equal(productAfter.quantity,3);
+    const sale = (await store.collection('sales').doc(payload.saleId).get()).data();
+    assert.equal(sale.total,2000);
+    assert.equal(sale.creditAmount,2000);
+    const debt = (await store.collection('debts').doc(first.data.debtId).get()).data();
+    assert.equal(debt.amount,2000);
+    assert.equal(debt.remaining,2000);
+    const movement = await adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+payload.saleId).get();
+    assert.equal(movement.data().quantityDelta,-2);
+    const retry = await callable('recordStoreSale')(payload);
+    assert.equal(retry.data.alreadyApplied,true);
+    assert.equal((await store.collection('products').doc('sale-product').get()).data().quantity,3);
+    assert.equal((await store.collection('sales').get()).size,1);
+
+    await assert.rejects(callable('recordStoreSale')({
+      ...payload, saleId:'sale-insufficient-001', idempotencyKey:'sale-insufficient-key',
+      quantity:4, method:'Espèces', clientName:''
+    }), error=>error.code==='functions/failed-precondition');
+
+    await login(sellerBUid);
+    await assert.rejects(callable('recordStoreSale')({
+      ...payload, saleId:'sale-forbidden-001', idempotencyKey:'sale-forbidden-key'
+    }), error=>error.code==='functions/permission-denied');
   });
 
   it('creates a single 14-day merchant trial using server timestamps and never restarts it', async () => {
