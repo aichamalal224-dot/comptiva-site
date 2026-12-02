@@ -775,6 +775,113 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
     tables, blockers: uniqueBlockers, profilePresent: !!(source.profile && typeof source.profile === 'object') };
 });
 
+
+// Copie réelle, explicite et reprenable de l'ancien snapshot vers un magasin.
+// Une invocation traite au plus 200 lignes ; la source reste strictement intacte.
+exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, confirm } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || confirm !== true)
+    fail('invalid-argument', 'Confirmez explicitement la migration et vérifiez les identifiants.');
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  const orgRef = db.collection('organizations').doc(orgId);
+  const storeRef = orgRef.collection('stores').doc(storeId);
+  const sourceRef = db.collection('users').doc(uid).collection('comptivaData').doc('main');
+  const jobRef = storeRef.collection('migrationJobs').doc('legacy-main-v1');
+  const existingJob = await jobRef.get();
+
+  // La validation complète est obligatoire au démarrage. Une migration déjà
+  // commencée reprend son curseur sans re-prévisualiser ses propres écritures.
+  if (!existingJob.exists) {
+    const preview = await exports.previewLegacyDataMigration.run({
+      data: { orgId, storeId }, auth: { uid }
+    });
+    if (preview.status !== 'preview_ready' || preview.writable !== false)
+      fail('failed-precondition', 'La prévisualisation est bloquée. Corrigez les données avant toute copie.');
+  }
+
+  const sourceSnap = await sourceRef.get();
+  if (!sourceSnap.exists || !sourceSnap.data() || !sourceSnap.data().db)
+    fail('not-found', 'Aucune donnée historique à migrer.');
+  const sourceVersion = sourceSnap.updateTime.toDate().toISOString();
+  const sourceDb = sourceSnap.data().db;
+  const tables = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
+  const records = [];
+  for (const table of tables) {
+    const rows = sourceDb[table] === undefined && ['payments','purchases','expenses','products'].includes(table)
+      ? [] : sourceDb[table];
+    if (!Array.isArray(rows)) fail('failed-precondition', 'Le tableau historique ' + table + ' est invalide.');
+    for (const row of rows) records.push({ table, id: row.id, data: row });
+  }
+  const total = records.length;
+  const CHUNK_SIZE = 200;
+  let result = null;
+
+  await db.runTransaction(async tx => {
+    const [currentSource, jobSnap, orgSnap, storeSnap, subSnap] = await Promise.all([
+      tx.get(sourceRef), tx.get(jobRef), tx.get(orgRef), tx.get(storeRef),
+      tx.get(db.collection('merchantSubscriptions').doc(uid))
+    ]);
+    if (!currentSource.exists || currentSource.updateTime.toDate().toISOString() !== sourceVersion)
+      fail('aborted', 'Les données historiques ont changé pendant la migration. Relancez une prévisualisation.');
+    if (!orgSnap.exists || orgSnap.data().ownerUid !== uid || orgSnap.data().status !== 'active')
+      fail('permission-denied', 'Réservé au patron de cette organisation active.');
+    const sub = subSnap.exists ? subSnap.data() : {};
+    const active = (sub.status === 'trial' && sub.trialEnd && sub.trialEnd.toMillis() > Date.now()) ||
+      (['active','paid'].includes(sub.status) && sub.paidUntil && sub.paidUntil.toMillis() > Date.now());
+    if (!active) fail('permission-denied', 'Abonnement du patron inactif.');
+    if (!storeSnap.exists || storeSnap.data().status !== 'active')
+      fail('not-found', 'Magasin cible introuvable ou inactif.');
+
+    let cursor = 0;
+    if (jobSnap.exists) {
+      const job = jobSnap.data();
+      if (job.status === 'completed') {
+        result = { status: 'completed', alreadyCompleted: true, migrated: job.migrated, total: job.total };
+        return;
+      }
+      if (job.sourceVersion !== sourceVersion || job.total !== total || job.migrationId !== 'legacy-main-v1')
+        fail('failed-precondition', 'La source ou le périmètre ne correspond plus à la migration en cours.');
+      if (!Number.isSafeInteger(job.cursor) || job.cursor < 0 || job.cursor > total)
+        fail('data-loss', 'Curseur de migration invalide.');
+      cursor = job.cursor;
+    }
+
+    const chunk = records.slice(cursor, cursor + CHUNK_SIZE);
+    const destinationRefs = chunk.map(record => storeRef.collection(record.table).doc(record.id));
+    const destinationSnaps = await Promise.all(destinationRefs.map(ref => tx.get(ref)));
+    if (destinationSnaps.some(snap => snap.exists))
+      fail('already-exists', 'Un identifiant existe déjà dans le magasin cible. Aucune ligne de ce lot n’a été copiée.');
+
+    for (let i = 0; i < chunk.length; i++) {
+      const record = chunk[i];
+      tx.create(destinationRefs[i], {
+        ...record.data,
+        organizationId: orgId,
+        storeId,
+        legacyMigrationId: 'legacy-main-v1',
+        migratedAt: FieldValue.serverTimestamp()
+      });
+    }
+    const nextCursor = cursor + chunk.length;
+    const completed = nextCursor >= total;
+    const jobData = {
+      migrationId: 'legacy-main-v1', organizationId: orgId, storeId, sourcePath: sourceRef.path,
+      sourceVersion, total, cursor: nextCursor, migrated: nextCursor,
+      status: completed ? 'completed' : 'in_progress',
+      updatedAt: FieldValue.serverTimestamp()
+    };
+    if (!jobSnap.exists) {
+      tx.create(jobRef, { ...jobData, createdBy: uid, createdAt: FieldValue.serverTimestamp() });
+    } else {
+      tx.update(jobRef, jobData);
+    }
+    result = { status: jobData.status, migrated: nextCursor, total, remaining: total - nextCursor,
+      chunkSize: chunk.length, sourcePreserved: true };
+  });
+  return result;
+});
+
 exports.getPatronDashboard = onCall({ region: REGION }, async function(request) {
   const {orgId}=request.data||{};
   if(!safeId(orgId)) fail('invalid-argument','Organisation invalide.');
