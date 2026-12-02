@@ -661,10 +661,12 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
       blockers.push('financial:sale_amount_or_date_invalid');
     } else {
       const total = sale.total;
+      const isCredit = sale.saleType === 'credit' ||
+        (sale.creditAmount !== undefined && Number(sale.creditAmount) > 0);
       const credit = Number(sale.creditAmount !== undefined ? sale.creditAmount :
-        (sale.saleType === 'credit' ? sale.total : 0));
+        (isCredit ? sale.total : 0));
       const paid = Number(sale.paidAmount !== undefined ? sale.paidAmount :
-        (sale.saleType === 'credit' ? 0 : sale.total));
+        (isCredit ? sale.total - credit : sale.total));
       const calculated = Math.round(sale.quantity * sale.unitPrice);
       if (!Number.isSafeInteger(credit) || credit < 0 || !Number.isSafeInteger(paid) || paid < 0 ||
           !Number.isSafeInteger(paid + credit) || paid + credit !== total ||
