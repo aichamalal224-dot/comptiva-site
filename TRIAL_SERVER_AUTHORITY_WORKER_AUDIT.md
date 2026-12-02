@@ -41,3 +41,19 @@ Deux voies sûres à évaluer avant codage : une Cloud Function Firebase dédié
 
 ## Prochaine vérification nécessaire
 Confirmer la disponibilité et la méthode de gestion des identifiants serveur Firebase, puis examiner les règles Firestore réellement actives. Sans ces deux éléments, ne pas déployer de correction d’essai.
+
+
+## Mise à jour — solution serveur retenue (2 décembre 2026)
+
+La recommandation d'évaluer une route Worker est dépassée pour la création de l'essai : une Cloud Function Firebase callable a été ajoutée dans `functions/index.js`, avec Admin SDK Firestore. Le Worker COMPTIVA PUB reste inchangé.
+
+La fonction `startMerchantTrial` :
+- authentifie le commerçant via `request.auth.uid` ;
+- refuse le compte Créateur et les comptes absents de `merchantDirectory` ;
+- utilise une transaction Firestore pour ne créer qu'une seule fiche ;
+- calcule les deux dates depuis l'horloge serveur et fixe exactement 14 jours ;
+- ne modifie jamais une fiche d'abonnement déjà existante.
+
+Les règles Firestore refusent désormais la création directe de `merchantSubscriptions` par un client. L'interface appelle la fonction dans la région `europe-west9`, puis relit la fiche depuis le serveur.
+
+La correction est couverte par les tests d'intégration et de règles sur émulateurs. La preuve porte sur la branche de travail, pas sur les fonctions déployées en production. Aucun déploiement n'a été effectué. La vérification des paiements payants reste un chantier distinct et bloquant tant qu'aucun prestataire/API/webhook n'est configuré.
