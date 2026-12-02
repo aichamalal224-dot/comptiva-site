@@ -132,7 +132,9 @@
         ['Dettes restantes',Number(totals.debtRemaining||0).toLocaleString('fr-FR')+' GNF',String(totals.debtCount)+' dettes'],
         ['Remboursements',Number(totals.repaymentsTotal||0).toLocaleString('fr-FR')+' GNF','Paiements enregistrés'],
         ['Produits',String(totals.productCount),'Tous les magasins'],
-        ['Alertes stock',String(totals.lowStockCount),'Stocks faibles ou épuisés']
+        ['Alertes stock',String(totals.lowStockCount),'Stocks faibles ou épuisés'],
+        ['Vendeurs en ligne',String(payload.result?.sellerTotals?.online||0),
+          String(payload.result?.sellerTotals?.active||0)+' vendeurs actifs']
       ];
       if(output)output.innerHTML=cards.map(c=>'<div class="card"><div class="stat-label">'+esc(c[0])+'</div><div class="stat-number">'+esc(c[1])+'</div><div class="footer">'+esc(c[2])+'</div></div>').join('');
       const migration=payload.result?.migration;
