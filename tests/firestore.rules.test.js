@@ -1141,6 +1141,35 @@ describe('COMPTIVA financial referential integrity parity', function () {
     }));
   });
 
+
+  it('supports organization bootstrap, invitation visibility, seller acceptance and assigned-store access', async () => {
+    const ownerUid = 'bootstrap-owner', sellerUid = 'bootstrap-seller', orgId = ownerUid;
+    await seedOrganizationOwnerSubscription(ownerUid, 'trial', 10 * 86400000);
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    const seller = testEnv.authenticatedContext(sellerUid).firestore();
+    const orgRef = doc(owner, 'organizations/' + orgId);
+    await assertSucceeds(getDoc(orgRef));
+    await assertSucceeds(setDoc(orgRef, {
+      ownerUid, name: 'Commerce test', status: 'active', createdAt: serverTimestamp()
+    }));
+    await assertSucceeds(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-main'), {
+      name: 'Magasin principal', status: 'active'
+    }));
+    await assertSucceeds(setDoc(doc(owner, 'organizations/' + orgId + '/members/' + sellerUid), {
+      uid: sellerUid, role: 'seller', status: 'invited', storeIds: ['store-main'],
+      permissions: ['store:read', 'products:read', 'stock:read'],
+      createdAt: serverTimestamp()
+    }));
+    await assertSucceeds(getDoc(doc(seller, 'organizations/' + orgId)));
+    const sellerMember = doc(seller, 'organizations/' + orgId + '/members/' + sellerUid);
+    await assertSucceeds(getDoc(sellerMember));
+    await assertSucceeds(updateDoc(sellerMember, {
+      status: 'active', acceptedAt: serverTimestamp(), updatedAt: serverTimestamp()
+    }));
+    await assertSucceeds(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-main')));
+    await assertFails(updateDoc(sellerMember, { status: 'suspended' }));
+  });
+
   it('revokes seller reads automatically when the organization owner subscription expires', async () => {
     const ownerUid = 'expired-org-owner', sellerUid = 'expired-org-seller', orgId = 'expired-org';
     await testEnv.withSecurityRulesDisabled(async context => {
