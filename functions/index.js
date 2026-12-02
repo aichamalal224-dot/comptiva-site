@@ -243,9 +243,10 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const active=(sub.status==='trial'&&sub.trialEnd&&sub.trialEnd.toMillis()>Date.now())||
     (['active','paid'].includes(sub.status)&&sub.paidUntil&&sub.paidUntil.toMillis()>Date.now());
   if(!active&&uid!=='ELopCSbMMrSTDEMCzNhchqonGci2') fail('permission-denied','Abonnement inactif.');
-  const [storesSnap,legacySnap]=await Promise.all([
+  const [storesSnap,legacySnap,membersSnap]=await Promise.all([
     orgRef.collection('stores').get(),
-    db.collection('users').doc(uid).collection('comptivaData').doc('main').get()
+    db.collection('users').doc(uid).collection('comptivaData').doc('main').get(),
+    orgRef.collection('members').get()
   ]);
   const legacyDb=legacySnap.exists&&legacySnap.data()&&legacySnap.data().db;
   // Détecter toutes les familles métier historiques, pas seulement celles
@@ -254,6 +255,19 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const legacyDataDetected=!!(legacyDb&&typeof legacyDb==='object'&&
     ['clients','sales','debts','payments','products','purchases','expenses']
       .some(key=>Array.isArray(legacyDb[key])&&legacyDb[key].length>0));
+  const sellers=membersSnap.docs.map(doc=>{
+    const member=doc.data()||{};
+    if(member.role!=='seller')return null;
+    const lastSeenMs=member.lastSeenAt&&typeof member.lastSeenAt.toMillis==='function'
+      ?member.lastSeenAt.toMillis():0;
+    const online=member.status==='active'&&member.online===true&&lastSeenMs>0&&
+      lastSeenMs<=Date.now()&&(Date.now()-lastSeenMs)<180000;
+    return {uid:doc.id,firstName:typeof member.firstName==='string'?member.firstName:'',
+      lastName:typeof member.lastName==='string'?member.lastName:'',
+      status:typeof member.status==='string'?member.status:'unknown',
+      storeIds:Array.isArray(member.storeIds)?member.storeIds.filter(safeId):[],
+      online,lastSeenAt:lastSeenMs?new Date(lastSeenMs).toISOString():null};
+  }).filter(Boolean);
   const stores=await Promise.all(storesSnap.docs.map(async doc=>{
     const base=doc.ref;
     const [sales,debts,payments,products]=await Promise.all([
@@ -266,7 +280,9 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       salesTotal:sum(sales,'total'),debtCount:debts.size,debtRemaining:sum(debts,'remaining'),
       repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
   }));
-  return {organizationId:orgId,generatedAt:nowIso(),stores,
+  return {organizationId:orgId,generatedAt:nowIso(),stores,sellers,
+    sellerTotals:{total:sellers.length,active:sellers.filter(s=>s.status==='active').length,
+      online:sellers.filter(s=>s.online).length},
     migration:{status:legacyDataDetected?'legacy_data_pending':
         (stores.some(s=>s.salesCount||s.debtCount||s.repaymentsTotal||s.productCount)?'multi_store_data':'no_store_data'),
       legacyDataDetected,message:legacyDataDetected?
