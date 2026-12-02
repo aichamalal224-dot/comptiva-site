@@ -83,6 +83,8 @@ exports.createStockTransfer = onCall({ region: REGION }, async function(request)
        source.productId&&source.productId!==productId||!nonNegativeQty(source.quantity)){
       fail('failed-precondition','Fiche produit source invalide.');
     }
+    if(quantity(source.quantity)<quantity(qty))
+      fail('failed-precondition','Stock source insuffisant pour créer ce transfert.');
     const productSnapshot={...source};
     delete productSnapshot.quantity;
     delete productSnapshot.createdAt;
