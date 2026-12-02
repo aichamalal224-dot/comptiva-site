@@ -680,8 +680,14 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await org.collection('stores').doc('store-archived').collection('sales').doc('sale-old').set({ total: 99000 });
     await org.collection('stores').doc('store-a').collection('debts').doc('debt-open').set({ remaining: 3000, status: 'partial' });
     await org.collection('stores').doc('store-a').collection('debts').doc('debt-cancelled').set({ remaining: 8000, status: 'cancelled', cancelledAt: Timestamp.fromMillis(Date.now()) });
-    await org.collection('members').doc(sellerAUid).set({ role: 'seller', status: 'active', online: true, lastSeenAt: Timestamp.fromMillis(Date.now()) });
-    await org.collection('members').doc(sellerBUid).set({ role: 'seller', status: 'active', online: true, lastSeenAt: Timestamp.fromMillis(Date.now() - 240000) });
+    await org.collection('members').doc(sellerAUid).set({
+      role: 'seller', status: 'active', firstName: 'Aïssatou', lastName: 'Bah',
+      storeIds: ['store-a'], online: true, lastSeenAt: Timestamp.fromMillis(Date.now())
+    });
+    await org.collection('members').doc(sellerBUid).set({
+      role: 'seller', status: 'active', firstName: 'Mamadou', lastName: 'Camara',
+      storeIds: ['store-b'], online: true, lastSeenAt: Timestamp.fromMillis(Date.now() - 240000)
+    });
     await login(ownerUid);
     const dashboard = await callable('getPatronDashboard')({ orgId });
     assert.deepEqual(dashboard.data.stores.map(store => store.storeId).sort(), ['store-a', 'store-b']);
@@ -689,7 +695,17 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(dashboard.data.totals.salesTotal, 20000);
     assert.equal(dashboard.data.totals.debtCount, 1);
     assert.equal(dashboard.data.totals.debtRemaining, 3000);
+    assert.equal(dashboard.data.sellerTotals.total, 2);
+    assert.equal(dashboard.data.sellerTotals.active, 2);
     assert.equal(dashboard.data.sellerTotals.online, 1);
+    const onlineSeller = dashboard.data.sellers.find(seller => seller.uid === sellerAUid);
+    const offlineSeller = dashboard.data.sellers.find(seller => seller.uid === sellerBUid);
+    assert.equal(onlineSeller.firstName, 'Aïssatou');
+    assert.equal(onlineSeller.lastName, 'Bah');
+    assert.equal(onlineSeller.online, true);
+    assert.deepEqual(onlineSeller.storeIds, ['store-a']);
+    assert.equal(offlineSeller.online, false);
+    assert.deepEqual(offlineSeller.storeIds, ['store-b']);
   });
 
 
