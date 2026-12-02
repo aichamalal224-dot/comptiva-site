@@ -143,6 +143,10 @@
         : 'Données du serveur reçues. ')+ 'Dernière actualisation : '+new Date(payload.result.generatedAt).toLocaleString('fr-FR');
       const list=$('multiStoreDashboardStores');
       if(list)list.innerHTML=rows.length?rows.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+Number(s.salesTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.debtRemaining||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.repaymentsTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+esc(s.lowStockCount)+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">Aucune donnée de magasin migrée pour le moment.</td></tr>';
+      const taskNode=$('multiStorePatronTasks');
+      const tasks=payload.result?.orders||[];
+      const sellerNames=new Map((payload.result?.sellers||[]).map(v=>[v.uid,[v.firstName,v.lastName].filter(Boolean).join(' ')]));
+      if(taskNode)taskNode.innerHTML=tasks.length?'<table><thead><tr><th>Commande</th><th>Magasin</th><th>Vendeur</th><th>Statut</th><th>Mise à jour</th></tr></thead><tbody>'+tasks.map(o=>'<tr><td>'+esc(o.title||o.id)+'<div class="footer">'+esc(o.description||'')+'</div></td><td>'+esc((stores.find(v=>v.id===o.storeId)||{}).name||o.storeId)+'</td><td>'+esc(sellerNames.get(o.assignedSellerUid)||o.assignedSellerUid)+'</td><td>'+esc(o.status)+'</td><td>'+esc(o.updatedAt?new Date(o.updatedAt).toLocaleString('fr-FR'):'—')+'</td></tr>').join('')+'</tbody></table>':'<div class="empty">Aucune commande patron-vendeur enregistrée.</div>';
     }catch(error){if(statusNode)statusNode.textContent='Tableau de bord non activé : '+(error.message||error);}
   };
   window.comptivaMultiStoreRefresh=async function(){
