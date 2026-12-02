@@ -1,10 +1,9 @@
 const assert = require('node:assert/strict');
 const { initializeApp: initializeClientApp, deleteApp } = require('firebase/app');
-const { getAuth, connectAuthEmulator, signInWithCustomToken, signOut } = require('firebase/auth');
+const { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signOut } = require('firebase/auth');
 const { getFunctions, connectFunctionsEmulator, httpsCallable } = require('firebase/functions');
 const { initializeApp: initializeAdminApp, deleteApp: deleteAdminApp } = require('../functions/node_modules/firebase-admin/app');
 const { getFirestore, Timestamp } = require('../functions/node_modules/firebase-admin/firestore');
-const { getAuth: getAdminAuth } = require('../functions/node_modules/firebase-admin/auth');
 
 const projectId = 'demo-comptiva-patron-tasks';
 const region = 'europe-west9';
@@ -12,12 +11,11 @@ const ownerUid = 'it-owner';
 const sellerAUid = 'it-seller-a';
 const sellerBUid = 'it-seller-b';
 const orgId = 'it-org';
-let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
+let adminApp, adminDb, clientApp, clientAuth, functions;
 
 async function login(uid) {
-  const token = await adminAuth.createCustomToken(uid);
-  await signOut(clientAuth);
-  await signInWithCustomToken(clientAuth, token);
+  await signOut(clientAuth).catch(() => {});
+  await createUserWithEmailAndPassword(clientAuth, uid + '@comptiva.test', 'TestPass123!');
 }
 
 function callable(name) {
@@ -30,7 +28,6 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   before(async () => {
     adminApp = initializeAdminApp({ projectId }, 'comptiva-integration-admin');
     adminDb = getFirestore(adminApp);
-    adminAuth = getAdminAuth(adminApp);
 
     clientApp = initializeClientApp({ projectId, apiKey: 'fake-api-key', appId: '1:123:web:comptiva-test' },
       'comptiva-integration-client');
