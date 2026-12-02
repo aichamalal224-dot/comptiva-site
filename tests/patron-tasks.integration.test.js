@@ -705,6 +705,34 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const extendedInvalidCases = [
       {
         db: {
+          clients: [{ id: 'client-ok' }], sales: [{
+            id: 'sale-string-total', saleType: 'paid', clientId: 'client-ok',
+            total: '100', quantity: 2, unitPrice: 50, date: '2026-12-01'
+          }], debts: []
+        },
+        blocker: 'financial:sale_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [{
+            id: 'sale-string-paid', saleType: 'paid', clientId: 'client-ok',
+            total: 100, quantity: 2, unitPrice: 50, paidAmount: '100',
+            creditAmount: 0, date: '2026-12-01'
+          }], debts: []
+        },
+        blocker: 'financial:sale_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [],
+          debts: [{ id: 'debt-ok', clientId: 'client-ok', amount: 100, date: '2026-11-30' }],
+          payments: [{ id: 'payment-string-amount', debtId: 'debt-ok',
+            amount: '20', date: '2026-12-01', method: 'Espèces' }]
+        },
+        blocker: 'financial:payment_amount_or_date_invalid'
+      },
+      {
+        db: {
           clients: [{ id: 'client-ok' }],
           sales: [{ id: 'sale-math', saleType: 'paid', clientId: 'client-ok',
             total: 200, quantity: 2, unitPrice: 90, date: '2026-12-01' }],
