@@ -305,7 +305,7 @@ exports.getSellerPatronTasks = onCall({ region: REGION }, async function(request
       description: o.description || '', status: o.status || 'unknown',
       createdAt: o.createdAt && typeof o.createdAt.toMillis === 'function'
         ? new Date(o.createdAt.toMillis()).toISOString() : null };
-  }).filter(Boolean).filter(o => !['completed', 'cancelled'].includes(o.status)) };
+  }).filter(Boolean).filter(o => !['completed', 'cancelled', 'refused'].includes(o.status)) };
 });
 
 exports.transitionPatronTask = onCall({ region: REGION }, async function(request) {
