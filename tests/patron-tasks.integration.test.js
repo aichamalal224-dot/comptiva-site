@@ -558,6 +558,14 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   it('consolidates active stores only and excludes archived store figures', async () => {
     await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({ uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000) });
     const org = adminDb.collection('organizations').doc(orgId);
+    // Isoler ce scénario des magasins ajoutés par le test du plafond à cinq.
+    const existingStores = await org.collection('stores').get();
+    const cleanup = adminDb.batch();
+    for (const storeDoc of existingStores.docs) {
+      if (!['store-a', 'store-b'].includes(storeDoc.id)) cleanup.delete(storeDoc.ref);
+    }
+    await cleanup.commit();
+    await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
     await org.collection('stores').doc('store-archived').set({ name: 'Ancien magasin', status: 'archived' });
     await org.collection('stores').doc('store-a').collection('sales').doc('sale-a').set({ total: 12000 });
