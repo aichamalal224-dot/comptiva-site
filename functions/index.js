@@ -770,11 +770,20 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
         blockers.push('financial:product_stock_field_invalid');
     }
   }
+  const profilePresent = !!(source.profile && typeof source.profile === 'object' && !Array.isArray(source.profile));
+  let profileCollision = false;
+  if (profilePresent) {
+    const profileSnap = await orgRef.collection('stores').doc(storeId)
+      .collection('settings').doc('profile').get();
+    profileCollision = profileSnap.exists;
+    if (profileCollision) blockers.push('profile:destination_collision');
+  }
   const uniqueBlockers = [...new Set(blockers)];
   return { status: uniqueBlockers.length ? 'blocked' : 'preview_ready', writable: false,
     sourcePath: 'users/' + uid + '/comptivaData/main', targetStoreId: storeId,
     tables, blockers: uniqueBlockers, sourceVersion: snapshotVersion(legacySnap),
-    profilePresent: !!(source.profile && typeof source.profile === 'object') };
+    profile: { present: profilePresent, collision: profileCollision },
+    profilePresent };
 });
 
 
@@ -818,6 +827,13 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
       ? [] : sourceDb[table];
     if (!Array.isArray(rows)) fail('failed-precondition', 'Le tableau historique ' + table + ' est invalide.');
     for (const row of rows) records.push({ table, id: row.id, data: row });
+  }
+  // Le profil du commerce est migré séparément des registres métier.
+  // Il est conservé dans settings/profile afin de ne pas écraser le nom du magasin.
+  if (sourceDb.profile !== undefined) {
+    if (!sourceDb.profile || typeof sourceDb.profile !== 'object' || Array.isArray(sourceDb.profile))
+      fail('failed-precondition', 'Le profil historique est invalide.');
+    records.push({ table: 'settings', id: 'profile', data: sourceDb.profile });
   }
   const total = records.length;
   const CHUNK_SIZE = 200;
