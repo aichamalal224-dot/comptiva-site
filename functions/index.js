@@ -91,9 +91,12 @@ exports.dispatchStockTransfer = onCall({ region: REGION }, async function(reques
   const t = first.data();
   const actor = await actorFor.call(request, orgId, t.fromStoreId, 'transfers:create');
   if (t.idempotencyKey !== idempotencyKey || t.organizationId !== orgId ||
-      t.status !== 'pending_dispatch' || !safeId(t.productId) || !positiveInt(Math.round(t.quantity * 100))) {
-    fail('failed-precondition', 'Transfert invalide, déjà expédié ou clé incorrecte.');
+      !safeId(t.productId) || !positiveInt(Math.round(t.quantity * 100))) {
+    fail('failed-precondition', 'Transfert invalide ou clé incorrecte.');
   }
+  // Une réponse réseau perdue ne doit pas faire croire au client que l'expédition a échoué.
+  if (t.status === 'in_transit') return { ok:true, status:'in_transit', alreadyApplied:true };
+  if (t.status !== 'pending_dispatch') fail('failed-precondition', 'Transfert non expédiable dans son état actuel.');
   const productRef = actor.storeRef.collection('products').doc(t.productId);
   const movementRef = db.collection('organizations').doc(orgId).collection('stockMovements').doc('dispatch_'+transferId);
   await db.runTransaction(async tx => {
@@ -130,9 +133,18 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
     const [tr,product,receipt,movement]=await Promise.all([
       tx.get(transferRef),tx.get(productRef),tx.get(receiptRef),tx.get(movementRef)
     ]);
-    if(receipt.exists || movement.exists) fail('already-exists','Cette réception ou son mouvement de stock existe déjà.');
-    if(!tr.exists||!product.exists) fail('not-found','Transfert ou produit introuvable.');
-    const current=tr.data(), p=product.data();
+    if(!tr.exists) fail('not-found','Transfert introuvable.');
+    const current=tr.data();
+    if(receipt.exists){
+      const prior=receipt.data();
+      const same=prior.organizationId===orgId&&prior.transferId===transferId&&prior.toStoreId===t.toStoreId&&
+        prior.acceptedQuantity===fromUnits(a)&&prior.refusedQuantity===fromUnits(r)&&prior.damagedQuantity===fromUnits(d);
+      if(same)return;
+      fail('already-exists','Cette clé de réception a déjà servi pour une autre opération.');
+    }
+    if(movement.exists) fail('already-exists','Mouvement de stock déjà appliqué sans reçu correspondant.');
+    if(!product.exists) fail('not-found','Produit destinataire introuvable.');
+    const p=product.data();
     const targetQty=nonNegativeQty(current.quantity)?quantity(current.quantity):-1;
     const accountedQty=nonNegativeQty(current.accountedQuantity||0)?quantity(current.accountedQuantity||0):-1;
     const acceptedQty=nonNegativeQty(current.acceptedQuantity||0)?quantity(current.acceptedQuantity||0):-1;
