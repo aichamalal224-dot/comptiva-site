@@ -134,3 +134,20 @@ if (deleteVersusEdit.conflicts.length !== 1 || deleteVersusEdit.data.products.le
 }
 
 console.log('PASS: syntax checked for ' + checked + ' inline JavaScript blocks; cancellation atomicity, debt ledger, and three-way multi-device merge regression checks passed.');
+
+
+// PWA shell: manifest, icon and service worker must remain valid and same-origin only.
+const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));
+if (manifest.display !== 'standalone' || manifest.start_url !== './' || manifest.scope !== './') {
+  throw new Error('COMPTIVA PWA manifest must launch in standalone mode within its relative app scope.');
+}
+if (!Array.isArray(manifest.icons) || !manifest.icons.some(icon => icon.src === './comptiva-icon.svg' && icon.sizes === 'any')) {
+  throw new Error('COMPTIVA PWA manifest must reference the application SVG icon.');
+}
+if (!fs.existsSync('comptiva-icon.svg')) throw new Error('COMPTIVA PWA icon asset is missing.');
+const serviceWorker = fs.readFileSync('sw.js', 'utf8');
+new vm.Script(serviceWorker, { filename: 'sw.js' });
+if (!serviceWorker.includes("url.origin !== self.location.origin")) {
+  throw new Error('PWA service worker must not intercept cross-origin Firebase or third-party requests.');
+}
+if (!serviceWorker.includes("'./index.html'")) throw new Error('PWA service worker must provide the cached application shell offline.');

@@ -1,0 +1,20 @@
+{
+  "name": "COMPTIVA — Gestion de commerce",
+  "short_name": "COMPTIVA",
+  "description": "Votre commerce, votre maîtrise. Le client, notre priorité.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f3f7fb",
+  "theme_color": "#0d3b66",
+  "icons": [
+    {
+      "src": "./comptiva-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
