@@ -1079,7 +1079,6 @@ describe('COMPTIVA financial referential integrity parity', function () {
         name: 'Huile', quantity: 3, salePrice: 20000, purchasePrice: 15000
       });
     });
-    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
     const seller = testEnv.authenticatedContext(sellerUid).firestore();
     const otherSeller = testEnv.authenticatedContext(otherSellerUid).firestore();
     const owner = testEnv.authenticatedContext(ownerUid).firestore();
