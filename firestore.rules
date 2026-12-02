@@ -56,6 +56,10 @@ service cloud.firestore {
         || (hasActiveOrganizationMembership(orgId)
           && storeId in get(memberPath(orgId, request.auth.uid)).data.storeIds);
     }
+    function canManageOrganization(orgId) {
+      return isOrganizationOwner(orgId)
+        && (isCreator() || hasActiveSubscription(request.auth.uid));
+    }
 
     // Organisations et magasins : aucun accès vendeur n'est accordé à l'ancien document global.
     match /organizations/{orgId} {
@@ -64,21 +68,22 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'status', 'createdAt'])
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.status == 'active';
-      allow update, delete: if isOrganizationOwner(orgId);
+        && request.resource.data.status == 'active'
+        && (isCreator() || hasActiveSubscription(request.auth.uid));
+      allow update, delete: if canManageOrganization(orgId);
 
       match /members/{memberUid} {
         allow get: if isOrganizationOwner(orgId)
           || (signedIn() && request.auth.uid == memberUid
             && hasActiveOrganizationMembership(orgId));
         allow list: if isOrganizationOwner(orgId);
-        allow create, update, delete: if isOrganizationOwner(orgId);
+        allow create, update, delete: if canManageOrganization(orgId);
       }
 
       match /stores/{storeId} {
         allow get: if canAccessStore(orgId, storeId);
         allow list: if isOrganizationOwner(orgId);
-        allow create, update, delete: if isOrganizationOwner(orgId);
+        allow create, update, delete: if canManageOrganization(orgId);
 
         match /products/{productId} {
           allow get, list: if isOrganizationOwner(orgId)
@@ -88,7 +93,7 @@ service cloud.firestore {
                 'grossProfit', 'netProfit', 'margin', 'profitMargin',
                 'stockValue', 'financials'
               ]));
-          allow create, update, delete: if isOrganizationOwner(orgId);
+          allow create, update, delete: if canManageOrganization(orgId);
         }
         match /productFinance/{productId} {
           allow read, write: if isOrganizationOwner(orgId);
