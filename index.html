@@ -565,6 +565,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
   window.__comptivaFirebaseSdkReady=(async function(){
     await loadOne('firebase-app-compat',function(){return !!(window.firebase&&firebase.initializeApp&&firebase.apps)});
     await loadOne('firebase-auth-compat',function(){return !!(window.firebase&&typeof firebase.auth==='function')});
+    await loadOne('firebase-functions-compat',function(){return !!(window.firebase&&firebase.functions)});
     window.krediSdkLoadError=null;
     return true;
   })().catch(function(e){
@@ -1171,15 +1172,34 @@ async function loadCreatorDirectory(){
     }
     else if(sub.status==='trial'){const dt=sub.trialEnd&&sub.trialEnd.toDate?sub.trialEnd.toDate():new Date(sub.trialEnd||0);if(dt instanceof Date&&!isNaN(dt)&&dt>new Date()){state='Essai gratuit';end=dt.toLocaleDateString('fr-FR')}else state='Essai terminé';}
     else state=String(sub.status||'En attente');
-    return '<tr><td>'+esc(d.displayName||d.email||x.merchant.uid)+'</td><td>'+esc(state)+'</td><td>'+esc(end)+'</td></tr>';
+    const multiStore = sub.multiStoreEnabled === true;
+    const entitlementLabel = multiStore ? 'Activé' : 'Désactivé';
+    const action = x.error || !x.exists ? '—' :
+      '<button class="soft" type="button" onclick="creatorSetMultiStoreEntitlement(\\''+esc(x.merchant.uid)+'\\','+(!multiStore)+')">'+(multiStore?'Retirer le droit':'Autoriser plusieurs magasins')+'</button>';
+    return '<tr><td>'+esc(d.displayName||d.email||x.merchant.uid)+'</td><td>'+esc(state)+'</td><td>'+esc(end)+'</td><td>'+entitlementLabel+'</td><td>'+action+'</td></tr>';
    });
-   subList.innerHTML=subRows.length?'<table><thead><tr><th>Commerçant</th><th>État</th><th>Échéance</th></tr></thead><tbody>'+subRows.join('')+'</tbody></table>':'<div class="empty">Aucun commerçant répertorié.</div>';
+   subList.innerHTML=subRows.length?'<table><thead><tr><th>Commerçant</th><th>État</th><th>Échéance</th><th>Droit multi-magasins</th><th>Action Créateur</th></tr></thead><tbody>'+subRows.join('')+'</tbody></table>':'<div class="empty">Aucun commerçant répertorié.</div>';
   }
  }catch(e){
   console.error('[COMPTIVA Créateur] Lecture du répertoire ou des abonnements refusée',e);
   const status=document.getElementById('creatorDirectoryStatus');if(status)status.textContent='Erreur';
   list.innerHTML='<div class="notice">Impossible de lire le répertoire des commerçants. Code : '+esc(e.code||'erreur')+'</div>';
   if(subList)subList.innerHTML='<div class="notice">Impossible de lire les abonnements. Vérifiez les règles Firestore merchantSubscriptions. Code : '+esc(e.code||'erreur')+'</div>';
+ }
+}
+async function creatorSetMultiStoreEntitlement(merchantUid,enabled){
+ if(!krediIsCreator()||!krediUser){alert('Accès réservé au compte Créateur.');return}
+ if(!window.firebase||typeof firebase.functions!=='function'){alert('Le service sécurisé n’est pas encore chargé. Rechargez la page.');return}
+ const action=enabled?'autoriser plusieurs magasins':'retirer le droit multi-magasins';
+ if(!confirm('Confirmer : '+action+' pour ce commerçant ?'))return;
+ try{
+  const result=await firebase.functions('europe-west9').httpsCallable('setMerchantMultiStoreEntitlement')({merchantUid,enabled});
+  if(!result.data||result.data.ok!==true)throw new Error('Réponse serveur invalide.');
+  await loadCreatorDirectory();
+  alert('Droit multi-magasins mis à jour.');
+ }catch(error){
+  console.error('[COMPTIVA Créateur] Mise à jour du droit multi-magasins refusée',error);
+  alert('Modification refusée : '+(error&&error.message?error.message:'erreur inconnue'));
  }
 }
 const COMPTIVA_PUBLIC_API='https://comptiva-public-api.aichamalal224.workers.dev';
