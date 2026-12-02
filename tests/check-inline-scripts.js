@@ -146,6 +146,9 @@ if (!multiStoreApp.includes("document.visibilityState==='visible'") ||
     !multiStoreApp.includes("sellerHeartbeat=setInterval(pulse,60000)")) {
   throw new Error('Seller presence must pause heartbeats in hidden tabs, mark the seller offline, and refresh immediately when the tab becomes visible.');
 }
+if (!multiStoreApp.includes("m.online===true&&seen>0&&seen<=Date.now()&&(Date.now()-seen)<180000")) {
+  throw new Error('Seller list must reject future presence timestamps and use the same three-minute freshness rule as the backend.');
+}
 if (!multiStoreApp.includes("$('multiStorePresenceSummary')") ||
     !multiStoreApp.includes("onlineCount+' vendeur(s) en ligne sur '+activeMembers.length") ||
     !html.includes('id="multiStorePresenceSummary"')) {
