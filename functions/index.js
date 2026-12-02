@@ -532,6 +532,62 @@ exports.transitionPatronTask = onCall({ region: REGION }, async function(request
   return { ok: true, orderId, status };
 });
 
+// Prévisualisation sans écriture de la migration des données historiques.
+// Aucun document source n'est modifié et aucune donnée métier n'est copiée.
+exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId)) fail('invalid-argument', 'Organisation ou magasin invalide.');
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  const orgRef = db.collection('organizations').doc(orgId);
+  const [orgSnap, subSnap, storeSnap, legacySnap] = await Promise.all([
+    orgRef.get(), db.collection('merchantSubscriptions').doc(uid).get(),
+    orgRef.collection('stores').doc(storeId).get(),
+    db.collection('users').doc(uid).collection('comptivaData').doc('main').get()
+  ]);
+  if (!orgSnap.exists || orgSnap.data().ownerUid !== uid || orgSnap.data().status !== 'active')
+    fail('permission-denied', 'Réservé au patron de cette organisation active.');
+  const sub = subSnap.exists ? subSnap.data() : {};
+  const active = (sub.status === 'trial' && sub.trialEnd && sub.trialEnd.toMillis() > Date.now()) ||
+    (['active', 'paid'].includes(sub.status) && sub.paidUntil && sub.paidUntil.toMillis() > Date.now());
+  if (!active) fail('permission-denied', 'Abonnement du patron inactif.');
+  if (!storeSnap.exists || storeSnap.data().status !== 'active') fail('not-found', 'Magasin cible introuvable ou inactif.');
+  if (!legacySnap.exists || !legacySnap.data() || !legacySnap.data().db)
+    return { status: 'no_legacy_data', writable: false, tables: {}, blockers: [], profilePresent: false };
+  const source = legacySnap.data().db;
+  const tableNames = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
+  const blockers = [], tables = {};
+  for (const table of tableNames) {
+    const rows = source[table];
+    if (!Array.isArray(rows)) {
+      blockers.push(table + ':table_missing_or_invalid'); tables[table] = { count: 0, collisions: 0, invalidRows: 0 };
+      continue;
+    }
+    const seen = new Set(); let invalidRows = 0;
+    for (const row of rows) {
+      if (!row || typeof row !== 'object' || Array.isArray(row) || !safeId(row.id) || seen.has(row.id)) {
+        invalidRows++; continue;
+      }
+      seen.add(row.id);
+    }
+    const refs = rows.filter(row => row && typeof row === 'object' && safeId(row.id)).map(row => row.id);
+    let collisions = 0;
+    for (let offset = 0; offset < refs.length; offset += 200) {
+      const snapshots = await Promise.all(refs.slice(offset, offset + 200).map(id =>
+        orgRef.collection('stores').doc(storeId).collection(table).doc(id).get()));
+      collisions += snapshots.filter(snap => snap.exists).length;
+    }
+    tables[table] = { count: rows.length, collisions, invalidRows };
+    if (invalidRows) blockers.push(table + ':rows_without_unique_safe_ids');
+    if (collisions) blockers.push(table + ':destination_id_collisions');
+  }
+  if (!Array.isArray(source.clients) || !Array.isArray(source.sales) || !Array.isArray(source.debts))
+    blockers.push('legacy_core_tables_missing');
+  return { status: blockers.length ? 'blocked' : 'preview_ready', writable: false,
+    sourcePath: 'users/' + uid + '/comptivaData/main', targetStoreId: storeId,
+    tables, blockers, profilePresent: !!(source.profile && typeof source.profile === 'object') };
+});
+
 exports.getPatronDashboard = onCall({ region: REGION }, async function(request) {
   const {orgId}=request.data||{};
   if(!safeId(orgId)) fail('invalid-argument','Organisation invalide.');
