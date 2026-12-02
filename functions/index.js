@@ -569,7 +569,8 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       storeIds:Array.isArray(member.storeIds)?member.storeIds.filter(safeId):[],
       online,lastSeenAt:lastSeenMs?new Date(lastSeenMs).toISOString():null};
   }).filter(Boolean);
-  const stores=await Promise.all(storesSnap.docs.map(async doc=>{
+  const activeStoreDocs=storesSnap.docs.filter(doc=>doc.data().status==='active');
+  const stores=await Promise.all(activeStoreDocs.map(async doc=>{
     const base=doc.ref;
     const [sales,debts,payments,products]=await Promise.all([
       base.collection('sales').get(),base.collection('debts').get(),
