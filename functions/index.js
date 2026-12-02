@@ -636,9 +636,10 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       base.collection('payments').get(),base.collection('products').get()
     ]);
     const sum=(rows,key)=>rows.docs.reduce((n,d)=>n+(Number.isSafeInteger(d.data()[key])?d.data()[key]:0),0);
+    const activeDebts=debts.docs.filter(d=>{const debt=d.data()||{};return !debt.cancelledAt&&debt.status!=='cancelled';});
     const lowStock=products.docs.filter(d=>{const p=d.data();return nonNegativeQty(p.quantity)&&nonNegativeQty(p.alertAt)&&p.quantity<=p.alertAt;}).length;
     return {storeId:doc.id,name:doc.data().name||'Magasin',salesCount:sales.size,
-      salesTotal:sum(sales,'total'),debtCount:debts.size,debtRemaining:sum(debts,'remaining'),
+      salesTotal:sum(sales,'total'),debtCount:activeDebts.length,debtRemaining:activeDebts.reduce((n,d)=>n+(Number.isSafeInteger(d.data().remaining)?d.data().remaining:0),0),
       repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
   }));
   const orders=(await Promise.all(ordersSnap.docs.map(async doc=>{const o=doc.data()||{};const historySnap=await doc.ref.collection('transitions').get();const history=historySnap.docs.map(eventDoc=>{const e=eventDoc.data()||{};return {id:eventDoc.id,fromStatus:e.fromStatus||'',toStatus:e.toStatus||'',reason:e.reason||'',updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'?new Date(e.createdAt.toMillis()).toISOString():null};}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));return {id:doc.id,storeId:o.storeId||'',assignedSellerUid:o.assignedSellerUid||'',title:o.title||'',description:o.description||'',status:o.status||'unknown',createdBy:o.createdBy||'',createdAt:o.createdAt&&typeof o.createdAt.toMillis==='function'?new Date(o.createdAt.toMillis()).toISOString():null,updatedAt:o.updatedAt&&typeof o.updatedAt.toMillis==='function'?new Date(o.updatedAt.toMillis()).toISOString():null,cancellationReason:o.cancellationReason||'',history};}))).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
