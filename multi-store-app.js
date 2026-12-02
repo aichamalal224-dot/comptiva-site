@@ -55,7 +55,7 @@
     $('multiStoreOwnerPanel')?.classList.toggle('hidden',!organization);
     $('multiStoreSellerPanel')?.classList.add('hidden');
     storeRows();memberRows();
-    const transferSource=$('multiStoreTransferFrom');if(transferSource&&!transferSource.dataset.catalogBound){transferSource.addEventListener('change',window.comptivaLoadTransferProducts);transferSource.dataset.catalogBound='1';}
+    const transferSource=$('multiStoreTransferFrom');if(transferSource&&!transferSource.dataset.catalogBound){transferSource.addEventListener('change',window.comptivaLoadTransferProducts);transferSource.dataset.catalogBound='1';}const debtStore=$('multiStoreRepaymentDebtStore');if(debtStore&&!debtStore.dataset.debtsBound){debtStore.addEventListener('change',()=>window.comptivaLoadOpenDebts('multiStore'));debtStore.dataset.debtsBound='1';}
     if(organization){status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
       if(owner()&&window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
     }else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
@@ -78,7 +78,7 @@
       }
     }
     stores=rows;
-    ['multiStoreSellerRepaymentStore','multiStoreSellerRepaymentDebtStore'].forEach(id=>{const n=$(id);if(n)n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');});
+    ['multiStoreSellerRepaymentStore','multiStoreSellerRepaymentDebtStore'].forEach(id=>{const n=$(id);if(n)n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');});const receiveStore=$('multiStoreSellerReceiveStore');if(receiveStore){receiveStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(!receiveStore.dataset.transfersBound){receiveStore.addEventListener('change',window.comptivaLoadIncomingTransfers);receiveStore.dataset.transfersBound='1';}}const debtStore=$('multiStoreSellerRepaymentDebtStore');if(debtStore&&!debtStore.dataset.debtsBound){debtStore.addEventListener('change',()=>window.comptivaLoadOpenDebts('multiStoreSeller'));debtStore.dataset.debtsBound='1';}
     if(member.status==='active')startSellerHeartbeat(orgId);else stopSellerHeartbeat();
     $('multiStoreSetup')?.classList.add('hidden');
     $('multiStoreOwnerPanel')?.classList.add('hidden');
