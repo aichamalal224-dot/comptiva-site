@@ -633,6 +633,38 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       assert.equal(minimal.data.tables[table].count, 0);
       assert.equal(minimal.data.tables[table].invalidRows, 0);
     }
+
+    // Les liens financiers cassés doivent bloquer la migration avant toute écriture.
+    const invalidCases = [
+      {
+        db: { clients: [{ id: 'client-ok' }], sales: [{ id: 'sale-x', saleType: 'credit', clientId: 'missing-client', total: 100, creditAmount: 100 }], debts: [] },
+        blocker: 'financial:credit_sale_client_required'
+      },
+      {
+        db: { clients: [{ id: 'client-ok' }], sales: [], debts: [{ id: 'debt-x', clientId: 'missing-client', amount: 100, date: '2026-12-01' }] },
+        blocker: 'financial:debt_client_reference_invalid'
+      },
+      {
+        db: { clients: [{ id: 'client-ok' }], sales: [], debts: [], payments: [{ id: 'payment-x', debtId: 'missing-debt', amount: 20, date: '2026-12-01' }] },
+        blocker: 'financial:payment_debt_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }],
+          sales: [{ id: 'sale-x', saleType: 'credit', clientId: 'client-ok', total: 100, creditAmount: 100 }],
+          debts: [{ id: 'debt-x', clientId: 'client-ok', saleId: 'sale-x', amount: 90, date: '2026-12-01' }]
+        },
+        blocker: 'financial:debt_sale_reference_invalid'
+      }
+    ];
+    for (const scenario of invalidCases) {
+      await legacyRef.set({ db: { sales: [], debts: [], ...scenario.db } });
+      const invalid = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+      assert.equal(invalid.data.status, 'blocked');
+      assert.ok(invalid.data.blockers.includes(scenario.blocker), scenario.blocker);
+      assert.equal(invalid.data.writable, false);
+    }
+    assert.equal((await org.collection('stores').doc('store-a').collection('clients').doc('client-ok').get()).exists, false);
   });
 
 });
