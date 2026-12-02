@@ -285,7 +285,11 @@ exports.getSellerPatronTasks = onCall({ region: REGION }, async function(request
       !Array.isArray(member.storeIds) || !member.storeIds.some(safeId)) {
     fail('permission-denied', 'Adhésion vendeur inactive.');
   }
-  await actorFor.call(request, orgId, member.storeIds.find(safeId), 'store:read');
+  const candidateStoreIds = member.storeIds.filter(safeId);
+  const candidateStores = await Promise.all(candidateStoreIds.map(id => orgRef.collection('stores').doc(id).get()));
+  const activeStoreId = candidateStores.find(snap => snap.exists && snap.data().status === 'active');
+  if (!activeStoreId) fail('failed-precondition', 'Aucun magasin affecté et actif pour ce vendeur.');
+  await actorFor.call(request, orgId, activeStoreId.id, 'store:read');
   const ordersSnap = await orgRef.collection('orders')
     .where('assignedSellerUid', '==', uid).limit(100).get();
   return { orders: ordersSnap.docs.map(doc => {
