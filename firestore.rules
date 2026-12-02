@@ -77,7 +77,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasOnly([
           'uid', 'role', 'status', 'storeIds', 'permissions',
-          'createdAt', 'updatedAt'
+          'firstName', 'lastName', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll(['uid', 'role', 'status', 'storeIds'])
         && data.uid == memberUid
@@ -88,6 +88,8 @@ service cloud.firestore {
         && data.storeIds.size() > 0
         && data.storeIds.size() <= 5
         && data.storeIds.toSet().size() == data.storeIds.size()
+        && (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 60))
+        && (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 60))
         && (!('permissions' in data)
           || (data.permissions is list
             && data.permissions.hasOnly([
