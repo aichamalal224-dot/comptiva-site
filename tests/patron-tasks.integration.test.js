@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { initializeApp: initializeClientApp, deleteApp } = require('firebase/app');
 const { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut } = require('firebase/auth');
 const { getFunctions, connectFunctionsEmulator, httpsCallable } = require('firebase/functions');
@@ -30,6 +32,17 @@ function callable(name) {
 }
 
 describe('COMPTIVA patron/seller task Firebase integration', function () {
+  it('routes the patron primary sale entry to the secure store transaction form', function () {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'multi-store-app.js'), 'utf8');
+    assert.match(html, /kind==='sale'&&window\.comptivaOwnerStoreMode/);
+    assert.match(html, /window\.comptivaSellerStoreMode\|\|window\.comptivaOwnerStoreMode/);
+    assert.match(html, /id="multiStoreOwnerSalesStore"/);
+    assert.match(app, /callComptivaTaskFunction\('recordStoreSale'/);
+    assert.match(app, /callComptivaTaskFunction\('getStoreSaleCatalog'/);
+    assert.match(app, /window\.comptivaOwnerStoreMode=!!organization/);
+  });
+
   this.timeout(120000);
 
   before(async () => {
