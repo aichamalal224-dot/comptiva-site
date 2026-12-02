@@ -685,6 +685,40 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       {
         db: {
           clients: [{ id: 'client-ok' }],
+          sales: [{ id: 'sale-client-type', saleType: 'paid', clientId: 0,
+            total: 100, quantity: 2, unitPrice: 50, date: '2026-12-01' }],
+          debts: []
+        },
+        blocker: 'financial:sale_client_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], products: [],
+          sales: [{ id: 'sale-product-type', saleType: 'paid', clientId: 'client-ok',
+            stockProductId: 0, total: 100, quantity: 2, unitPrice: 50, date: '2026-12-01' }],
+          debts: []
+        },
+        blocker: 'financial:sale_product_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [],
+          debts: [{ id: 'debt-sale-type', clientId: 'client-ok', saleId: 0,
+            amount: 100, date: '2026-12-01' }]
+        },
+        blocker: 'financial:debt_sale_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          purchases: [{ id: 'purchase-product-type', productId: 0,
+            amount: 100, date: '2026-12-01' }]
+        },
+        blocker: 'financial:purchase_product_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }],
           sales: [{ id: 'sale-x', saleType: 'credit', clientId: 'client-ok', total: 100, creditAmount: 100 }],
           debts: [{ id: 'debt-x', clientId: 'client-ok', saleId: 'sale-x', amount: 90, date: '2026-12-01' }]
         },
