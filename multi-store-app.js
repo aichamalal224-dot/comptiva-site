@@ -52,6 +52,7 @@
     const orgRef=krediStore.collection('organizations').doc(krediUser.uid);
     const snap=await orgRef.get();
     organization=snap.exists?Object.assign({id:snap.id},snap.data()||{}):null;
+    window.comptivaOwnerStoreMode=!!organization;
     stores=[];members=[];
     if(organization){
       const [storeSnap,memberSnap]=await Promise.all([
