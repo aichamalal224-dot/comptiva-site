@@ -132,6 +132,42 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     ]);
   });
 
+  it('serializes simultaneous sales so two sellers cannot oversell the last stock units', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const productRef = store.collection('products').doc('sale-race-product');
+    await productRef.set({
+      organizationId:orgId, storeId:'store-a', productId:'sale-race-product',
+      name:'Huile 1 L', quantity:3, salePrice:25000, purchasePrice:20000
+    });
+    const base = {
+      orgId, storeId:'store-a', productId:'sale-race-product',
+      quantity:2, method:'Espèces', cashAmount:0, mobileAmount:0, clientName:'', clientPhone:''
+    };
+    await login(sellerAUid);
+    const attempts = await Promise.allSettled([
+      callable('recordStoreSale')({...base, saleId:'sale-race-a', idempotencyKey:'sale-race-key-a'}),
+      callable('recordStoreSale')({...base, saleId:'sale-race-b', idempotencyKey:'sale-race-key-b'})
+    ]);
+    const succeeded = attempts.filter(x=>x.status==='fulfilled');
+    const rejected = attempts.filter(x=>x.status==='rejected');
+    assert.equal(succeeded.length,1,'une seule vente doit consommer les trois unités disponibles');
+    assert.equal(rejected.length,1,'la seconde vente doit être refusée après relecture transactionnelle du stock');
+    assert.equal(rejected[0].reason.code,'functions/failed-precondition');
+    assert.equal((await productRef.get()).data().quantity,1);
+    const sales = await store.collection('sales').where('productId','==','sale-race-product').get();
+    assert.equal(sales.size,1);
+    const movements = await adminDb.collection('organizations').doc(orgId)
+      .collection('stockMovements').where('productId','==','sale-race-product').get();
+    assert.equal(movements.size,1);
+    const winnerId = succeeded[0].value.data.saleId;
+    await Promise.all([
+      store.collection('sales').doc(winnerId).delete(),
+      productRef.delete(),
+      adminDb.doc(orgId+'/stockMovements/sale_'+winnerId).delete(),
+      adminDb.doc(orgId+'/saleIdempotency/'+(winnerId==='sale-race-a'?'sale-race-key-a':'sale-race-key-b')).delete()
+    ]);
+  });
+
   it('creates a single 14-day merchant trial using server timestamps and never restarts it', async () => {
     await login(trialUid);
     const start = callable('startMerchantTrial');
