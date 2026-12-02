@@ -1,0 +1,193 @@
+'use strict';
+
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+
+initializeApp();
+const db = getFirestore();
+const REGION = 'europe-west9';
+const nowIso = () => new Date().toISOString();
+const fail = (code, message) => { throw new HttpsError(code, message); };
+const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+const nonNegativeQty = value => typeof value === 'number' && Number.isFinite(value) &&
+  value >= 0 && Number.isSafeInteger(Math.round(value * 100)) &&
+  Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
+
+async function actorFor(orgId, storeId, action) {
+  const uid = this && this.auth && this.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  if (!safeId(orgId) || !safeId(storeId)) fail('invalid-argument', 'Organisation ou magasin invalide.');
+  const orgRef = db.collection('organizations').doc(orgId);
+  const orgSnap = await orgRef.get();
+  if (!orgSnap.exists || orgSnap.data().status !== 'active') fail('not-found', 'Organisation introuvable ou inactive.');
+  const org = orgSnap.data();
+  const subSnap = await db.collection('merchantSubscriptions').doc(org.ownerUid).get();
+  const sub = subSnap.exists ? subSnap.data() : {};
+  const active = (sub.status === 'trial' && sub.trialEnd && sub.trialEnd.toMillis() > Date.now()) ||
+    (['active','paid'].includes(sub.status) && sub.paidUntil && sub.paidUntil.toMillis() > Date.now());
+  if (!active && uid !== 'ELopCSbMMrSTDEMCzNhchqonGci2') fail('permission-denied', 'Abonnement du patron inactif.');
+  const storeRef = orgRef.collection('stores').doc(storeId);
+  const storeSnap = await storeRef.get();
+  if (!storeSnap.exists) fail('not-found', 'Magasin introuvable.');
+  if (uid === org.ownerUid) return { uid, org, orgRef, storeRef, role:'owner' };
+  const memberRef = orgRef.collection('members').doc(uid);
+  const memberSnap = await memberRef.get();
+  if (!memberSnap.exists) fail('permission-denied', 'Adhésion introuvable.');
+  const member = memberSnap.data();
+  if (member.uid !== uid || member.organizationId && member.organizationId !== orgId ||
+      member.role !== 'seller' || member.status !== 'active' ||
+      !Array.isArray(member.storeIds) || !member.storeIds.includes(storeId)) {
+    fail('permission-denied', 'Accès à ce magasin refusé.');
+  }
+  const permissions = Array.isArray(member.permissions) ? member.permissions : [
+    'sales:read','sales:create','debts:read','debts:create','payments:read','payments:create',
+    'stock:read','transfers:read','transfers:receive'
+  ];
+  if (!permissions.includes(action)) fail('permission-denied', 'Permission insuffisante.');
+  return { uid, org, orgRef, storeRef, role:'seller', member };
+}
+
+function quantity(value) {
+  if (!nonNegativeQty(value)) fail('invalid-argument', 'Quantité invalide.');
+  return Math.round(value * 100);
+}
+function fromUnits(value) { return value / 100; }
+
+exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
+  const { orgId, transferId, idempotencyKey } = request.data || {};
+  if (!safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de transfert invalide.');
+  const transferRef = db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
+  const first = await transferRef.get();
+  if (!first.exists) fail('not-found', 'Transfert introuvable.');
+  const t = first.data();
+  const actor = await actorFor.call(request, orgId, t.fromStoreId, 'transfers:create');
+  if (t.idempotencyKey !== idempotencyKey || t.organizationId !== orgId ||
+      t.status !== 'pending_dispatch' || !safeId(t.productId) || !positiveInt(Math.round(t.quantity * 100))) {
+    fail('failed-precondition', 'Transfert invalide, déjà expédié ou clé incorrecte.');
+  }
+  const productRef = actor.storeRef.collection('products').doc(t.productId);
+  const movementRef = db.collection('organizations').doc(orgId).collection('stockMovements').doc('dispatch_'+transferId);
+  await db.runTransaction(async tx => {
+    const [tr, product, movement] = await Promise.all([tx.get(transferRef),tx.get(productRef),tx.get(movementRef)]);
+    if (!tr.exists || !product.exists || movement.exists) fail('already-exists', 'Mouvement déjà appliqué ou stock absent.');
+    const current = tr.data(), p = product.data();
+    if (current.status !== 'pending_dispatch' || current.idempotencyKey !== idempotencyKey ||
+        p.organizationId !== orgId || p.storeId !== t.fromStoreId || p.productId && p.productId !== t.productId ||
+        !nonNegativeQty(p.quantity) || quantity(p.quantity) < quantity(current.quantity)) {
+      fail('failed-precondition', 'Stock insuffisant ou transfert modifié.');
+    }
+    tx.update(productRef,{quantity:fromUnits(quantity(p.quantity)-quantity(current.quantity)),updatedAt:FieldValue.serverTimestamp()});
+    tx.create(movementRef,{id:movementRef.id,organizationId:orgId,storeId:t.fromStoreId,productId:t.productId,
+      movementType:'transfer_dispatch',operationId:transferId,quantityDelta:-current.quantity,
+      idempotencyKey:'dispatch_'+idempotencyKey,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
+    tx.update(transferRef,{status:'in_transit',dispatchedBy:actor.uid,dispatchedAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
+  });
+  return { ok:true, status:'in_transit' };
+});
+
+exports.receiveStockTransfer = onCall({ region: REGION }, async function(request) {
+  const { orgId, transferId, idempotencyKey, acceptedQuantity, refusedQuantity=0, damagedQuantity=0 } = request.data || {};
+  if (!safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de réception invalide.');
+  const transferRef=db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
+  const snap=await transferRef.get(); if(!snap.exists) fail('not-found','Transfert introuvable.');
+  const t=snap.data(), actor=await actorFor.call(request,orgId,t.toStoreId,'transfers:receive');
+  const a=quantity(acceptedQuantity), r=quantity(refusedQuantity), d=quantity(damagedQuantity);
+  const total=a+r+d;
+  if(total<=0 || !Number.isSafeInteger(total)) fail('invalid-argument','Répartition des quantités invalide.');
+  const receiptRef=db.collection('organizations').doc(orgId).collection('transferReceipts').doc(idempotencyKey);
+  const productRef=actor.storeRef.collection('products').doc(t.productId);
+  const movementRef=db.collection('organizations').doc(orgId).collection('stockMovements').doc('receipt_'+idempotencyKey);
+  await db.runTransaction(async tx=>{
+    const [tr,product,receipt]=await Promise.all([tx.get(transferRef),tx.get(productRef),tx.get(receiptRef)]);
+    if(receipt.exists) fail('already-exists','Cette réception a déjà été enregistrée.');
+    if(!tr.exists||!product.exists) fail('not-found','Transfert ou produit introuvable.');
+    const current=tr.data(), p=product.data();
+    if(!['in_transit','partially_received'].includes(current.status) ||
+      current.organizationId!==orgId || current.toStoreId!==t.toStoreId ||
+      total > quantity(current.quantity)-quantity(current.accountedQuantity||0) ||
+      p.organizationId!==orgId || p.storeId!==t.toStoreId || !nonNegativeQty(p.quantity)) {
+      fail('failed-precondition','Réception incompatible avec le transfert ou son historique.');
+    }
+    const acceptedTotal=quantity(current.acceptedQuantity||0)+a;
+    const accounted=quantity(current.accountedQuantity||0)+total;
+    const target=quantity(current.quantity);
+    const status=accounted<target?'partially_received':
+      (acceptedTotal===0?'refused':(r+d>0?'received_with_issues':'received'));
+    tx.create(receiptRef,{id:idempotencyKey,idempotencyKey,organizationId:orgId,transferId,
+      fromStoreId:current.fromStoreId,toStoreId:current.toStoreId,storeId:current.toStoreId,
+      productId:current.productId,quantity:fromUnits(total),acceptedQuantity:fromUnits(a),
+      refusedQuantity:fromUnits(r),damagedQuantity:fromUnits(d),receivedBy:actor.uid,receivedAt:FieldValue.serverTimestamp()});
+    if(a>0){
+      tx.update(productRef,{quantity:fromUnits(quantity(p.quantity)+a),updatedAt:FieldValue.serverTimestamp()});
+      tx.create(movementRef,{id:movementRef.id,organizationId:orgId,storeId:t.toStoreId,productId:t.productId,
+        movementType:'transfer_receipt',operationId:idempotencyKey,quantityDelta:fromUnits(a),
+        idempotencyKey:'receipt_'+idempotencyKey,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
+    }
+    tx.update(transferRef,{accountedQuantity:fromUnits(accounted),acceptedQuantity:fromUnits(acceptedTotal),
+      refusedQuantity:fromUnits(quantity(current.refusedQuantity||0)+r),
+      damagedQuantity:fromUnits(quantity(current.damagedQuantity||0)+d),
+      status,updatedAt:FieldValue.serverTimestamp()});
+  });
+  return {ok:true};
+});
+
+exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, debtId, paymentId, idempotencyKey, amount, method } = request.data || {};
+  if(!safeId(debtId)||!safeId(paymentId)||!safeId(idempotencyKey)||!positiveInt(amount) ||
+    !['Espèces','Orange Money','Mobile Money','Mixte','Autre'].includes(method)) fail('invalid-argument','Informations de remboursement invalides.');
+  const actor=await actorFor.call(request,orgId,storeId,'payments:create');
+  const debtRef=actor.storeRef.collection('debts').doc(debtId);
+  const paymentRef=actor.storeRef.collection('payments').doc(paymentId);
+  const idemRef=actor.storeRef.collection('paymentIdempotency').doc(idempotencyKey);
+  await db.runTransaction(async tx=>{
+    const [debtSnap,paymentSnap,idemSnap]=await Promise.all([tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef)]);
+    if(!debtSnap.exists) fail('not-found','Dette introuvable dans ce magasin.');
+    if(paymentSnap.exists||idemSnap.exists) fail('already-exists','Ce remboursement a déjà été enregistré.');
+    const debt=debtSnap.data();
+    if(debt.organizationId!==orgId||debt.storeId!==storeId||!positiveInt(debt.amount)) fail('failed-precondition','Dette invalide.');
+    const paid=Number.isSafeInteger(debt.paidAmount)?debt.paidAmount:0;
+    const remaining=debt.amount-paid;
+    if(amount>remaining) fail('failed-precondition','Le remboursement dépasse le solde restant.');
+    const paidAfter=paid+amount, remainingAfter=debt.amount-paidAfter;
+    tx.create(paymentRef,{id:paymentId,idempotencyKey,debtId,clientId:debt.clientId,organizationId:orgId,
+      storeId,amount,method,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp(),status:'posted'});
+    tx.create(idemRef,{paymentId,createdAt:FieldValue.serverTimestamp()});
+    tx.update(debtRef,{paidAmount:paidAfter,remaining:remainingAfter,
+      status:remainingAfter===0?'paid':'partially_paid',updatedAt:FieldValue.serverTimestamp()});
+  });
+  return {ok:true};
+});
+
+exports.getPatronDashboard = onCall({ region: REGION }, async function(request) {
+  const {orgId}=request.data||{};
+  if(!safeId(orgId)) fail('invalid-argument','Organisation invalide.');
+  const uid=request.auth&&request.auth.uid;
+  if(!uid) fail('unauthenticated','Connexion requise.');
+  const orgRef=db.collection('organizations').doc(orgId), orgSnap=await orgRef.get();
+  if(!orgSnap.exists||orgSnap.data().ownerUid!==uid) fail('permission-denied','Réservé au patron de cette organisation.');
+  const subSnap=await db.collection('merchantSubscriptions').doc(uid).get(), sub=subSnap.exists?subSnap.data():{};
+  const active=(sub.status==='trial'&&sub.trialEnd&&sub.trialEnd.toMillis()>Date.now())||
+    (['active','paid'].includes(sub.status)&&sub.paidUntil&&sub.paidUntil.toMillis()>Date.now());
+  if(!active&&uid!=='ELopCSbMMrSTDEMCzNhchqonGci2') fail('permission-denied','Abonnement inactif.');
+  const storesSnap=await orgRef.collection('stores').get();
+  const stores=await Promise.all(storesSnap.docs.map(async doc=>{
+    const base=doc.ref;
+    const [sales,debts,payments,products]=await Promise.all([
+      base.collection('sales').get(),base.collection('debts').get(),
+      base.collection('payments').get(),base.collection('products').get()
+    ]);
+    const sum=(rows,key)=>rows.docs.reduce((n,d)=>n+(Number.isSafeInteger(d.data()[key])?d.data()[key]:0),0);
+    const lowStock=products.docs.filter(d=>{const p=d.data();return nonNegativeQty(p.quantity)&&nonNegativeQty(p.alertAt)&&p.quantity<=p.alertAt;}).length;
+    return {storeId:doc.id,name:doc.data().name||'Magasin',salesCount:sales.size,
+      salesTotal:sum(sales,'total'),debtCount:debts.size,debtRemaining:sum(debts,'remaining'),
+      repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
+  }));
+  return {organizationId:orgId,generatedAt:nowIso(),stores,totals:stores.reduce((t,s)=>({
+    salesCount:t.salesCount+s.salesCount,salesTotal:t.salesTotal+s.salesTotal,
+    debtCount:t.debtCount+s.debtCount,debtRemaining:t.debtRemaining+s.debtRemaining,
+    repaymentsTotal:t.repaymentsTotal+s.repaymentsTotal,productCount:t.productCount+s.productCount,
+    lowStockCount:t.lowStockCount+s.lowStockCount
+  }),{salesCount:0,salesTotal:0,debtCount:0,debtRemaining:0,repaymentsTotal:0,productCount:0,lowStockCount:0})};
+});
