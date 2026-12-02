@@ -217,6 +217,26 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(source.data().quantity, 2);
   });
 
+  it('returns only the owner source-store transfer catalog fields', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-a').collection('products').doc('catalog-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'catalog-product',
+      name: 'Riz 5 kg', sku: 'RIZ-05', quantity: 12, purchasePrice: 9000, grossProfit: 3000
+    });
+    await login(ownerUid);
+    const list = callable('getStoreTransferProducts');
+    const result = await list({ orgId, storeId: 'store-a' });
+    assert.equal(result.data.products.length, 1);
+    assert.deepEqual(result.data.products[0], {
+      productId: 'catalog-product', name: 'Riz 5 kg', sku: 'RIZ-05', quantity: 12
+    });
+    await login(sellerUid);
+    await assert.rejects(
+      list({ orgId, storeId: 'store-a' }),
+      error => error.code === 'functions/permission-denied'
+    );
+  });
+
   it('creates the destination product catalog entry on the first accepted stock receipt', async () => {
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
