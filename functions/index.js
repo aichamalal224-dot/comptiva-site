@@ -349,6 +349,40 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
 
 // Commandes de travail patron -> vendeur. Toutes les écritures passent par
 // ces fonctions Admin SDK ; les clients ne choisissent jamais createdBy/updatedBy.
+// Création d'un magasin contrôlée côté serveur : le compteur déclaré ne suffit pas,
+// on compare le nombre réel de magasins actifs dans la transaction.
+exports.createOrganizationStore = onCall({ region: REGION }, async function(request) {
+  const { orgId, name } = request.data || {};
+  if (!safeId(orgId) || typeof name !== 'string' || !name.trim() || name.trim().length > 80) {
+    fail('invalid-argument', 'Nom du magasin ou organisation invalide.');
+  }
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  const orgRef = db.collection('organizations').doc(orgId);
+  const subRef = db.collection('merchantSubscriptions').doc(uid);
+  const storeRef = orgRef.collection('stores').doc();
+  await db.runTransaction(async tx => {
+    const [orgSnap, subSnap, storesSnap] = await Promise.all([
+      tx.get(orgRef), tx.get(subRef), tx.get(orgRef.collection('stores').where('status', '==', 'active'))
+    ]);
+    if (!orgSnap.exists || orgSnap.data().ownerUid !== uid || orgSnap.data().status !== 'active') {
+      fail('permission-denied', 'Réservé au patron de cette organisation active.');
+    }
+    const sub = subSnap.exists ? subSnap.data() : {};
+    const active = (sub.status === 'trial' && sub.trialEnd && sub.trialEnd.toMillis() > Date.now()) ||
+      (['active', 'paid'].includes(sub.status) && sub.paidUntil && sub.paidUntil.toMillis() > Date.now());
+    if (!active) fail('permission-denied', 'Abonnement du patron inactif.');
+    const actualCount = storesSnap.size;
+    if (!Number.isInteger(orgSnap.data().storeCount) || orgSnap.data().storeCount !== actualCount) {
+      fail('failed-precondition', 'Le compteur des magasins ne correspond pas aux magasins actifs. Une vérification est nécessaire.');
+    }
+    if (actualCount < 1 || actualCount >= 5) fail('resource-exhausted', 'Votre organisation peut gérer au maximum cinq magasins.');
+    tx.create(storeRef, { name: name.trim(), status: 'active', createdAt: FieldValue.serverTimestamp() });
+    tx.update(orgRef, { storeCount: actualCount + 1 });
+  });
+  return { ok: true, storeId: storeRef.id, storeCount: 1 + (await orgRef.collection('stores').where('status', '==', 'active').get()).size - 1 };
+});
+
 exports.createPatronTask = onCall({ region: REGION }, async function(request) {
   const { orgId, orderId, idempotencyKey, storeId, assignedSellerUid, title, description='' } = request.data || {};
   if (!safeId(orderId) || !safeId(idempotencyKey) || !safeId(storeId) ||
