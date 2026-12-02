@@ -2,7 +2,7 @@
 (function(){
   const $=id=>document.getElementById(id);
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let organization=null, stores=[], members=[], membersUnsubscribe=null, sellerHeartbeat=null;
+  let organization=null, stores=[], members=[], membersUnsubscribe=null, sellerHeartbeat=null, sellerPresenceTicker=null;
   function status(message,error=false){
     const node=$('multiStoreStatus');
     if(node){node.textContent=message;node.className=error?'notice':'success';}
@@ -28,6 +28,7 @@
       '</tbody></table></div>':'<div class="empty">Aucun vendeur invité pour le moment.</div>';
   }
   async function loadOwner(){
+    if(sellerPresenceTicker){clearInterval(sellerPresenceTicker);sellerPresenceTicker=null;}
     const orgRef=krediStore.collection('organizations').doc(krediUser.uid);
     const snap=await orgRef.get();
     organization=snap.exists?Object.assign({id:snap.id},snap.data()||{}):null;
@@ -39,6 +40,8 @@
       storeSnap.forEach(d=>stores.push(Object.assign({id:d.id},d.data()||{})));
       if(membersUnsubscribe){membersUnsubscribe();membersUnsubscribe=null;}
       membersUnsubscribe=orgRef.collection('members').onSnapshot(snapshot=>{members=[];snapshot.forEach(d=>{const m=d.data()||{};if(m.role==='seller')members.push(Object.assign({uid:d.id},m))});memberRows();},error=>status('Présence vendeurs indisponible : '+(error.message||error),true));
+      // Recalcule l'expiration des 3 minutes même sans nouveau snapshot Firestore.
+      sellerPresenceTicker=setInterval(memberRows,30000);
     }
     $('multiStoreSetup')?.classList.toggle('hidden',!!organization);
     $('multiStoreOwnerPanel')?.classList.toggle('hidden',!organization);
