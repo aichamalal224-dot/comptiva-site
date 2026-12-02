@@ -472,6 +472,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
         </div>
         <div class="card" style="margin-top:14px"><h3>Inviter un vendeur</h3>
           <p>Le vendeur doit d’abord créer son propre compte COMPTIVA et vous communiquer son UID Firebase. Ne partagez jamais votre mot de passe.</p>
+          <div class="formgrid"><div class="field"><label for="multiStoreSellerFirstName">Prénom du vendeur</label><input id="multiStoreSellerFirstName" maxlength="60" autocomplete="given-name" placeholder="Prénom"></div><div class="field"><label for="multiStoreSellerLastName">Nom du vendeur</label><input id="multiStoreSellerLastName" maxlength="60" autocomplete="family-name" placeholder="Nom"></div></div>
           <div class="field"><label for="multiStoreSellerUid">UID Firebase du vendeur</label><input id="multiStoreSellerUid" maxlength="128" placeholder="UID du compte personnel du vendeur"></div>
           <div class="field" style="margin-top:12px"><label>Magasins autorisés</label><div id="multiStoreAssignments"></div></div>
           <div class="formactions"><button class="primary" type="button" onclick="comptivaInviteSeller()">Envoyer l’invitation</button></div>
