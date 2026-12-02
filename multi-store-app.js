@@ -137,18 +137,18 @@
       }).join(''):'<div class="empty">Aucune commande en attente du patron.</div>';
     }catch(error){node.textContent='Commandes indisponibles : '+(error.message||error);}
   };
-  window.comptivaTransitionSellerTask=async function(orderId,status){
+  window.comptivaTransitionSellerTask=async function(orderId,nextStatus){
     if(!ready()||!organization||!orderId)return;
     let reason='';
-    if(status==='refused'){reason=window.prompt('Motif du refus (obligatoire) :')||'';if(reason.trim().length<3)return statusMessage('Indiquez un motif de refus d’au moins trois caractères.');}
+    if(nextStatus==='refused'){reason=window.prompt('Motif du refus (obligatoire) :')||'';if(reason.trim().length<3)return status('Indiquez un motif de refus d’au moins trois caractères.',true);}
     try{
       await callComptivaTaskFunction('transitionPatronTask',{
         orgId:organization.id,orderId,transitionId:'evt_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),
-        idempotencyKey:'idem_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),status,reason
+        idempotencyKey:'idem_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),status:nextStatus,reason
       });
       await window.comptivaLoadSellerPatronTasks(organization.id);
-      statusMessage('Commande mise à jour.');
-    }catch(error){statusMessage('Transition refusée : '+(error.message||error),true);}
+      status('Commande mise à jour.');
+    }catch(error){status('Transition refusée : '+(error.message||error),true);}
   };
   window.comptivaLoadPatronDashboard=async function(){
     const statusNode=$('multiStoreDashboardStatus'), output=$('multiStoreDashboard');
