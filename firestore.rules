@@ -57,6 +57,13 @@ service cloud.firestore {
         && get(memberPath(orgId, request.auth.uid)).data.status == 'active'
         && get(memberPath(orgId, request.auth.uid)).data.role == 'seller';
     }
+    function hasPendingOrganizationInvitation(orgId) {
+      return signedIn() && organizationIsOperational(orgId)
+        && exists(memberPath(orgId, request.auth.uid))
+        && get(memberPath(orgId, request.auth.uid)).data.status == 'invited'
+        && get(memberPath(orgId, request.auth.uid)).data.role == 'seller'
+        && get(memberPath(orgId, request.auth.uid)).data.uid == request.auth.uid;
+    }
     function canAccessStore(orgId, storeId) {
       return isOrganizationOwner(orgId)
         || (hasActiveOrganizationMembership(orgId)
@@ -94,7 +101,10 @@ service cloud.firestore {
 
     // Organisations et magasins : aucun accès vendeur n'est accordé à l'ancien document global.
     match /organizations/{orgId} {
-      allow get: if isOrganizationOwner(orgId) || hasActiveOrganizationMembership(orgId);
+      allow get: if (signedIn() && request.auth.uid == orgId)
+        || isOrganizationOwner(orgId)
+        || hasActiveOrganizationMembership(orgId)
+        || hasPendingOrganizationInvitation(orgId);
       allow list: if false;
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'status', 'createdAt'])
