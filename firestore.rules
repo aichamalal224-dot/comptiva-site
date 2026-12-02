@@ -157,6 +157,17 @@ service cloud.firestore {
         allow delete: if canManageOrganization(orgId);
       }
 
+      // Les commandes et leur journal sont exclusivement gérés par les Cloud Functions.
+      // Les clients ne lisent/écrivent jamais ces documents directement : les callables
+      // appliquent les contrôles d'organisation, de magasin, de rôle et d'idempotence.
+      match /orders/{orderId} {
+        allow read, write: if false;
+
+        match /transitions/{transitionId} {
+          allow read, write: if false;
+        }
+      }
+
       match /stores/{storeId} {
         allow get: if canAccessStore(orgId, storeId);
         allow list: if isOrganizationOwner(orgId);
