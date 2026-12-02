@@ -1110,6 +1110,37 @@ describe('COMPTIVA financial referential integrity parity', function () {
     await assertSucceeds(getDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/products/product-leaking')));
   });
 
+
+  it('lets an invited seller read only their invitation and accept it once for the same organization', async () => {
+    const ownerUid = 'invite-owner', sellerUid = 'invite-seller', orgId = 'invite-org';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId), { ownerUid, name: 'Commerce invitation', status: 'active' });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a'), { name: 'Boutique A' });
+    });
+    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    const seller = testEnv.authenticatedContext(sellerUid).firestore();
+    const invitation = doc(owner, 'organizations/' + orgId + '/members/' + sellerUid);
+    await assertSucceeds(setDoc(invitation, {
+      uid: sellerUid, role: 'seller', status: 'invited', storeIds: ['store-a'],
+      permissions: ['store:read', 'products:read', 'stock:read', 'sales:read', 'sales:create'],
+      createdAt: serverTimestamp()
+    }));
+    const sellerInvitation = doc(seller, 'organizations/' + orgId + '/members/' + sellerUid);
+    await assertSucceeds(getDoc(sellerInvitation));
+    await assertSucceeds(updateDoc(sellerInvitation, {
+      status: 'active', acceptedAt: serverTimestamp(), updatedAt: serverTimestamp()
+    }));
+    await assertSucceeds(getDoc(sellerInvitation));
+    await assertFails(updateDoc(sellerInvitation, {
+      status: 'suspended', acceptedAt: serverTimestamp(), updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(sellerInvitation, {
+      role: 'owner'
+    }));
+  });
+
   it('revokes seller reads automatically when the organization owner subscription expires', async () => {
     const ownerUid = 'expired-org-owner', sellerUid = 'expired-org-seller', orgId = 'expired-org';
     await testEnv.withSecurityRulesDisabled(async context => {
