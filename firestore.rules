@@ -66,6 +66,31 @@ service cloud.firestore {
       return isOrganizationOwner(orgId)
         && (isCreator() || hasActiveSubscription(request.auth.uid));
     }
+    function validSellerMember(memberUid) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'uid', 'role', 'status', 'storeIds', 'permissions',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['uid', 'role', 'status', 'storeIds'])
+        && data.uid == memberUid
+        && memberUid != get(organizationPath(orgId)).data.ownerUid
+        && data.role == 'seller'
+        && data.status in ['invited', 'active', 'suspended']
+        && data.storeIds is list
+        && data.storeIds.size() > 0
+        && data.storeIds.size() <= 5
+        && data.storeIds.toSet().size() == data.storeIds.size()
+        && (!('permissions' in data)
+          || (data.permissions is list
+            && data.permissions.hasOnly([
+              'store:read', 'clients:read', 'clients:create',
+              'products:read', 'stock:read', 'sales:read',
+              'sales:create', 'debts:read', 'debts:create',
+              'payments:read', 'payments:create',
+              'transfers:read', 'transfers:receive'
+            ])));
+    }
 
     // Organisations et magasins : aucun accès vendeur n'est accordé à l'ancien document global.
     match /organizations/{orgId} {
@@ -102,7 +127,9 @@ service cloud.firestore {
                 'stockValue', 'financials'
               ]));
           allow list: if isOrganizationOwner(orgId);
-          allow create, update, delete: if canManageOrganization(orgId);
+          allow create, update: if canManageOrganization(orgId)
+            && validSellerMember(memberUid);
+          allow delete: if canManageOrganization(orgId);
         }
         match /productFinance/{productId} {
           allow read: if isOrganizationOwner(orgId);
