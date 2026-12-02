@@ -57,16 +57,20 @@
     if(!orgSnap.exists)throw new Error('Organisation introuvable.');
     organization=Object.assign({id:orgId},orgSnap.data()||{});
     const rows=[];
-    for(const storeId of (member.storeIds||[])){
-      const storeSnap=await krediStore.collection('organizations').doc(orgId).collection('stores').doc(storeId).get();
-      if(storeSnap.exists)rows.push(Object.assign({id:storeSnap.id},storeSnap.data()||{}));
+    if(member.status==='active'){
+      for(const storeId of (member.storeIds||[])){
+        const storeSnap=await krediStore.collection('organizations').doc(orgId).collection('stores').doc(storeId).get();
+        if(storeSnap.exists)rows.push(Object.assign({id:storeSnap.id},storeSnap.data()||{}));
+      }
     }
     stores=rows;
     $('multiStoreSetup')?.classList.add('hidden');
     $('multiStoreOwnerPanel')?.classList.add('hidden');
     $('multiStoreSellerPanel')?.classList.remove('hidden');
     $('multiStoreSellerOrg').textContent=organization.name||'Organisation COMPTIVA';
-    $('multiStoreSellerStores').innerHTML=rows.length?rows.map(s=>'<div class="card" style="margin:8px 0"><b>'+esc(s.name||'Magasin')+'</b><div class="footer">Magasin autorisé · '+esc(s.id)+'</div></div>').join(''):'<div class="empty">Aucun magasin actif affecté.</div>';
+    $('multiStoreSellerStores').innerHTML=member.status==='invited'
+      ?'<div class="notice">Magasins prévus : '+esc((member.storeIds||[]).length)+'. Acceptez l’invitation pour afficher les magasins autorisés.</div>'
+      :(rows.length?rows.map(s=>'<div class="card" style="margin:8px 0"><b>'+esc(s.name||'Magasin')+'</b><div class="footer">Magasin autorisé · '+esc(s.id)+'</div></div>').join(''):'<div class="empty">Aucun magasin actif affecté.</div>');
     $('multiStoreAcceptButton').classList.toggle('hidden',member.status!=='invited');
     $('multiStoreSellerStatus').textContent=member.status==='invited'?'Invitation en attente de votre acceptation.':'Adhésion active. Les opérations du magasin seront raccordées dans les étapes suivantes.';
     $('multiStoreSellerAccept').dataset.orgId=orgId;
