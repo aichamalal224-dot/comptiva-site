@@ -1254,6 +1254,20 @@ describe('COMPTIVA financial referential integrity parity', function () {
   });
 
 
+  it('keeps creator entitlement audit records inaccessible to all direct clients', async () => {
+    const creator = testEnv.authenticatedContext('ELopCSbMMrSTDEMCzNhchqonGci2').firestore();
+    const merchant = testEnv.authenticatedContext('audit-merchant').firestore();
+    const auditCollection = collection(creator, 'creatorAuditLog');
+    await assertFails(getDocs(auditCollection));
+    await assertFails(setDoc(doc(creator, 'creatorAuditLog/event-client'), {
+      action: 'merchant_multi_store_entitlement_changed', merchantUid: 'audit-merchant'
+    }));
+    await assertFails(getDocs(collection(merchant, 'creatorAuditLog')));
+    await assertFails(setDoc(doc(merchant, 'creatorAuditLog/event-client'), {
+      action: 'merchant_multi_store_entitlement_changed', merchantUid: 'audit-merchant'
+    }));
+  });
+
   it('allows an active seller to update only their own live presence heartbeat', async () => {
     const ownerUid = 'presence-owner', sellerUid = 'presence-seller', orgId = 'presence-org';
     await testEnv.withSecurityRulesDisabled(async context => {
