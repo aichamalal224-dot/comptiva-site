@@ -25,5 +25,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Check inline application JavaScript syntax (validated script extraction)
         run: npm run test:syntax
+      - name: Run multi-store authorization and workflow regression tests
+        run: npm run test:multi-store-model
       - name: Run Firestore Emulator security tests
         run: npm run test:firestore-rules
