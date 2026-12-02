@@ -9,6 +9,7 @@ const db = getFirestore();
 const REGION = 'europe-west9';
 const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 const nowIso = () => new Date().toISOString();
+const snapshotVersion = snapshot => snapshot.updateTime.seconds + ':' + snapshot.updateTime.nanoseconds;
 const fail = (code, message) => { throw new HttpsError(code, message); };
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
@@ -772,7 +773,7 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
   const uniqueBlockers = [...new Set(blockers)];
   return { status: uniqueBlockers.length ? 'blocked' : 'preview_ready', writable: false,
     sourcePath: 'users/' + uid + '/comptivaData/main', targetStoreId: storeId,
-    tables, blockers: uniqueBlockers, sourceVersion: legacySnap.updateTime.toDate().toISOString(),
+    tables, blockers: uniqueBlockers, sourceVersion: snapshotVersion(legacySnap),
     profilePresent: !!(source.profile && typeof source.profile === 'object') };
 });
 
@@ -806,7 +807,7 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
   const sourceSnap = await sourceRef.get();
   if (!sourceSnap.exists || !sourceSnap.data() || !sourceSnap.data().db)
     fail('not-found', 'Aucune donnée historique à migrer.');
-  const sourceVersion = sourceSnap.updateTime.toDate().toISOString();
+  const sourceVersion = snapshotVersion(sourceSnap);
   if (validatedSourceVersion && validatedSourceVersion !== sourceVersion)
     fail('aborted', 'Les données ont changé après la prévisualisation. Relancez la vérification avant la copie.');
   const sourceDb = sourceSnap.data().db;
@@ -827,7 +828,7 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
       tx.get(sourceRef), tx.get(jobRef), tx.get(orgRef), tx.get(storeRef),
       tx.get(db.collection('merchantSubscriptions').doc(uid))
     ]);
-    if (!currentSource.exists || currentSource.updateTime.toDate().toISOString() !== sourceVersion)
+    if (!currentSource.exists || snapshotVersion(currentSource) !== sourceVersion)
       fail('aborted', 'Les données historiques ont changé pendant la migration. Relancez une prévisualisation.');
     if (!orgSnap.exists || orgSnap.data().ownerUid !== uid || orgSnap.data().status !== 'active')
       fail('permission-denied', 'Réservé au patron de cette organisation active.');
