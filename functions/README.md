@@ -4,8 +4,8 @@ Ce service Firebase Functions (région `europe-west9`) fournit les opérations d
 
 - `dispatchStockTransfer` : débit atomique du magasin source et mouvement immuable.
 - `receiveStockTransfer` : réception partielle ou complète, crédit limité aux unités acceptées, déduplication par clé d'idempotence.
-- `recordSharedDebtPayment` : enregistrement atomique d'un remboursement et recalcul du solde, y compris lorsqu'il est encaissé dans un magasin différent de celui qui porte la dette. Le champ `storeId` désigne le magasin d'encaissement ; `debtStoreId` désigne le magasin d'origine de la dette (facultatif, égal à `storeId` par défaut). Un vendeur doit être autorisé dans les deux magasins.
-- `getPatronDashboard` : consolidation des ventes, dettes, remboursements et alertes de stock par magasin, patron uniquement.
+- `recordSharedDebtPayment` : enregistrement atomique d'un remboursement et recalcul du solde, y compris lorsqu'il est encaissé dans un magasin différent de celui qui porte la dette. Le champ `storeId` désigne le magasin d'encaissement ; `debtStoreId` désigne le magasin d'origine de la dette (facultatif, égal à `storeId` par défaut). Un vendeur doit avoir `payments:create` dans les deux magasins. La clé d'idempotence est globale à l'organisation afin d'empêcher un double encaissement depuis deux magasins.
+- `getPatronDashboard` : consolidation des ventes, dettes, remboursements et alertes de stock par magasin, patron uniquement. Le service signale les données historiques encore présentes dans `users/{uid}/comptivaData/main` et ne les additionne pas aux totaux avant migration.
 
 ## Schéma attendu
 
