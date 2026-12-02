@@ -184,5 +184,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       }),
       error => error.code === 'functions/permission-denied'
     );
+    await assert.rejects(
+      callable('getPatronDashboard')({ orgId }),
+      error => error.code === 'functions/permission-denied'
+    );
   });
 });
