@@ -114,11 +114,9 @@ service cloud.firestore {
         && request.resource.data.status == 'active'
         && request.resource.data.storeCount == 1
         && (isCreator() || hasActiveSubscription(request.auth.uid));
-      allow update: if canManageOrganization(orgId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['storeCount'])
-        && resource.data.storeCount is int
-        && request.resource.data.storeCount == resource.data.storeCount + 1
-        && request.resource.data.storeCount <= 5;
+      // Le compteur est maintenu uniquement par les Cloud Functions Admin SDK.
+      // Aucun client ne peut le modifier pour contourner le contrôle réel du nombre de magasins.
+      allow update: if false;
       allow delete: if false;
 
       match /members/{memberUid} {
@@ -175,18 +173,13 @@ service cloud.firestore {
       match /stores/{storeId} {
         allow get: if canAccessStore(orgId, storeId);
         allow list: if isOrganizationOwner(orgId);
-        allow create: if (
-          (!exists(organizationPath(orgId))
-            && signedIn() && request.auth.uid == orgId
-            && getAfter(organizationPath(orgId)).data.ownerUid == request.auth.uid
-            && getAfter(organizationPath(orgId)).data.storeCount == 1
-            && (isCreator() || hasActiveSubscription(request.auth.uid)))
-          || (canManageOrganization(orgId)
-            && get(organizationPath(orgId)).data.storeCount is int
-            && get(organizationPath(orgId)).data.storeCount < 5
-            && getAfter(organizationPath(orgId)).data.storeCount
-              == get(organizationPath(orgId)).data.storeCount + 1)
-        );
+        // Le client ne crée que le magasin principal lors de l'initialisation atomique.
+        // Les magasins supplémentaires passent exclusivement par createOrganizationStore.
+        allow create: if !exists(organizationPath(orgId))
+          && signedIn() && request.auth.uid == orgId
+          && getAfter(organizationPath(orgId)).data.ownerUid == request.auth.uid
+          && getAfter(organizationPath(orgId)).data.storeCount == 1
+          && (isCreator() || hasActiveSubscription(request.auth.uid));
         allow update: if canManageOrganization(orgId);
         allow delete: if false;
 
