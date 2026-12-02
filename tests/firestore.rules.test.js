@@ -1069,12 +1069,14 @@ describe('COMPTIVA financial referential integrity parity', function () {
         name: 'Huile', quantity: 3, salePrice: 20000, purchasePrice: 15000
       });
     });
+    await seedSubscription(ownerUid, 'active');
     const seller = testEnv.authenticatedContext(sellerUid).firestore();
     const otherSeller = testEnv.authenticatedContext(otherSellerUid).firestore();
     const owner = testEnv.authenticatedContext(ownerUid).firestore();
     await assertSucceeds(getDoc(doc(seller, 'organizations/' + orgId)));
     await assertSucceeds(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a')));
     await assertSucceeds(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a/products/product-safe')));
+    await assertFails(getDocs(collection(seller, 'organizations/' + orgId + '/stores/store-a/products')));
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-b')));
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a/productFinance/product-safe')));
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a/purchases/purchase-1')));
@@ -1086,6 +1088,26 @@ describe('COMPTIVA financial referential integrity parity', function () {
     await assertSucceeds(getDoc(doc(otherSeller, 'organizations/' + orgId + '/stores/store-b')));
     await assertSucceeds(getDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/productFinance/product-safe')));
     await assertSucceeds(getDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/products/product-leaking')));
+  });
+
+  it('revokes seller reads automatically when the organization owner subscription expires', async () => {
+    const ownerUid = 'expired-org-owner', sellerUid = 'expired-org-seller', orgId = 'expired-org';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId), { ownerUid, name: 'Commerce expiré', status: 'active' });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/members/' + sellerUid), {
+        uid: sellerUid, role: 'seller', status: 'active', storeIds: ['store-a']
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a'), { name: 'Boutique A' });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/products/product-a'), {
+        name: 'Riz', quantity: 5, salePrice: 5000
+      });
+    });
+    await seedSubscription(ownerUid, 'paid', -1000);
+    const seller = testEnv.authenticatedContext(sellerUid).firestore();
+    await assertFails(getDoc(doc(seller, 'organizations/' + orgId)));
+    await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a')));
+    await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a/products/product-a')));
   });
 
 });
