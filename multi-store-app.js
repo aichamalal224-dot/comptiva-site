@@ -2,7 +2,7 @@
 (function(){
   const $=id=>document.getElementById(id);
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let organization=null, stores=[], members=[];
+  let organization=null, stores=[], members=[], membersUnsubscribe=null, sellerHeartbeat=null;
   function status(message,error=false){
     const node=$('multiStoreStatus');
     if(node){node.textContent=message;node.className=error?'notice':'success';}
@@ -23,7 +23,7 @@
   }
   function memberRows(){
     const node=$('multiStoreMembers');if(!node)return;
-    node.innerHTML=members.length?'<div class="table-wrap"><table><thead><tr><th>UID vendeur</th><th>Statut</th><th>Magasins affectés</th></tr></thead><tbody>'+
+    node.innerHTML=members.length?'<div class="table-wrap"><table><thead><tr><th>UID vendeur</th><th>Adhésion</th><th>Présence (3 min)</th><th>Magasins affectés</th></tr></thead><tbody>'+
       members.map(m=>'<tr><td><code>'+esc(m.uid)+'</code></td><td>'+esc(m.status)+'</td><td>'+esc((m.storeIds||[]).map(id=>(stores.find(s=>s.id===id)||{}).name||id).join(', '))+'</td></tr>').join('')+
       '</tbody></table></div>':'<div class="empty">Aucun vendeur invité pour le moment.</div>';
   }
@@ -37,7 +37,8 @@
         orgRef.collection('stores').get(),orgRef.collection('members').get()
       ]);
       storeSnap.forEach(d=>stores.push(Object.assign({id:d.id},d.data()||{})));
-      memberSnap.forEach(d=>{const m=d.data()||{};if(m.role==='seller')members.push(Object.assign({uid:d.id},m))});
+      if(membersUnsubscribe){membersUnsubscribe();membersUnsubscribe=null;}
+      membersUnsubscribe=orgRef.collection('members').onSnapshot(snapshot=>{members=[];snapshot.forEach(d=>{const m=d.data()||{};if(m.role==='seller')members.push(Object.assign({uid:d.id},m))});memberRows();},error=>status('Présence vendeurs indisponible : '+(error.message||error),true));
     }
     $('multiStoreSetup')?.classList.toggle('hidden',!!organization);
     $('multiStoreOwnerPanel')?.classList.toggle('hidden',!organization);
@@ -72,10 +73,13 @@
       ?'<div class="notice">Magasins prévus : '+esc((member.storeIds||[]).length)+'. Acceptez l’invitation pour afficher les magasins autorisés.</div>'
       :(rows.length?rows.map(s=>'<div class="card" style="margin:8px 0"><b>'+esc(s.name||'Magasin')+'</b><div class="footer">Magasin autorisé · '+esc(s.id)+'</div></div>').join(''):'<div class="empty">Aucun magasin actif affecté.</div>');
     $('multiStoreAcceptButton').classList.toggle('hidden',member.status!=='invited');
-    $('multiStoreSellerStatus').textContent=member.status==='invited'?'Invitation en attente de votre acceptation.':'Adhésion active. Les opérations du magasin seront raccordées dans les étapes suivantes.';
+    $('multiStoreSellerStatus').textContent=member.status==='invited'?'Invitation en attente de votre acceptation.':'Adhésion active. Votre présence est actualisée automatiquement pendant l’utilisation de COMPTIVA.';
     $('multiStoreSellerAccept').dataset.orgId=orgId;
     status('Accès vendeur vérifié par les règles Firestore.');
   }
+  function stopSellerHeartbeat(){if(sellerHeartbeat){clearInterval(sellerHeartbeat);sellerHeartbeat=null;}}
+  async function sendSellerHeartbeat(orgId){if(!ready()||!orgId)return;try{await krediStore.collection('organizations').doc(orgId).collection('members').doc(krediUser.uid).update({online:true,lastSeenAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){stopSellerHeartbeat();status('Mise à jour de présence interrompue : '+(error.message||error),true);}}
+  function startSellerHeartbeat(orgId){stopSellerHeartbeat();sendSellerHeartbeat(orgId);sellerHeartbeat=setInterval(()=>sendSellerHeartbeat(orgId),60000);}
   window.comptivaMultiStoreRefresh=async function(){
     if(!ready())return;
     try{
