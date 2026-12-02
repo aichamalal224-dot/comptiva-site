@@ -193,6 +193,76 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(idem.data().transferId, 'transfer-idem-1');
   });
 
+  it('dispatches stock once and reconciles multiple partial receipts without stock drift', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('transfer-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'transfer-product', quantity: 20
+    });
+    await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').set({
+      organizationId: orgId, storeId: 'store-b', productId: 'transfer-product', quantity: 4
+    });
+    await login(ownerUid);
+    const create = callable('createStockTransfer');
+    const dispatch = callable('dispatchStockTransfer');
+    const receive = callable('receiveStockTransfer');
+    const transfer = {
+      orgId, transferId: 'transfer-partial-1', idempotencyKey: 'transfer-partial-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'transfer-product', quantity: 5
+    };
+    await create(transfer);
+    const sent = await dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
+    assert.equal(sent.data.status, 'in_transit');
+    await assert.rejects(
+      dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey }),
+      error => error.code === 'functions/already-exists' || error.code === 'functions/failed-precondition'
+    );
+    let source = await org.collection('stores').doc('store-a').collection('products').doc('transfer-product').get();
+    assert.equal(source.data().quantity, 15);
+
+    const first = await receive({
+      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+      acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
+    });
+    assert.equal(first.data.ok, true);
+    let transferDoc = await org.collection('transfers').doc(transfer.transferId).get();
+    assert.equal(transferDoc.data().status, 'partially_received');
+    assert.equal(transferDoc.data().accountedQuantity, 2);
+    let destination = await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').get();
+    assert.equal(destination.data().quantity, 6);
+    await assert.rejects(
+      receive({
+        orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+        acceptedQuantity: 1, refusedQuantity: 0, damagedQuantity: 0
+      }),
+      error => error.code === 'functions/already-exists'
+    );
+
+    await receive({
+      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-2',
+      acceptedQuantity: 1, refusedQuantity: 1, damagedQuantity: 1
+    });
+    transferDoc = await org.collection('transfers').doc(transfer.transferId).get();
+    assert.equal(transferDoc.data().status, 'received_with_issues');
+    assert.equal(transferDoc.data().accountedQuantity, 5);
+    assert.equal(transferDoc.data().acceptedQuantity, 3);
+    assert.equal(transferDoc.data().refusedQuantity, 1);
+    assert.equal(transferDoc.data().damagedQuantity, 1);
+    destination = await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').get();
+    assert.equal(destination.data().quantity, 7);
+    await assert.rejects(
+      receive({
+        orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-overflow',
+        acceptedQuantity: 1, refusedQuantity: 0, damagedQuantity: 0
+      }),
+      error => error.code === 'functions/failed-precondition'
+    );
+    const receipts = await org.collection('transferReceipts').where('transferId', '==', transfer.transferId).get();
+    assert.equal(receipts.size, 2);
+    const movements = await org.collection('stockMovements').get();
+    assert.equal(movements.docs.filter(doc => doc.data().operationId === transfer.transferId || doc.id === 'receipt_receipt-part-1' || doc.id === 'receipt_receipt-part-2').length, 3);
+  });
+
   it('records shared debt repayments across stores, updates the source debt and rejects duplicate or excess payments', async () => {
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
