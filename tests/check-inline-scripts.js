@@ -137,6 +137,20 @@ console.log('PASS: syntax checked for ' + checked + ' inline JavaScript blocks; 
 
 
 // PWA shell: manifest, icon and service worker must remain valid and same-origin only.
+const multiStoreApp = fs.readFileSync('multi-store-app.js', 'utf8');
+new vm.Script(multiStoreApp, { filename: 'multi-store-app.js' });
+for (const required of [
+  'comptivaCreateOrganization',
+  'comptivaCreateStore',
+  'comptivaInviteSeller',
+  'comptivaLoadSellerInvitation',
+  'comptivaAcceptSellerInvitation'
+]) {
+  if (!multiStoreApp.includes('window.' + required)) throw new Error('Multi-store application action is missing: ' + required);
+}
+if (!html.includes('id="page-multi-store"') || !html.includes('data-page="multi-store"') || !html.includes('src="multi-store-app.js"')) {
+  throw new Error('Patron/seller workspace must be linked from the main COMPTIVA navigation and page.');
+}
 const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));
 if (manifest.display !== 'standalone' || manifest.start_url !== './' || manifest.scope !== './') {
   throw new Error('COMPTIVA PWA manifest must launch in standalone mode within its relative app scope.');
