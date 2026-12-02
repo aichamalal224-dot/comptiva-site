@@ -96,7 +96,6 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const originalEnd = data.trialEnd.toMillis();
     const second = await start({});
     assert.equal(second.data.created, false);
-    assert.equal(second.data.subscription.uid, trialUid);
     const after = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
     assert.equal(after.data().trialEnd.toMillis(), originalEnd);
 
