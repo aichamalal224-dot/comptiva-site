@@ -170,6 +170,29 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
   });
 
+  it('prevents a reused organization-wide idempotency key from creating a second stock transfer', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await login(ownerUid);
+    const createTransfer = callable('createStockTransfer');
+    const payload = {
+      orgId, transferId: 'transfer-idem-1', idempotencyKey: 'transfer-global-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'product-1', quantity: 5
+    };
+    const created = await createTransfer(payload);
+    assert.equal(created.data.ok, true);
+    assert.equal(created.data.status, 'pending_dispatch');
+    await assert.rejects(
+      createTransfer({ ...payload, transferId: 'transfer-idem-2' }),
+      error => error.code === 'functions/already-exists'
+    );
+    const transfers = await org.collection('transfers').get();
+    assert.equal(transfers.docs.filter(doc => doc.data().idempotencyKey === 'transfer-global-key').length, 1);
+    const idem = await org.collection('transferIdempotency').doc('transfer-global-key').get();
+    assert.equal(idem.exists, true);
+    assert.equal(idem.data().transferId, 'transfer-idem-1');
+  });
+
   it('blocks task operations when the owner subscription is expired', async () => {
     await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
       uid: ownerUid, status: 'paid',
