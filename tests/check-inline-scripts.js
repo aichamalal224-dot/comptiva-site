@@ -146,6 +146,11 @@ if (!multiStoreApp.includes("document.visibilityState==='visible'") ||
     !multiStoreApp.includes("sellerHeartbeat=setInterval(pulse,60000)")) {
   throw new Error('Seller presence must pause heartbeats in hidden tabs, mark the seller offline, and refresh immediately when the tab becomes visible.');
 }
+if (!multiStoreApp.includes("$('multiStorePresenceSummary')") ||
+    !multiStoreApp.includes("onlineCount+' vendeur(s) en ligne sur '+activeMembers.length") ||
+    !html.includes('id="multiStorePresenceSummary"')) {
+  throw new Error('Patron seller presence summary must update from the live member snapshot and 3-minute freshness window.');
+}
 for (const requiredLoader of ['comptivaLoadOpenDebts', 'comptivaLoadIncomingTransfers']) {
   if (!multiStoreApp.includes('window.' + requiredLoader + '=async function')) {
     throw new Error('Multi-store application data loader is missing: ' + requiredLoader);
