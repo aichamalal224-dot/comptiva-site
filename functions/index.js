@@ -161,10 +161,12 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
   // qui porte la dette. Un vendeur doit avoir les droits dans les deux magasins.
   const paymentActor=await actorFor.call(request,orgId,storeId,'payments:create');
   const debtActor=debtStoreId===storeId ? paymentActor :
-    await actorFor.call(request,orgId,debtStoreId,'debts:read');
+    await actorFor.call(request,orgId,debtStoreId,'payments:create');
   const debtRef=debtActor.storeRef.collection('debts').doc(debtId);
   const paymentRef=paymentActor.storeRef.collection('payments').doc(paymentId);
-  const idemRef=paymentActor.storeRef.collection('paymentIdempotency').doc(idempotencyKey);
+  // Clé globale à l'organisation : empêche le même encaissement d'être rejoué
+  // depuis deux magasins différents avec deux documents de paiement distincts.
+  const idemRef=paymentActor.orgRef.collection('paymentIdempotency').doc(idempotencyKey);
   await db.runTransaction(async tx=>{
     const [debtSnap,paymentSnap,idemSnap]=await Promise.all([tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef)]);
     if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
