@@ -1128,6 +1128,44 @@ describe('COMPTIVA financial referential integrity parity', function () {
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId)));
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a')));
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a/products/product-a')));
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertSucceeds(getDoc(doc(owner, 'organizations/' + orgId)));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-b'), { name: 'Nouvelle boutique' }));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/members/new-seller'), {
+      uid: 'new-seller', role: 'seller', status: 'invited', storeIds: ['store-a']
+    }));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/products/product-b'), {
+      name: 'Sucre', quantity: 2, salePrice: 10000
+    }));
+  });
+
+  it('rejects inactive sellers, seller writes, duplicate store assignments and more than five stores', async () => {
+    const ownerUid = 'membership-owner', sellerUid = 'membership-seller', orgId = 'membership-org';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId), { ownerUid, name: 'Commerce membres', status: 'active' });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/members/' + sellerUid), {
+        uid: sellerUid, role: 'seller', status: 'suspended', storeIds: ['store-a']
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a'), { name: 'Boutique A' });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/products/product-a'), {
+        name: 'Riz', quantity: 5, salePrice: 5000
+      });
+    });
+    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
+    const seller = testEnv.authenticatedContext(sellerUid).firestore();
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a')));
+    await assertFails(setDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a/products/product-a'), {
+      name: 'Riz', quantity: 100, salePrice: 1
+    }));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/members/duplicate-stores'), {
+      uid: 'duplicate-stores', role: 'seller', status: 'invited', storeIds: ['store-a', 'store-a']
+    }));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/members/too-many-stores'), {
+      uid: 'too-many-stores', role: 'seller', status: 'invited',
+      storeIds: ['a', 'b', 'c', 'd', 'e', 'f']
+    }));
   });
 
 });
