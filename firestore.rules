@@ -106,10 +106,27 @@ service cloud.firestore {
       match /members/{memberUid} {
         allow get: if isOrganizationOwner(orgId)
           || (signedIn() && request.auth.uid == memberUid
-            && hasActiveOrganizationMembership(orgId));
+            && organizationIsOperational(orgId)
+            && resource.data.uid == memberUid
+            && resource.data.role == 'seller'
+            && resource.data.status in ['invited', 'active']
+            && (resource.data.status == 'invited'
+              || hasActiveOrganizationMembership(orgId)));
         allow list: if isOrganizationOwner(orgId);
-        allow create, update: if canManageOrganization(orgId)
+        allow create: if canManageOrganization(orgId)
           && validSellerMember(orgId, memberUid);
+        allow update: if (canManageOrganization(orgId)
+            && validSellerMember(orgId, memberUid))
+          || (signedIn() && request.auth.uid == memberUid
+            && resource.data.uid == memberUid
+            && resource.data.role == 'seller'
+            && resource.data.status == 'invited'
+            && organizationIsOperational(orgId)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'acceptedAt', 'updatedAt'])
+            && request.resource.data.status == 'active'
+            && request.resource.data.acceptedAt == request.time
+            && request.resource.data.updatedAt == request.time);
         allow delete: if canManageOrganization(orgId);
       }
 
