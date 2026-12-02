@@ -426,6 +426,58 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       error => error.code === 'functions/permission-denied');
   });
 
+  it('allows an assigned seller to list incoming transfers and collect a repayment for a debt in another assigned store', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('debts').doc('seller-cross-store-debt').set({
+      id: 'seller-cross-store-debt', organizationId: orgId, storeId: 'store-a',
+      clientId: 'seller-cross-store-client', amount: 7000, paidAmount: 0, remaining: 7000,
+      status: 'unpaid'
+    });
+    await org.collection('stores').doc('store-a').collection('products').doc('seller-cross-store-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'seller-cross-store-product',
+      name: 'Riz', quantity: 6
+    });
+    await login(ownerUid);
+    await callable('createStockTransfer')({
+      orgId, transferId: 'seller-cross-store-transfer',
+      idempotencyKey: 'seller-cross-store-transfer-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b',
+      productId: 'seller-cross-store-product', quantity: 3
+    });
+    await callable('dispatchStockTransfer')({
+      orgId, transferId: 'seller-cross-store-transfer',
+      idempotencyKey: 'seller-cross-store-transfer-key'
+    });
+
+    await login(sellerAUid);
+    const debts = await callable('getStoreOpenDebts')({ orgId, storeId: 'store-a' });
+    assert.ok(debts.data.debts.some(debt => debt.debtId === 'seller-cross-store-debt'));
+    const incoming = await callable('getStoreIncomingTransfers')({ orgId, storeId: 'store-b' });
+    assert.ok(incoming.data.transfers.some(transfer => transfer.transferId === 'seller-cross-store-transfer'));
+
+    const payment = await callable('recordSharedDebtPayment')({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a',
+      debtId: 'seller-cross-store-debt', paymentId: 'seller-cross-store-payment',
+      idempotencyKey: 'seller-cross-store-payment-key', amount: 2500, method: 'Espèces'
+    });
+    assert.equal(payment.data.ok, true);
+    const debt = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('seller-cross-store-debt').get();
+    assert.equal(debt.data().paidAmount, 2500);
+    assert.equal(debt.data().remaining, 4500);
+
+    const receipt = await callable('receiveStockTransfer')({
+      orgId, transferId: 'seller-cross-store-transfer',
+      idempotencyKey: 'seller-cross-store-receipt',
+      acceptedQuantity: 2, refusedQuantity: 1, damagedQuantity: 0
+    });
+    assert.equal(receipt.data.ok, true);
+    const destinationProduct = await org.collection('stores').doc('store-b')
+      .collection('products').doc('seller-cross-store-product').get();
+    assert.equal(destinationProduct.data().quantity, 2);
+  });
+
   it('records shared debt repayments across stores, updates the source debt and rejects duplicate or excess payments', async () => {
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
