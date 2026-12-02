@@ -205,8 +205,19 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
       tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef),tx.get(historyQuery)
     ]);
     if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
-    if(paymentSnap.exists||idemSnap.exists) fail('already-exists','Ce remboursement a déjà été enregistré.');
     const debt=debtSnap.data();
+    // Une réponse réseau perdue après validation doit être rejouable sans doubler le paiement.
+    if(paymentSnap.exists||idemSnap.exists){
+      const prior=paymentSnap.exists?paymentSnap.data():null;
+      const idem=idemSnap.exists?idemSnap.data():null;
+      const same=!!prior&&!!idem&&idem.paymentId===paymentId&&idem.debtId===debtId&&
+        idem.debtStoreId===debtStoreId&&prior.id===paymentId&&prior.idempotencyKey===idempotencyKey&&
+        prior.organizationId===orgId&&prior.storeId===storeId&&prior.debtStoreId===debtStoreId&&
+        prior.debtId===debtId&&prior.clientId===debt.clientId&&prior.amount===amount&&
+        prior.method===method&&prior.status==='posted';
+      if(same)return;
+      fail('already-exists','Cette clé ou référence de remboursement a déjà servi pour une autre opération.');
+    }
     if(debt.organizationId!==orgId||debt.storeId!==debtStoreId||
        !safeId(debt.clientId)||!positiveInt(debt.amount)) fail('failed-precondition','Dette invalide.');
     // Le solde est recalculé à partir de tous les paiements des magasins de
