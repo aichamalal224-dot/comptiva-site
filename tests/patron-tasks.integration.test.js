@@ -346,6 +346,50 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(movements.docs.filter(doc => doc.data().operationId === transfer.transferId || doc.id === 'receipt_receipt-part-1' || doc.id === 'receipt_receipt-part-2').length, 3);
   });
 
+
+  it('lists only authorized incoming transfers and open debts with minimal fields', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('list-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'list-product',
+      name: 'Huile', quantity: 5
+    });
+    await org.collection('stores').doc('store-a').collection('debts').doc('list-debt').set({
+      id: 'list-debt', organizationId: orgId, storeId: 'store-a',
+      clientId: 'client-list-1', amount: 9000, paidAmount: 2000, remaining: 7000,
+      status: 'partial'
+    });
+    await login(ownerUid);
+    await callable('createStockTransfer')({
+      orgId, transferId: 'list-transfer', idempotencyKey: 'list-transfer-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'list-product', quantity: 2
+    });
+    await callable('dispatchStockTransfer')({
+      orgId, transferId: 'list-transfer', idempotencyKey: 'list-transfer-key'
+    });
+
+    await login(sellerAUid);
+    const incoming = await callable('getStoreIncomingTransfers')({ orgId, storeId: 'store-b' });
+    const transfer = incoming.data.transfers.find(item => item.transferId === 'list-transfer');
+    assert.deepEqual(transfer, {
+      transferId: 'list-transfer', fromStoreId: 'store-a', productId: 'list-product',
+      productName: 'Huile', quantity: 2, accountedQuantity: 0, status: 'in_transit'
+    });
+    assert.deepEqual(Object.keys(transfer).sort(),
+      ['accountedQuantity', 'fromStoreId', 'productId', 'productName', 'quantity', 'status', 'transferId'].sort());
+
+    const debts = await callable('getStoreOpenDebts')({ orgId, storeId: 'store-a' });
+    assert.deepEqual(debts.data.debts.find(item => item.debtId === 'list-debt'), {
+      debtId: 'list-debt', clientId: 'client-list-1', amount: 9000,
+      paidAmount: 2000, remaining: 7000, status: 'partial'
+    });
+    await login(sellerBUid);
+    await assert.rejects(callable('getStoreIncomingTransfers')({ orgId, storeId: 'store-b' }),
+      error => error.code === 'functions/permission-denied');
+    await assert.rejects(callable('getStoreOpenDebts')({ orgId, storeId: 'store-a' }),
+      error => error.code === 'functions/permission-denied');
+  });
+
   it('records shared debt repayments across stores, updates the source debt and rejects duplicate or excess payments', async () => {
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
