@@ -112,6 +112,46 @@ exports.getStoreTransferProducts = onCall({ region: REGION }, async function(req
   return { products, truncated: snapshot.size === 200 };
 });
 
+
+exports.getStoreIncomingTransfers = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  const actor = await actorFor.call(request, orgId, storeId, 'transfers:receive');
+  const snapshot = await actor.orgRef.collection('transfers')
+    .where('toStoreId', '==', storeId).where('status', 'in', ['in_transit', 'partially_received'])
+    .limit(100).get();
+  const transfers = snapshot.docs.map(doc => {
+    const t = doc.data();
+    if (t.organizationId !== orgId || t.toStoreId !== storeId ||
+        !safeId(t.fromStoreId) || !safeId(t.productId) ||
+        !nonNegativeQty(t.quantity) || !nonNegativeQty(t.accountedQuantity || 0) ||
+        !['in_transit', 'partially_received'].includes(t.status)) return null;
+    const product = t.productSnapshot || {};
+    return { transferId: doc.id, fromStoreId: t.fromStoreId, productId: t.productId,
+      productName: typeof product.name === 'string' ? product.name : t.productId,
+      quantity: t.quantity, accountedQuantity: t.accountedQuantity || 0, status: t.status };
+  }).filter(Boolean);
+  return { transfers, truncated: snapshot.size === 100 };
+});
+
+exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  const actor = await actorFor.call(request, orgId, storeId, 'payments:create');
+  const snapshot = await actor.storeRef.collection('debts').limit(200).get();
+  const debts = snapshot.docs.map(doc => {
+    const d = doc.data();
+    if (d.organizationId !== orgId || d.storeId !== storeId ||
+        !safeId(d.clientId) || !positiveInt(d.amount)) return null;
+    const paid = d.paidAmount === undefined ? 0 : d.paidAmount;
+    const remaining = d.remaining === undefined ? d.amount - paid : d.remaining;
+    if (!Number.isSafeInteger(paid) || paid < 0 || paid > d.amount ||
+        !Number.isSafeInteger(remaining) || remaining !== d.amount - paid || remaining <= 0 ||
+        !['unpaid', 'partial', undefined].includes(d.status)) return null;
+    return { debtId: doc.id, clientId: d.clientId, amount: d.amount,
+      paidAmount: paid, remaining, status: d.status || (paid ? 'partial' : 'unpaid') };
+  }).filter(Boolean);
+  return { debts, truncated: snapshot.size === 200 };
+});
+
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
   const { orgId, transferId, idempotencyKey } = request.data || {};
   if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de transfert invalide.');
