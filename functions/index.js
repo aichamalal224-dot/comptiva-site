@@ -560,8 +560,23 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
   if (!legacySnap.exists || !legacySnap.data() || !legacySnap.data().db)
     return { status: 'no_legacy_data', writable: false, tables: {}, blockers: [], profilePresent: false };
   const source = legacySnap.data().db;
+  // Le profil historique suit le même contrat strict que le validateur de restauration
+  // côté application : objet simple, champs connus uniquement et valeurs texte.
+  if (source.profile !== undefined &&
+      (!source.profile || typeof source.profile !== 'object' || Array.isArray(source.profile) ||
+       Object.keys(source.profile).some(key => !['name', 'phone', 'address', 'updatedAt'].includes(key)) ||
+       ['name', 'phone', 'address', 'updatedAt'].some(key =>
+         source.profile[key] !== undefined && typeof source.profile[key] !== 'string'))) {
+    // Conservé comme blocage de prévisualisation, sans modifier la source.
+  }
+  const profileInvalid = source.profile !== undefined &&
+    (!source.profile || typeof source.profile !== 'object' || Array.isArray(source.profile) ||
+     Object.keys(source.profile).some(key => !['name', 'phone', 'address', 'updatedAt'].includes(key)) ||
+     ['name', 'phone', 'address', 'updatedAt'].some(key =>
+       source.profile[key] !== undefined && typeof source.profile[key] !== 'string'));
   const tableNames = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
   const blockers = [], tables = {};
+  if (profileInvalid) blockers.push('profile:invalid_shape');
   const requiredTables = new Set(['clients', 'sales', 'debts']);
   for (const table of tableNames) {
     // Le schéma historique autorise l'absence des tableaux facultatifs ;
