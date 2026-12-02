@@ -684,6 +684,19 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(invalidProfile.data.status, 'blocked');
     assert.ok(invalidProfile.data.blockers.includes('profile:invalid_shape'));
 
+    // Un profil déjà présent dans le magasin cible doit bloquer la migration.
+    await legacyRef.set({ db: {
+      clients: [{ id: 'profile-collision-client' }], sales: [], debts: [],
+      profile: { name: 'Boutique historique' }
+    } });
+    const storeRef = org.collection('stores').doc('store-a');
+    await storeRef.collection('settings').doc('profile').set({ name: 'Profil déjà configuré' });
+    const profileCollision = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(profileCollision.data.status, 'blocked');
+    assert.ok(profileCollision.data.blockers.includes('profile:destination_collision'));
+    assert.equal((await legacyRef.get()).data().db.profile.name, 'Boutique historique');
+    await storeRef.collection('settings').doc('profile').delete();
+
     // Un historique financier complet et cohérent doit rester éligible à la prévisualisation.
     // La vérification ne doit jamais copier les lignes dans le magasin cible.
     await legacyRef.set({ db: {
