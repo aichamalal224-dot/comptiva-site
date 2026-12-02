@@ -342,9 +342,11 @@ exports.transitionPatronTask = onCall({ region: REGION }, async function(request
     }
     const member = memberSnap.exists ? memberSnap.data() : null;
     const owner = actor.uid === actor.org.ownerUid;
-    const seller = !!member && member.uid === actor.uid && member.role === 'seller' &&
-      member.status === 'active' && Array.isArray(member.storeIds) &&
-      member.storeIds.includes(order.storeId);
+    const seller = !!member && member.uid === actor.uid &&
+      (!member.organizationId || member.organizationId === orgId) &&
+      member.role === 'seller' && member.status === 'active' &&
+      Array.isArray(member.storeIds) && member.storeIds.includes(order.storeId) &&
+      Array.isArray(member.permissions) && member.permissions.includes('store:read');
     if (!storeSnap.exists || storeSnap.data().status !== 'active') fail('failed-precondition', 'Magasin inactif.');
     if (!owner && !seller) fail('permission-denied', 'Adhésion active requise.');
     if (owner) {
