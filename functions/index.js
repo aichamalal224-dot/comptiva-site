@@ -29,7 +29,7 @@ exports.startMerchantTrial = onCall({ region: REGION }, async function(request) 
       fail('failed-precondition', 'Le compte marchand doit être enregistré avant de démarrer un essai.');
     }
     if (subscriptionSnap.exists) {
-      return { created: false, subscription: subscriptionSnap.data() || {} };
+      return { created: false };
     }
     const startedAt = Date.now();
     const trialStart = Timestamp.fromMillis(startedAt);
