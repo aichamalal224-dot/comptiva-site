@@ -361,6 +361,7 @@ exports.createOrganizationStore = onCall({ region: REGION }, async function(requ
   const orgRef = db.collection('organizations').doc(orgId);
   const subRef = db.collection('merchantSubscriptions').doc(uid);
   const storeRef = orgRef.collection('stores').doc();
+  let createdStoreCount = 0;
   await db.runTransaction(async tx => {
     const [orgSnap, subSnap, storesSnap] = await Promise.all([
       tx.get(orgRef), tx.get(subRef), tx.get(orgRef.collection('stores').where('status', '==', 'active'))
@@ -377,10 +378,11 @@ exports.createOrganizationStore = onCall({ region: REGION }, async function(requ
       fail('failed-precondition', 'Le compteur des magasins ne correspond pas aux magasins actifs. Une vérification est nécessaire.');
     }
     if (actualCount < 1 || actualCount >= 5) fail('resource-exhausted', 'Votre organisation peut gérer au maximum cinq magasins.');
+    createdStoreCount = actualCount + 1;
     tx.create(storeRef, { name: name.trim(), status: 'active', createdAt: FieldValue.serverTimestamp() });
-    tx.update(orgRef, { storeCount: actualCount + 1 });
+    tx.update(orgRef, { storeCount: createdStoreCount });
   });
-  return { ok: true, storeId: storeRef.id, storeCount: 1 + (await orgRef.collection('stores').where('status', '==', 'active').get()).size - 1 };
+  return { ok: true, storeId: storeRef.id, storeCount: createdStoreCount };
 });
 
 exports.createPatronTask = onCall({ region: REGION }, async function(request) {
