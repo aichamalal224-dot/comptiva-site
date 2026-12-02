@@ -80,6 +80,7 @@
     $('multiStoreAcceptButton').classList.toggle('hidden',member.status!=='invited');
     $('multiStoreSellerStatus').textContent=member.status==='invited'?'Invitation en attente de votre acceptation.':'Adhésion active. Votre présence est actualisée automatiquement pendant l’utilisation de COMPTIVA.';
     $('multiStoreSellerAccept').dataset.orgId=orgId;
+    if(member.status==='active'&&window.comptivaLoadSellerPatronTasks)await window.comptivaLoadSellerPatronTasks(orgId);
     status('Accès vendeur vérifié par les règles Firestore.');
   }
   function stopSellerHeartbeat(){if(sellerHeartbeat){clearInterval(sellerHeartbeat);sellerHeartbeat=null;}}
@@ -111,6 +112,44 @@
     else setSellerPresence(activeOrgId,false);
   });
 
+  async function callComptivaTaskFunction(name,data){
+    const token=await krediUser.getIdToken();
+    const response=await fetch('https://europe-west9-comptiva-6c3cb.cloudfunctions.net/'+name,{
+      method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body:JSON.stringify({data})
+    });
+    const payload=await response.json();
+    if(!response.ok||payload.error)throw new Error(payload.error?.message||'Service de commandes indisponible.');
+    return payload.result||{};
+  }
+  window.comptivaLoadSellerPatronTasks=async function(orgId){
+    const node=$('multiStoreSellerTasks');if(!node)return;
+    node.textContent='Chargement des commandes…';
+    try{
+      const result=await callComptivaTaskFunction('getSellerPatronTasks',{orgId});
+      const tasks=result.orders||[];
+      node.innerHTML=tasks.length?tasks.map(o=>{
+        const actions=o.status==='assigned'
+          ?'<button class="soft" type="button" onclick="comptivaTransitionSellerTask(\''+esc(o.id)+'\',\'accepted\')">Accepter</button> <button class="soft" type="button" onclick="comptivaTransitionSellerTask(\''+esc(o.id)+'\',\'refused\')">Refuser</button>'
+          :o.status==='accepted'?'<button class="soft" type="button" onclick="comptivaTransitionSellerTask(\''+esc(o.id)+'\',\'in_progress\')">Commencer</button>'
+          :o.status==='in_progress'?'<button class="soft" type="button" onclick="comptivaTransitionSellerTask(\''+esc(o.id)+'\',\'completed\')">Terminer</button>':'';
+        return '<div class="card" style="margin:8px 0"><b>'+esc(o.title||o.id)+'</b><div>'+esc(o.description||'')+'</div><div class="footer">Statut : '+esc(o.status)+' · Magasin : '+esc((stores.find(s=>s.id===o.storeId)||{}).name||o.storeId)+'</div><div class="formactions">'+actions+'</div></div>';
+      }).join(''):'<div class="empty">Aucune commande en attente du patron.</div>';
+    }catch(error){node.textContent='Commandes indisponibles : '+(error.message||error);}
+  };
+  window.comptivaTransitionSellerTask=async function(orderId,status){
+    if(!ready()||!organization||!orderId)return;
+    let reason='';
+    if(status==='refused'){reason=window.prompt('Motif du refus (obligatoire) :')||'';if(reason.trim().length<3)return statusMessage('Indiquez un motif de refus d’au moins trois caractères.');}
+    try{
+      await callComptivaTaskFunction('transitionPatronTask',{
+        orgId:organization.id,orderId,transitionId:'evt_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),
+        idempotencyKey:'idem_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),status,reason
+      });
+      await window.comptivaLoadSellerPatronTasks(organization.id);
+      statusMessage('Commande mise à jour.');
+    }catch(error){statusMessage('Transition refusée : '+(error.message||error),true);}
+  };
   window.comptivaLoadPatronDashboard=async function(){
     const statusNode=$('multiStoreDashboardStatus'), output=$('multiStoreDashboard');
     if(!ready()||!owner()){if(statusNode)statusNode.textContent='Accès réservé au patron connecté.';return;}
