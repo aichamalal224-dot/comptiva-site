@@ -893,4 +893,48 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal((await org.collection('stores').doc('store-a').collection('clients').doc('client-ok').get()).exists, false);
   });
 
+
+  it('copies legacy records in resumable chunks only after explicit confirmation and preserves the source', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('migration-store').set({ name: 'Magasin migration', status: 'active' });
+    const legacyRef = adminDb.collection('users').doc(ownerUid).collection('comptivaData').doc('main');
+    const clients = Array.from({ length: 205 }, (_, i) => ({
+      id: 'migration-client-' + String(i).padStart(3, '0'), name: 'Client ' + i
+    }));
+    await legacyRef.set({ db: { clients, sales: [], debts: [] } });
+    await login(ownerUid);
+    const migrate = callable('migrateLegacyData');
+    await assert.rejects(
+      migrate({ orgId, storeId: 'migration-store' }),
+      error => error.code === 'functions/invalid-argument'
+    );
+    const first = await migrate({ orgId, storeId: 'migration-store', confirm: true });
+    assert.equal(first.data.status, 'in_progress');
+    assert.equal(first.data.migrated, 200);
+    assert.equal(first.data.remaining, 5);
+    const target = org.collection('stores').doc('migration-store');
+    assert.equal((await target.collection('clients').get()).size, 200);
+    assert.equal((await target.collection('migrationJobs').doc('legacy-main-v1').get()).data().cursor, 200);
+    assert.equal((await legacyRef.get()).data().db.clients.length, 205);
+
+    const second = await migrate({ orgId, storeId: 'migration-store', confirm: true });
+    assert.equal(second.data.status, 'completed');
+    assert.equal(second.data.migrated, 205);
+    assert.equal((await target.collection('clients').get()).size, 205);
+    const copied = await target.collection('clients').doc('migration-client-204').get();
+    assert.equal(copied.data().name, 'Client 204');
+    assert.equal(copied.data().organizationId, orgId);
+    assert.equal(copied.data().storeId, 'migration-store');
+    assert.equal(copied.data().legacyMigrationId, 'legacy-main-v1');
+    assert.equal((await legacyRef.get()).data().db.clients.length, 205);
+
+    const replay = await migrate({ orgId, storeId: 'migration-store', confirm: true });
+    assert.equal(replay.data.status, 'completed');
+    assert.equal(replay.data.alreadyCompleted, true);
+    assert.equal((await target.collection('clients').get()).size, 205);
+  });
+
 });
