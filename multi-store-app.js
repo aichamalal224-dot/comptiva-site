@@ -171,6 +171,20 @@
       status('Commande mise à jour.');
     }catch(error){status('Transition refusée : '+(error.message||error),true);}
   };
+  window.comptivaCancelPatronTask=async function(orderId){
+    if(!ready()||!owner()||!orderId)return;
+    const reason=window.prompt('Motif de l’annulation (3 caractères minimum) :')||'';
+    if(reason.trim().length<3)return status('Indiquez un motif d’annulation d’au moins trois caractères.',true);
+    if(!window.confirm('Confirmer l’annulation de cette commande ? Cette action sera conservée dans l’historique.'))return;
+    try{
+      await callComptivaTaskFunction('transitionPatronTask',{
+        orgId:organization.id,orderId,transitionId:'evt_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),
+        idempotencyKey:'idem_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),status:'cancelled',reason
+      });
+      status('Commande annulée et historique mis à jour.');
+      await window.comptivaLoadPatronDashboard();
+    }catch(error){status('Annulation refusée : '+(error.message||error),true);}
+  };
   window.comptivaLoadPatronDashboard=async function(){
     const statusNode=$('multiStoreDashboardStatus'), output=$('multiStoreDashboard');
     if(!ready()||!owner()){if(statusNode)statusNode.textContent='Accès réservé au patron connecté.';return;}
@@ -206,7 +220,7 @@
       const taskNode=$('multiStorePatronTasks');
       const tasks=payload.result?.orders||[];
       const sellerNames=new Map((payload.result?.sellers||[]).map(v=>[v.uid,[v.firstName,v.lastName].filter(Boolean).join(' ')]));
-      if(taskNode)taskNode.innerHTML=tasks.length?'<table><thead><tr><th>Commande</th><th>Magasin</th><th>Vendeur</th><th>Statut</th><th>Mise à jour</th></tr></thead><tbody>'+tasks.map(o=>'<tr><td>'+esc(o.title||o.id)+'<div class="footer">'+esc(o.description||'')+'</div></td><td>'+esc((stores.find(v=>v.id===o.storeId)||{}).name||o.storeId)+'</td><td>'+esc(sellerNames.get(o.assignedSellerUid)||o.assignedSellerUid)+'</td><td>'+esc(o.status)+'</td><td>'+esc(o.updatedAt?new Date(o.updatedAt).toLocaleString('fr-FR'):'—')+'</td></tr>').join('')+'</tbody></table>':'<div class="empty">Aucune commande patron-vendeur enregistrée.</div>';
+      if(taskNode)taskNode.innerHTML=tasks.length?'<table><thead><tr><th>Commande et historique</th><th>Magasin</th><th>Vendeur</th><th>Statut</th><th>Mise à jour / action</th></tr></thead><tbody>'+tasks.map(o=>{const history=Array.isArray(o.history)?o.history:[];const historyHtml=history.length?'<details><summary>Historique ('+history.length+')</summary>'+history.map(e=>'<div class="footer">'+esc(e.fromStatus||'Création')+' → '+esc(e.toStatus)+' · '+esc(e.createdAt?new Date(e.createdAt).toLocaleString('fr-FR'):'date inconnue')+(e.reason?' · Motif : '+esc(e.reason):'')+'</div>').join('')+'</details>':'<div class="footer">Aucune transition enregistrée.</div>';const canCancel=['assigned','accepted','refused','in_progress'].includes(o.status);const cancel=canCancel?'<button class="soft" type="button" onclick="comptivaCancelPatronTask(\''+esc(o.id)+'\')">Annuler</button>':'';return '<tr><td>'+esc(o.title||o.id)+'<div class="footer">'+esc(o.description||'')+'</div>'+historyHtml+'</td><td>'+esc((stores.find(v=>v.id===o.storeId)||{}).name||o.storeId)+'</td><td>'+esc(sellerNames.get(o.assignedSellerUid)||o.assignedSellerUid)+'</td><td>'+esc(o.status)+(o.cancellationReason?'<div class="footer">Motif : '+esc(o.cancellationReason)+'</div>':'')+'</td><td>'+esc(o.updatedAt?new Date(o.updatedAt).toLocaleString('fr-FR'):'—')+'<div class="formactions">'+cancel+'</div></td></tr>';}).join('')+'</tbody></table>':'<div class="empty">Aucune commande patron-vendeur enregistrée.</div>';
     }catch(error){if(statusNode)statusNode.textContent='Tableau de bord non activé : '+(error.message||error);}
   };
   window.comptivaMultiStoreRefresh=async function(){
