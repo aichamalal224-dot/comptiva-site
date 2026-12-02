@@ -772,7 +772,8 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
   const uniqueBlockers = [...new Set(blockers)];
   return { status: uniqueBlockers.length ? 'blocked' : 'preview_ready', writable: false,
     sourcePath: 'users/' + uid + '/comptivaData/main', targetStoreId: storeId,
-    tables, blockers: uniqueBlockers, profilePresent: !!(source.profile && typeof source.profile === 'object') };
+    tables, blockers: uniqueBlockers, sourceVersion: legacySnap.updateTime.toDate().toISOString(),
+    profilePresent: !!(source.profile && typeof source.profile === 'object') };
 });
 
 
@@ -792,18 +793,22 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
 
   // La validation complète est obligatoire au démarrage. Une migration déjà
   // commencée reprend son curseur sans re-prévisualiser ses propres écritures.
+  let validatedSourceVersion = null;
   if (!existingJob.exists) {
     const preview = await exports.previewLegacyDataMigration.run({
       data: { orgId, storeId }, auth: { uid }
     });
-    if (preview.status !== 'preview_ready' || preview.writable !== false)
+    if (preview.status !== 'preview_ready' || preview.writable !== false || !preview.sourceVersion)
       fail('failed-precondition', 'La prévisualisation est bloquée. Corrigez les données avant toute copie.');
+    validatedSourceVersion = preview.sourceVersion;
   }
 
   const sourceSnap = await sourceRef.get();
   if (!sourceSnap.exists || !sourceSnap.data() || !sourceSnap.data().db)
     fail('not-found', 'Aucune donnée historique à migrer.');
   const sourceVersion = sourceSnap.updateTime.toDate().toISOString();
+  if (validatedSourceVersion && validatedSourceVersion !== sourceVersion)
+    fail('aborted', 'Les données ont changé après la prévisualisation. Relancez la vérification avant la copie.');
   const sourceDb = sourceSnap.data().db;
   const tables = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
   const records = [];
