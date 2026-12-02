@@ -141,9 +141,10 @@ const multiStoreApp = fs.readFileSync('multi-store-app.js', 'utf8');
 new vm.Script(multiStoreApp, { filename: 'multi-store-app.js' });
 if (!multiStoreApp.includes("document.visibilityState==='visible'") ||
     !multiStoreApp.includes("document.addEventListener('visibilitychange'") ||
-    !multiStoreApp.includes("if(activeOrgId&&krediUser)sendSellerHeartbeat(activeOrgId)") ||
-    !multiStoreApp.includes("sellerPresenceTicker=setInterval(memberRows,30000)")) {
-  throw new Error('Seller presence must pause heartbeats in hidden tabs and refresh immediately when the tab becomes visible.');
+    !multiStoreApp.includes("if(document.visibilityState==='visible')sendSellerHeartbeat(activeOrgId)") ||
+    !multiStoreApp.includes("else setSellerPresence(activeOrgId,false)") ||
+    !multiStoreApp.includes("sellerHeartbeat=setInterval(pulse,60000)")) {
+  throw new Error('Seller presence must pause heartbeats in hidden tabs, mark the seller offline, and refresh immediately when the tab becomes visible.');
 }
 for (const required of [
   'comptivaCreateOrganization',
