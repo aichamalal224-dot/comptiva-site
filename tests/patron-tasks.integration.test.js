@@ -14,6 +14,7 @@ const ownerUid = 'it-owner';
 const sellerAUid = 'it-seller-a';
 const sellerBUid = 'it-seller-b';
 const trialUid = 'it-trial-merchant';
+const unregisteredUid = 'it-unregistered-merchant';
 const creatorUid = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 const orgId = 'it-org';
 let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
@@ -35,7 +36,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     adminApp = initializeAdminApp({ projectId }, 'comptiva-integration-admin');
     adminDb = getFirestore(adminApp);
     adminAuth = getAdminAuth(adminApp);
-    for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid, trialUid]) {
+    for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid, trialUid, unregisteredUid]) {
       try {
         await adminAuth.createUser({
           uid, email: uid + '@comptiva.test', password: 'TestPass123!'
@@ -104,6 +105,38 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const paidAttempt = await callable('startMerchantTrial')({});
     assert.equal(paidAttempt.data.created, false);
     assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().status, paidBefore.status);
+  });
+
+  it('rejects unauthenticated, Creator, and unregistered accounts from starting a merchant trial', async () => {
+    await signOut(clientAuth).catch(() => {});
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/unauthenticated'
+    );
+
+    await login(creatorUid);
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(unregisteredUid);
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/failed-precondition'
+    );
+  });
+
+  it('rejects a merchant directory record whose UID does not match the authenticated account', async () => {
+    await adminDb.collection('merchantDirectory').doc(unregisteredUid).set({
+      uid: ownerUid, email: unregisteredUid + '@comptiva.test'
+    });
+    await login(unregisteredUid);
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/failed-precondition'
+    );
+    await adminDb.collection('merchantDirectory').doc(unregisteredUid).delete();
   });
 
   it('allows only the fixed creator to grant and revoke multi-store entitlement with an audit trail', async () => {
