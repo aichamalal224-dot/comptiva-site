@@ -82,8 +82,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const start = callable('startMerchantTrial');
     const first = await start({ uid: ownerUid }); // A forged target UID must be ignored.
     assert.equal(first.data.created, true);
-    assert.equal(first.data.subscription.uid, trialUid);
-    assert.equal(first.data.subscription.status, 'trial');
+    assert.equal(first.data.uid, trialUid);
+    assert.equal(first.data.status, 'trial');
     const stored = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
     assert.equal(stored.exists, true);
     const data = stored.data();
