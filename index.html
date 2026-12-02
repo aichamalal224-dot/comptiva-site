@@ -954,7 +954,9 @@ async function startTrial(){
   const result=await start({});
   if(!isSameSession())return;
   const payload=result&&result.data?result.data:{};
-  if(!payload.subscription||payload.subscription.uid!==requestedUid){throw new Error('Réponse serveur d’essai invalide ou compte non correspondant.')}
+  if(!payload.created&&payload.created!==false){throw new Error('Réponse serveur d’essai invalide.')}
+  if(payload.uid!==undefined&&payload.uid!==requestedUid){throw new Error('Réponse serveur d’essai associée à un autre compte.')}
+  if(payload.created&&payload.status!=='trial'){throw new Error('Statut d’essai serveur invalide.')}
   if(!payload.created){
    const existing=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
    if(!isSameSession())return;
