@@ -557,8 +557,11 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
   const source = legacySnap.data().db;
   const tableNames = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
   const blockers = [], tables = {};
+  const requiredTables = new Set(['clients', 'sales', 'debts']);
   for (const table of tableNames) {
-    const rows = source[table];
+    // Le schéma historique autorise l'absence des tableaux facultatifs ;
+    // ils représentent alors zéro ligne, tandis que les trois tableaux cœur sont requis.
+    const rows = source[table] === undefined && !requiredTables.has(table) ? [] : source[table];
     if (!Array.isArray(rows)) {
       blockers.push(table + ':table_missing_or_invalid'); tables[table] = { count: 0, collisions: 0, invalidRows: 0 };
       continue;
