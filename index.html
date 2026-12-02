@@ -466,7 +466,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
         <div class="formactions"><button class="primary" type="button" onclick="comptivaCreateOrganization()">Créer mon espace patron</button></div>
       </div>
       <div id="multiStoreOwnerPanel" class="hidden">
-        <div class="card"><h3>Mes magasins</h3><div id="multiStoreList"></div>
+        <div class="card"><div class="pagehead"><div><h3>Tableau de bord consolidé</h3><p>Indicateurs des magasins calculés côté serveur.</p></div><button class="soft" type="button" onclick="comptivaLoadPatronDashboard()">↻ Actualiser les chiffres</button></div><div id="multiStoreDashboardStatus" class="notice">Les chiffres consolidés nécessitent le déploiement du service sécurisé et la migration contrôlée des données.</div><div id="multiStoreDashboard" class="stats"></div></div><div class="card" style="margin-top:14px"><h3>Mes magasins</h3><div id="multiStoreList"></div>
           <div class="formgrid" style="margin-top:14px"><div class="field"><label for="multiStoreNewStoreName">Nom du nouveau magasin</label><input id="multiStoreNewStoreName" maxlength="80" placeholder="Ex. Boutique Matam"></div></div>
           <div class="formactions"><button class="primary" type="button" onclick="comptivaCreateStore()">+ Ajouter un magasin</button></div>
         </div>
@@ -487,7 +487,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
         <div class="field"><label for="multiStoreOrgCode">Code de l’organisation</label><input id="multiStoreOrgCode" maxlength="128" placeholder="Code communiqué par le patron"></div>
         <div class="formactions"><button class="soft" type="button" onclick="comptivaLoadSellerInvitation()">Vérifier mon invitation</button></div>
       </div>
-      <div class="notice" style="margin-top:14px">Cette première intégration gère l’organisation, les magasins, les invitations et la présence en direct. Les ventes, le stock partagé, les transferts, les remboursements partagés et le tableau de bord consolidé restent à raccorder avant l’ouverture complète du travail vendeur.</div>
+      <div class="notice" style="margin-top:14px">Le service sécurisé de transferts, de remboursements et de consolidation est préparé dans la branche de correction. Il ne sera activé qu’après raccordement des écrans, migration contrôlée des données et tests Firebase Emulator. Les opérations existantes ne sont pas modifiées.</div>
     </section>
     <section id="page-creator" class="hidden">
       <div class="pagehead"><div><h2>🛡️ Espace Créateur COMPTIVA</h2><p>Vue réservée au compte propriétaire de la plateforme.</p></div><button class="soft" onclick="loadCreatorDirectory();loadCreatorPublicAds()">↻ Actualiser</button></div>
