@@ -640,6 +640,14 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       assert.equal(minimal.data.tables[table].invalidRows, 0);
     }
 
+    // Le profil doit respecter le même contrat que le validateur de restauration.
+    await legacyRef.set({ db: {
+      clients: [{ id: 'profile-client' }], sales: [], debts: [], profile: []
+    } });
+    const invalidProfile = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(invalidProfile.data.status, 'blocked');
+    assert.ok(invalidProfile.data.blockers.includes('profile:invalid_shape'));
+
     // Un historique financier complet et cohérent doit rester éligible à la prévisualisation.
     // La vérification ne doit jamais copier les lignes dans le magasin cible.
     await legacyRef.set({ db: {
