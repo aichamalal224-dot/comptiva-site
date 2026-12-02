@@ -68,7 +68,7 @@ const debtLedgerSource = html.slice(debtLedgerStart, debtLedgerEnd);
 const debtLedgerContext = {
   db: { debts: [], payments: [] },
   dayKey: date => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0'),
-  isValidDateKey: value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value + 'T00:00:00').toISOString().slice(0, 10) === value
+  isValidDateKey: value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value + 'T00:00:00').toISOString().slice(0, 10) === value
 };
 vm.runInNewContext(debtLedgerSource + '; this.checkDebtLedger = debtLedger;', debtLedgerContext);
 const todayForLedger = debtLedgerContext.dayKey(new Date());
