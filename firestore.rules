@@ -46,8 +46,14 @@ service cloud.firestore {
       return signedIn() && exists(organizationPath(orgId))
         && get(organizationPath(orgId)).data.ownerUid == request.auth.uid;
     }
+    function organizationIsOperational(orgId) {
+      return exists(organizationPath(orgId))
+        && (isCreator()
+          || hasActiveSubscription(get(organizationPath(orgId)).data.ownerUid));
+    }
     function hasActiveOrganizationMembership(orgId) {
-      return signedIn() && exists(memberPath(orgId, request.auth.uid))
+      return signedIn() && organizationIsOperational(orgId)
+        && exists(memberPath(orgId, request.auth.uid))
         && get(memberPath(orgId, request.auth.uid)).data.status == 'active'
         && get(memberPath(orgId, request.auth.uid)).data.role == 'seller';
     }
@@ -86,13 +92,16 @@ service cloud.firestore {
         allow create, update, delete: if canManageOrganization(orgId);
 
         match /products/{productId} {
-          allow get, list: if isOrganizationOwner(orgId)
+          // Les vendeurs ne reçoivent que les documents opérationnels par ID.
+          // Une requête de collection ne peut pas filtrer les champs sensibles via Rules.
+          allow get: if isOrganizationOwner(orgId)
             || (canAccessStore(orgId, storeId)
               && !resource.data.keys().hasAny([
                 'purchasePrice', 'purchaseCost', 'unitCost', 'costPrice',
                 'grossProfit', 'netProfit', 'margin', 'profitMargin',
                 'stockValue', 'financials'
               ]));
+          allow list: if isOrganizationOwner(orgId);
           allow create, update, delete: if canManageOrganization(orgId);
         }
         match /productFinance/{productId} {
