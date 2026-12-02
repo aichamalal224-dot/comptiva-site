@@ -39,7 +39,7 @@ exports.startMerchantTrial = onCall({ region: REGION }, async function(request) 
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
     };
     tx.create(subscriptionRef, subscription);
-    return { created: true, subscription };
+    return { created: true, subscription: { uid, status: 'trial', trialStart, trialEnd } };
   });
   return result;
 });
