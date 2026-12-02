@@ -155,6 +155,14 @@ service cloud.firestore {
         allow delete: if canManageOrganization(orgId);
       }
 
+      // Journal de stock et clés de rejeu : opérations serveur uniquement.
+      match /stockMovements/{movementId} {
+        allow read, write: if false;
+      }
+      match /saleIdempotency/{idempotencyKey} {
+        allow read, write: if false;
+      }
+
       // Les commandes et leur journal sont exclusivement gérés par les Cloud Functions.
       // Les clients ne lisent/écrivent jamais ces documents directement : les callables
       // appliquent les contrôles d'organisation, de magasin, de rôle et d'idempotence.
@@ -183,6 +191,18 @@ service cloud.firestore {
         allow update: if canManageOrganization(orgId);
         allow delete: if false;
 
+        // Les ventes, dettes et clients des magasins sont écrits exclusivement
+        // par les Cloud Functions transactionnelles : aucun navigateur ne modifie
+        // directement les quantités ni ne crée une dette isolée.
+        match /sales/{saleId} {
+          allow read, write: if false;
+        }
+        match /debts/{debtId} {
+          allow read, write: if false;
+        }
+        match /clients/{clientId} {
+          allow read, write: if false;
+        }
         match /products/{productId} {
           // Les vendeurs ne reçoivent que les documents opérationnels par ID.
           // Une requête de collection ne peut pas filtrer les champs sensibles via Rules.
