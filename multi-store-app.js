@@ -55,6 +55,7 @@
     $('multiStoreOwnerPanel')?.classList.toggle('hidden',!organization);
     $('multiStoreSellerPanel')?.classList.add('hidden');
     storeRows();memberRows();
+    const transferSource=$('multiStoreTransferFrom');if(transferSource&&!transferSource.dataset.catalogBound){transferSource.addEventListener('change',window.comptivaLoadTransferProducts);transferSource.dataset.catalogBound='1';}
     if(organization){status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
       if(owner()&&window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
     }else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
@@ -134,9 +135,27 @@
   const operationId=prefix=>prefix+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
   function pendingOperation(buttonId,prefix,payload){const b=$(buttonId),signature=JSON.stringify(payload);if(!b)return {id:operationId(prefix),button:null};const storageKey='comptiva_pending_operation_v1_'+(organization&&organization.id||'unknown')+'_'+(krediUser&&krediUser.uid||'unknown')+'_'+buttonId;let saved=null;try{const raw=window.localStorage.getItem(storageKey);if(raw)saved=JSON.parse(raw);}catch(e){}if(saved&&saved.signature!==signature)return {error:'Une tentative précédente est encore en attente. Rétablissez exactement les mêmes valeurs avant de réessayer afin d’éviter un doublon.',button:b};if(b.dataset.operationId&&b.dataset.operationPayload!==signature)return {error:'Une tentative précédente est encore en attente. Rétablissez exactement les mêmes valeurs avant de réessayer afin d’éviter un doublon.',button:b};if(!b.dataset.operationId){b.dataset.operationId=saved&&saved.id?saved.id:operationId(prefix);b.dataset.operationPayload=signature;b.dataset.operationStorageKey=storageKey;if(!saved){try{window.localStorage.setItem(storageKey,JSON.stringify({id:b.dataset.operationId,signature}));}catch(e){}}}return {id:b.dataset.operationId,button:b};}
   function finishOperation(button,success){if(!button)return;button.disabled=false;if(success){try{if(button.dataset.operationStorageKey)window.localStorage.removeItem(button.dataset.operationStorageKey);}catch(e){}delete button.dataset.operationId;delete button.dataset.operationPayload;delete button.dataset.operationStorageKey;}}
+  window.comptivaLoadTransferProducts=async function(){
+    const select=$('multiStoreTransferProduct'),storeId=$('multiStoreTransferFrom')?.value;
+    if(!select)return;
+    select.innerHTML='<option value="">Chargement des produits…</option>';
+    if(!storeId){select.innerHTML='<option value="">Choisir d’abord le magasin source</option>';return;}
+    try{
+      const result=await callComptivaTaskFunction('getStoreTransferProducts',{orgId:organization.id,storeId});
+      const products=result.products||[];
+      select.innerHTML='<option value="">Choisir un produit</option>'+products.map(p=>
+        '<option value="'+esc(p.productId)+'">'+esc(p.name)+(p.sku?' · '+esc(p.sku):'')+' · Stock : '+esc(String(p.quantity))+'</option>'
+      ).join('');
+      if(result.truncated)status('Catalogue limité aux 200 premiers produits. Affinez le catalogue du magasin source.',true);
+      else if(!products.length)status('Aucun produit transférable dans ce magasin.',true);
+    }catch(error){
+      select.innerHTML='<option value="">Catalogue indisponible</option>';
+      status('Impossible de charger les produits : '+(error.message||error),true);
+    }
+  };
   window.comptivaCreateAndDispatchTransfer=async function(){
     if(!ready()||!owner())return status('Seul le patron peut expédier un transfert.',true);
-    const fromStoreId=$('multiStoreTransferFrom')?.value,toStoreId=$('multiStoreTransferTo')?.value,productId=$('multiStoreTransferProduct')?.value.trim(),qty=Number($('multiStoreTransferQuantity')?.value);
+    const fromStoreId=$('multiStoreTransferFrom')?.value,toStoreId=$('multiStoreTransferTo')?.value,productId=$('multiStoreTransferProduct')?.value,qty=Number($('multiStoreTransferQuantity')?.value);
     if(!fromStoreId||!toStoreId||fromStoreId===toStoreId||!productId||!Number.isFinite(qty)||qty<=0)return status('Vérifiez magasins, produit et quantité.',true);
     const pending=pendingOperation('multiStoreTransferButton','transfer',{fromStoreId,toStoreId,productId,quantity:qty});if(pending.error)return status(pending.error,true);const transferId=pending.id,idempotencyKey=transferId+'_key';if(pending.button)pending.button.disabled=true;
     let success=false;
