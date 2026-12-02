@@ -121,6 +121,15 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await assert.rejects(callable('recordStoreSale')({
       ...payload, saleId:'sale-forbidden-001', idempotencyKey:'sale-forbidden-key'
     }), error=>error.code==='functions/permission-denied');
+    const storedSale=(await store.collection('sales').doc(payload.saleId).get()).data();
+    await Promise.all([
+      store.collection('sales').doc(payload.saleId).delete(),
+      store.collection('debts').doc(first.data.debtId).delete(),
+      store.collection('clients').doc(storedSale.clientId).delete(),
+      store.collection('products').doc('sale-product').delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+payload.saleId).delete(),
+      adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+payload.idempotencyKey).delete()
+    ]);
   });
 
   it('creates a single 14-day merchant trial using server timestamps and never restarts it', async () => {
