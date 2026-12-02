@@ -13,6 +13,7 @@ const region = 'europe-west9';
 const ownerUid = 'it-owner';
 const sellerAUid = 'it-seller-a';
 const sellerBUid = 'it-seller-b';
+const creatorUid = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 const orgId = 'it-org';
 let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
 
@@ -33,7 +34,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     adminApp = initializeAdminApp({ projectId }, 'comptiva-integration-admin');
     adminDb = getFirestore(adminApp);
     adminAuth = getAdminAuth(adminApp);
-    for (const uid of [ownerUid, sellerAUid, sellerBUid]) {
+    for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid]) {
       try {
         await adminAuth.createUser({
           uid, email: uid + '@comptiva.test', password: 'TestPass123!'
@@ -50,6 +51,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     functions = getFunctions(clientApp, region);
     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 
+    await adminDb.collection('merchantDirectory').doc(ownerUid).set({ uid: ownerUid, email: ownerUid + '@comptiva.test' });
     const org = adminDb.collection('organizations').doc(orgId);
     await org.set({ ownerUid, name: 'Organisation test', status: 'active', storeCount: 1 });
     await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
@@ -71,6 +73,31 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     if (clientAuth) await signOut(clientAuth).catch(() => {});
     if (clientApp) await deleteApp(clientApp);
     if (adminApp) await deleteAdminApp(adminApp);
+  });
+
+  it('allows only the fixed creator to grant and revoke multi-store entitlement with an audit trail', async () => {
+    await login(ownerUid);
+    await assert.rejects(
+      callable('setMerchantMultiStoreEntitlement')({ merchantUid: ownerUid, enabled: true }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await login(sellerAUid);
+    await assert.rejects(
+      callable('setMerchantMultiStoreEntitlement')({ merchantUid: ownerUid, enabled: true }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await login(creatorUid);
+    const change = callable('setMerchantMultiStoreEntitlement');
+    const enabled = await change({ merchantUid: ownerUid, enabled: true });
+    assert.equal(enabled.data.multiStoreEnabled, true);
+    assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().multiStoreEnabled, true);
+    const disabled = await change({ merchantUid: ownerUid, enabled: false });
+    assert.equal(disabled.data.multiStoreEnabled, false);
+    assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().multiStoreEnabled, false);
+    const audit = await adminDb.collection('creatorAuditLog')
+      .where('merchantUid', '==', ownerUid).get();
+    assert.equal(audit.size, 2);
+    assert.ok(audit.docs.every(doc => doc.data().actorUid === creatorUid));
   });
 
   it('creates, assigns, isolates, transitions and idempotently rejects duplicate task actions', async () => {
