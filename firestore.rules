@@ -107,7 +107,7 @@ service cloud.firestore {
         || hasPendingOrganizationInvitation(orgId);
       allow list: if false;
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'status', 'storeCount', 'createdAt'])
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.status == 'active'
         && request.resource.data.storeCount == 1
