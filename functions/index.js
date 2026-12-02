@@ -64,18 +64,31 @@ exports.createStockTransfer = onCall({ region: REGION }, async function(request)
   const actor=await actorFor.call(request,orgId,fromStoreId,'transfers:create');
   if(actor.role!=='owner') fail('permission-denied','Seul le patron peut créer un transfert.');
   const destinationRef=actor.orgRef.collection('stores').doc(toStoreId);
+  const sourceProductRef=actor.storeRef.collection('products').doc(productId);
   const ref=actor.orgRef.collection('transfers').doc(transferId);
   // La clé est unique à l'organisation, pas seulement au document de transfert :
   // une répétition réseau ne peut pas créer un second transfert avec un nouvel ID.
   const idemRef=actor.orgRef.collection('transferIdempotency').doc(idempotencyKey);
   await db.runTransaction(async tx=>{
-    const [existing,destination,idem]=await Promise.all([tx.get(ref),tx.get(destinationRef),tx.get(idemRef)]);
+    const [existing,destination,idem,sourceProduct]=await Promise.all([
+      tx.get(ref),tx.get(destinationRef),tx.get(idemRef),tx.get(sourceProductRef)
+    ]);
     if(existing.exists || idem.exists) fail('already-exists','Ce transfert ou sa clé d’idempotence existe déjà.');
     if(!destination.exists || destination.data().status!=='active') {
       fail('failed-precondition','Le magasin destinataire est introuvable ou inactif.');
     }
+    if(!sourceProduct.exists) fail('not-found','Produit introuvable dans le magasin source.');
+    const source=sourceProduct.data();
+    if(source.organizationId!==orgId||source.storeId!==fromStoreId||
+       source.productId&&source.productId!==productId||!nonNegativeQty(source.quantity)){
+      fail('failed-precondition','Fiche produit source invalide.');
+    }
+    const productSnapshot={...source};
+    delete productSnapshot.quantity;
+    delete productSnapshot.createdAt;
+    delete productSnapshot.updatedAt;
     tx.create(ref,{id:transferId,idempotencyKey,organizationId:orgId,fromStoreId,toStoreId,productId,
-      quantity:qty,accountedQuantity:0,acceptedQuantity:0,refusedQuantity:0,damagedQuantity:0,
+      productSnapshot,quantity:qty,accountedQuantity:0,acceptedQuantity:0,refusedQuantity:0,damagedQuantity:0,
       status:'pending_dispatch',createdBy:actor.uid,createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
     tx.create(idemRef,{transferId,fromStoreId,toStoreId,productId,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
   });
@@ -128,10 +141,11 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
   if(total<=0 || !Number.isSafeInteger(total)) fail('invalid-argument','Répartition des quantités invalide.');
   const receiptRef=db.collection('organizations').doc(orgId).collection('transferReceipts').doc(idempotencyKey);
   const productRef=actor.storeRef.collection('products').doc(t.productId);
+  const sourceProductRef=actor.orgRef.collection('stores').doc(t.fromStoreId).collection('products').doc(t.productId);
   const movementRef=db.collection('organizations').doc(orgId).collection('stockMovements').doc('receipt_'+idempotencyKey);
   await db.runTransaction(async tx=>{
-    const [tr,product,receipt,movement]=await Promise.all([
-      tx.get(transferRef),tx.get(productRef),tx.get(receiptRef),tx.get(movementRef)
+    const [tr,product,receipt,movement,sourceProduct]=await Promise.all([
+      tx.get(transferRef),tx.get(productRef),tx.get(receiptRef),tx.get(movementRef),tx.get(sourceProductRef)
     ]);
     if(!tr.exists) fail('not-found','Transfert introuvable.');
     const current=tr.data();
@@ -143,8 +157,17 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
       fail('already-exists','Cette clé de réception a déjà servi pour une autre opération.');
     }
     if(movement.exists) fail('already-exists','Mouvement de stock déjà appliqué sans reçu correspondant.');
-    if(!product.exists) fail('not-found','Produit destinataire introuvable.');
-    const p=product.data();
+    const p=product.exists?product.data():null;
+    const productBase=current.productSnapshot||(sourceProduct.exists?sourceProduct.data():null);
+    if(product.exists&&(p.organizationId!==orgId||p.storeId!==t.toStoreId||
+       p.productId&&p.productId!==t.productId||!nonNegativeQty(p.quantity))){
+      fail('failed-precondition','Fiche produit destinataire invalide.');
+    }
+    if(!product.exists&&a>0&&(!productBase||productBase.organizationId!==orgId||
+       productBase.storeId!==current.fromStoreId||
+       productBase.productId&&productBase.productId!==current.productId)){
+      fail('not-found','Fiche produit source indisponible pour créer le produit dans le magasin destinataire.');
+    }
     const targetQty=nonNegativeQty(current.quantity)?quantity(current.quantity):-1;
     const accountedQty=nonNegativeQty(current.accountedQuantity||0)?quantity(current.accountedQuantity||0):-1;
     const acceptedQty=nonNegativeQty(current.acceptedQuantity||0)?quantity(current.acceptedQuantity||0):-1;
@@ -156,7 +179,7 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
       targetQty<=0 || accountedQty<0 || acceptedQty<0 || refusedQty<0 || damagedQty<0 ||
       accountedQty!==acceptedQty+refusedQty+damagedQty ||
       total > targetQty-accountedQty ||
-      p.organizationId!==orgId || p.storeId!==t.toStoreId || !nonNegativeQty(p.quantity)) {
+      (product.exists&&(p.organizationId!==orgId||p.storeId!==t.toStoreId||!nonNegativeQty(p.quantity)))) {
       fail('failed-precondition','Réception incompatible avec le transfert ou son historique.');
     }
     const acceptedTotal=quantity(current.acceptedQuantity||0)+a;
@@ -171,7 +194,14 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
       productId:current.productId,quantity:fromUnits(total),acceptedQuantity:fromUnits(a),
       refusedQuantity:fromUnits(r),damagedQuantity:fromUnits(d),receivedBy:actor.uid,receivedAt:FieldValue.serverTimestamp()});
     if(a>0){
-      tx.update(productRef,{quantity:fromUnits(quantity(p.quantity)+a),updatedAt:FieldValue.serverTimestamp()});
+      if(product.exists){
+        tx.update(productRef,{quantity:fromUnits(quantity(p.quantity)+a),updatedAt:FieldValue.serverTimestamp()});
+      }else{
+        const newProduct={...productBase,organizationId:orgId,storeId:current.toStoreId,
+          productId:current.productId,quantity:fromUnits(a),createdAt:FieldValue.serverTimestamp(),
+          updatedAt:FieldValue.serverTimestamp()};
+        tx.create(productRef,newProduct);
+      }
       tx.create(movementRef,{id:movementRef.id,organizationId:orgId,storeId:t.toStoreId,productId:t.productId,
         movementType:'transfer_receipt',operationId:idempotencyKey,quantityDelta:fromUnits(a),
         idempotencyKey:'receipt_'+idempotencyKey,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
