@@ -637,17 +637,20 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
     }
     const isCredit = sale.saleType === 'credit' ||
       (sale.creditAmount !== undefined && Number(sale.creditAmount) > 0);
-    if (sale.clientId && !clients.has(sale.clientId)) blockers.push('financial:sale_client_reference_invalid');
+    if (sale.clientId !== undefined && sale.clientId !== null && sale.clientId !== '' &&
+        (typeof sale.clientId !== 'string' || !clients.has(sale.clientId)))
+      blockers.push('financial:sale_client_reference_invalid');
     if (isCredit && (!sale.clientId || !clients.has(sale.clientId)))
       blockers.push('financial:credit_sale_client_required');
-    if (sale.stockProductId && !products.has(sale.stockProductId))
+    if (sale.stockProductId !== undefined && sale.stockProductId !== null && sale.stockProductId !== '' &&
+        (typeof sale.stockProductId !== 'string' || !products.has(sale.stockProductId)))
       blockers.push('financial:sale_product_reference_invalid');
   }
   for (const debt of rows('debts')) {
     if (!debt || typeof debt !== 'object' || Array.isArray(debt)) continue;
     if (!debt.clientId || !clients.has(debt.clientId))
       blockers.push('financial:debt_client_reference_invalid');
-    if (debt.saleId) {
+    if (debt.saleId !== undefined && debt.saleId !== null && debt.saleId !== '') {
       const sale = sales.get(debt.saleId);
       const creditAmount = sale && (sale.creditAmount !== undefined
         ? Number(sale.creditAmount) : (sale.saleType === 'credit' ? Number(sale.total) : 0));
@@ -696,7 +699,8 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
         (purchase.quantity !== undefined && purchase.quantity !== null && purchase.quantity !== '' &&
           (typeof purchase.quantity !== 'number' || !validStockQuantity(purchase.quantity))))
       blockers.push('financial:purchase_amount_or_date_invalid');
-    if (purchase && purchase.productId && !products.has(purchase.productId))
+    if (purchase && purchase.productId !== undefined && purchase.productId !== null && purchase.productId !== '' &&
+        (typeof purchase.productId !== 'string' || !products.has(purchase.productId)))
       blockers.push('financial:purchase_product_reference_invalid');
   }
   for (const expense of rows('expenses')) {
