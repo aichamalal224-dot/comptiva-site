@@ -640,6 +640,34 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       assert.equal(minimal.data.tables[table].invalidRows, 0);
     }
 
+    // Un historique financier complet et cohérent doit rester éligible à la prévisualisation.
+    // La vérification ne doit jamais copier les lignes dans le magasin cible.
+    await legacyRef.set({ db: {
+      clients: [{ id: 'valid-client', name: 'Client valide' }],
+      products: [{ id: 'valid-product', name: 'Produit valide', quantity: 8, purchasePrice: 40, salePrice: 60, alertAt: 2 }],
+      sales: [{ id: 'valid-credit-sale', saleType: 'credit', clientId: 'valid-client',
+        stockProductId: 'valid-product', total: 100, quantity: 2, unitPrice: 50,
+        paidAmount: 0, creditAmount: 100, date: '2026-12-01' }],
+      debts: [{ id: 'valid-debt', clientId: 'valid-client', saleId: 'valid-credit-sale',
+        amount: 100, date: '2026-12-01', due: '2026-12-15' }],
+      payments: [{ id: 'valid-payment', debtId: 'valid-debt', amount: 25,
+        date: '2026-12-02', method: 'Orange Money' }],
+      purchases: [{ id: 'valid-purchase', productId: 'valid-product', quantity: 2,
+        amount: 80, date: '2026-12-01', method: 'Espèces' }],
+      expenses: [{ id: 'valid-expense', amount: 15, date: '2026-12-02', method: 'Mobile Money' }]
+    } });
+    const validPreview = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(validPreview.data.status, 'preview_ready');
+    assert.deepEqual(validPreview.data.blockers, []);
+    assert.equal(validPreview.data.writable, false);
+    for (const table of ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products']) {
+      assert.equal(validPreview.data.tables[table].count, 1, table);
+      assert.equal(validPreview.data.tables[table].invalidRows, 0, table);
+      assert.equal(validPreview.data.tables[table].collisions, 0, table);
+    }
+    assert.equal((await legacyRef.get()).data().db.sales.length, 1);
+    assert.equal((await org.collection('stores').doc('store-a').collection('sales').doc('valid-credit-sale').get()).exists, false);
+
     // Les liens financiers cassés doivent bloquer la migration avant toute écriture.
     const invalidCases = [
       {
