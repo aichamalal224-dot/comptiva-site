@@ -13,6 +13,7 @@ const region = 'europe-west9';
 const ownerUid = 'it-owner';
 const sellerAUid = 'it-seller-a';
 const sellerBUid = 'it-seller-b';
+const trialUid = 'it-trial-merchant';
 const creatorUid = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 const orgId = 'it-org';
 let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
@@ -34,7 +35,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     adminApp = initializeAdminApp({ projectId }, 'comptiva-integration-admin');
     adminDb = getFirestore(adminApp);
     adminAuth = getAdminAuth(adminApp);
-    for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid]) {
+    for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid, trialUid]) {
       try {
         await adminAuth.createUser({
           uid, email: uid + '@comptiva.test', password: 'TestPass123!'
@@ -52,6 +53,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 
     await adminDb.collection('merchantDirectory').doc(ownerUid).set({ uid: ownerUid, email: ownerUid + '@comptiva.test' });
+    await adminDb.collection('merchantDirectory').doc(trialUid).set({ uid: trialUid, email: trialUid + '@comptiva.test' });
     const org = adminDb.collection('organizations').doc(orgId);
     await org.set({ ownerUid, name: 'Organisation test', status: 'active', storeCount: 1 });
     await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
@@ -73,6 +75,36 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     if (clientAuth) await signOut(clientAuth).catch(() => {});
     if (clientApp) await deleteApp(clientApp);
     if (adminApp) await deleteAdminApp(adminApp);
+  });
+
+  it('creates a single 14-day merchant trial using server timestamps and never restarts it', async () => {
+    await login(trialUid);
+    const start = callable('startMerchantTrial');
+    const first = await start({ uid: ownerUid }); // A forged target UID must be ignored.
+    assert.equal(first.data.created, true);
+    assert.equal(first.data.subscription.uid, trialUid);
+    assert.equal(first.data.subscription.status, 'trial');
+    const stored = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
+    assert.equal(stored.exists, true);
+    const data = stored.data();
+    assert.equal(data.uid, trialUid);
+    assert.equal(data.status, 'trial');
+    assert.ok(data.trialStart instanceof Timestamp);
+    assert.ok(data.trialEnd instanceof Timestamp);
+    const duration = data.trialEnd.toMillis() - data.trialStart.toMillis();
+    assert.ok(Math.abs(duration - 14 * 24 * 60 * 60 * 1000) < 5000);
+    const originalEnd = data.trialEnd.toMillis();
+    const second = await start({});
+    assert.equal(second.data.created, false);
+    assert.equal(second.data.subscription.uid, trialUid);
+    const after = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
+    assert.equal(after.data().trialEnd.toMillis(), originalEnd);
+
+    await login(ownerUid);
+    const paidBefore = (await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data();
+    const paidAttempt = await callable('startMerchantTrial')({});
+    assert.equal(paidAttempt.data.created, false);
+    assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().status, paidBefore.status);
   });
 
   it('allows only the fixed creator to grant and revoke multi-store entitlement with an audit trail', async () => {
