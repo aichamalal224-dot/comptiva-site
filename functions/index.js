@@ -27,7 +27,7 @@ async function actorFor(orgId, storeId, action) {
   const sub = subSnap.exists ? subSnap.data() : {};
   const active = (sub.status === 'trial' && sub.trialEnd && sub.trialEnd.toMillis() > Date.now()) ||
     (['active','paid'].includes(sub.status) && sub.paidUntil && sub.paidUntil.toMillis() > Date.now());
-  if (!active && uid !== 'ELopCSbMMrSTDEMCzNhchqonGci2') fail('permission-denied', 'Abonnement du patron inactif.');
+  if (!active) fail('permission-denied', 'Abonnement du patron inactif.');
   const storeRef = orgRef.collection('stores').doc(storeId);
   const storeSnap = await storeRef.get();
   if (!storeSnap.exists || storeSnap.data().status !== 'active') {
@@ -392,7 +392,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const subSnap=await db.collection('merchantSubscriptions').doc(uid).get(), sub=subSnap.exists?subSnap.data():{};
   const active=(sub.status==='trial'&&sub.trialEnd&&sub.trialEnd.toMillis()>Date.now())||
     (['active','paid'].includes(sub.status)&&sub.paidUntil&&sub.paidUntil.toMillis()>Date.now());
-  if(!active&&uid!=='ELopCSbMMrSTDEMCzNhchqonGci2') fail('permission-denied','Abonnement inactif.');
+  if(!active) fail('permission-denied','Abonnement inactif.');
   const [storesSnap,legacySnap,membersSnap,ordersSnap]=await Promise.all([
     orgRef.collection('stores').get(),
     db.collection('users').doc(uid).collection('comptivaData').doc('main').get(),
