@@ -233,7 +233,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     for (const product of result.data.products) {
       assert.deepEqual(Object.keys(product).sort(), ['name', 'productId', 'quantity', 'sku']);
     }
-    await login(sellerUid);
+    await login(sellerAUid);
     await assert.rejects(
       list({ orgId, storeId: 'store-a' }),
       error => error.code === 'functions/permission-denied'
