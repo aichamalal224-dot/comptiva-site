@@ -1408,7 +1408,7 @@ assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
   '2026-11-27T14:21:00.000Z').valid, false, 'payment must reference same debt customer');
 assert.equal(validateDebtPayment(bundle, 'seller-A', debtForPayment,
   { ...newPayment, storeId: 'store-B' }, priorPayments, null,
-  '2026-11-27T14:21:00.000Z').valid, false, 'payment cannot cross store boundary');
+  '2026-11-27T14:21:00.000Z').valid, false, 'cross-store repayment must explicitly identify the debt origin store');
 assert.equal(validateDebtPayment(bundle, 'seller-B', debtForPayment,
   { ...newPayment, storeId: 'store-B', debtStoreId: 'store-A', createdBy: 'seller-B' },
   priorPayments, null, '2026-11-27T14:21:00.000Z').valid, true,
