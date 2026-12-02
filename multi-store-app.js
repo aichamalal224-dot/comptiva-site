@@ -21,6 +21,7 @@
     const choices=$('multiStoreAssignments');
     if(choices)choices.innerHTML=stores.map(s=>'<label style="display:flex;gap:8px;align-items:center;margin:7px 0"><input type="checkbox" value="'+esc(s.id)+'"> '+esc(s.name||s.id)+'</label>').join('')||'<span class="footer">Créez un magasin avant d’inviter un vendeur.</span>';
     const taskStore=$('multiStoreTaskStore');if(taskStore)taskStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');
+    const migrationTarget=$('multiStoreMigrationTarget');if(migrationTarget){const previous=migrationTarget.value;migrationTarget.innerHTML='<option value="">Choisir le magasin cible</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===previous&&s.status==='active'))migrationTarget.value=previous;else if(stores.filter(s=>s.status==='active').length===1)migrationTarget.value=stores.find(s=>s.status==='active').id;}
     refreshTaskSellerChoices();
     ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
   }
@@ -246,6 +247,23 @@
       const blockers=(result.blockers||[]).join(' · ');
       if(node)node.textContent=(result.status==='preview_ready'?'Prévisualisation prête — aucune donnée déplacée. ':'Vérification bloquée — aucune donnée déplacée. ')+(counts||'Aucune ancienne table détectée.')+(blockers?' Blocages : '+blockers:'');
     }catch(error){if(node)node.textContent='Prévisualisation impossible : '+(error.message||error);}
+  };
+  window.comptivaRunLegacyMigration=async function(){
+    if(!ready()||!owner()||!organization?.id)return status('Seul le patron connecté peut lancer la migration.',true);
+    const targetId=$('multiStoreMigrationTarget')?.value;
+    if(!targetId)return status('Choisissez le magasin qui recevra les données historiques.',true);
+    const target=stores.find(s=>s.id===targetId&&s.status==='active');
+    if(!target)return status('Le magasin cible n’est pas actif.',true);
+    if(!window.confirm('Confirmez-vous la copie des données historiques vers « '+(target.name||target.id)+' » ? Les données d’origine seront conservées.'))return;
+    const node=$('multiStoreDashboardStatus');
+    if(node)node.textContent='Migration en cours : copie sécurisée du prochain lot…';
+    try{
+      const result=await callComptivaTaskFunction('migrateLegacyData',{orgId:organization.id,storeId:target.id,confirm:true});
+      if(node)node.textContent=result.status==='completed'
+        ?'Migration terminée : '+result.migrated+' ligne(s) copiée(s). Les données historiques d’origine sont conservées.'
+        :'Migration en cours : '+result.migrated+' / '+result.total+' ligne(s) copiée(s). Appuyez de nouveau sur « Reprendre la migration » pour poursuivre.';
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+    }catch(error){if(node)node.textContent='Migration interrompue sans écrasement : '+(error.message||error)+'. Vous pouvez corriger le problème puis relancer la vérification.';}
   };
   window.comptivaLoadPatronDashboard=async function(){
     const statusNode=$('multiStoreDashboardStatus'), output=$('multiStoreDashboard');
