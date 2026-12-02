@@ -83,21 +83,32 @@
     status('Accès vendeur vérifié par les règles Firestore.');
   }
   function stopSellerHeartbeat(){if(sellerHeartbeat){clearInterval(sellerHeartbeat);sellerHeartbeat=null;}}
-  async function sendSellerHeartbeat(orgId){if(!ready()||!orgId)return;try{await krediStore.collection('organizations').doc(orgId).collection('members').doc(krediUser.uid).update({online:true,lastSeenAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){stopSellerHeartbeat();status('Mise à jour de présence interrompue : '+(error.message||error),true);}}
+  async function setSellerPresence(orgId,online){
+    if(!ready()||!orgId)return;
+    try{
+      await krediStore.collection('organizations').doc(orgId).collection('members').doc(krediUser.uid).update({
+        online:!!online,lastSeenAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }catch(error){
+      if(online){stopSellerHeartbeat();status('Mise à jour de présence interrompue : '+(error.message||error),true);}
+    }
+  }
+  async function sendSellerHeartbeat(orgId){return setSellerPresence(orgId,true);}
   function startSellerHeartbeat(orgId){
     stopSellerHeartbeat();
     const pulse=()=>{if(document.visibilityState==='visible')sendSellerHeartbeat(orgId);};
     pulse();
     sellerHeartbeat=setInterval(pulse,60000);
   }
-  // Un onglet masqué ne renouvelle pas artificiellement la présence.
-  // À son retour au premier plan, le heartbeat repart immédiatement.
+  // La présence passe hors ligne lorsque l'onglet est masqué, puis revient
+  // en ligne au retour au premier plan. Le délai de 3 minutes reste le filet
+  // de sécurité si le navigateur ferme brutalement la page.
   document.addEventListener('visibilitychange',()=>{
     if(!sellerHeartbeat)return;
-    if(document.visibilityState==='visible'){
-      const activeOrgId=organization&&organization.id;
-      if(activeOrgId&&krediUser)sendSellerHeartbeat(activeOrgId);
-    }
+    const activeOrgId=organization&&organization.id;
+    if(!activeOrgId||!krediUser)return;
+    if(document.visibilityState==='visible')sendSellerHeartbeat(activeOrgId);
+    else setSellerPresence(activeOrgId,false);
   });
 
   window.comptivaLoadPatronDashboard=async function(){
