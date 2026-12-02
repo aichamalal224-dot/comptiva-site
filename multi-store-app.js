@@ -80,7 +80,21 @@
   }
   function stopSellerHeartbeat(){if(sellerHeartbeat){clearInterval(sellerHeartbeat);sellerHeartbeat=null;}}
   async function sendSellerHeartbeat(orgId){if(!ready()||!orgId)return;try{await krediStore.collection('organizations').doc(orgId).collection('members').doc(krediUser.uid).update({online:true,lastSeenAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){stopSellerHeartbeat();status('Mise à jour de présence interrompue : '+(error.message||error),true);}}
-  function startSellerHeartbeat(orgId){stopSellerHeartbeat();sendSellerHeartbeat(orgId);sellerHeartbeat=setInterval(()=>sendSellerHeartbeat(orgId),60000);}
+  function startSellerHeartbeat(orgId){
+    stopSellerHeartbeat();
+    const pulse=()=>{if(document.visibilityState==='visible')sendSellerHeartbeat(orgId);};
+    pulse();
+    sellerHeartbeat=setInterval(pulse,60000);
+  }
+  // Un onglet masqué ne renouvelle pas artificiellement la présence.
+  // À son retour au premier plan, le heartbeat repart immédiatement.
+  document.addEventListener('visibilitychange',()=>{
+    if(!sellerHeartbeat)return;
+    if(document.visibilityState==='visible'){
+      const activeOrgId=organization&&organization.id;
+      if(activeOrgId&&krediUser)sendSellerHeartbeat(activeOrgId);
+    }
+  });
   window.comptivaMultiStoreRefresh=async function(){
     if(!ready())return;
     try{
