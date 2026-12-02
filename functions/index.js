@@ -144,10 +144,12 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
       fail('failed-precondition','Réception incompatible avec le transfert ou son historique.');
     }
     const acceptedTotal=quantity(current.acceptedQuantity||0)+a;
+    const refusedTotal=quantity(current.refusedQuantity||0)+r;
+    const damagedTotal=quantity(current.damagedQuantity||0)+d;
     const accounted=quantity(current.accountedQuantity||0)+total;
     const target=quantity(current.quantity);
     const status=accounted<target?'partially_received':
-      (acceptedTotal===0?'refused':(r+d>0?'received_with_issues':'received'));
+      (acceptedTotal===0?'refused':(refusedTotal+damagedTotal>0?'received_with_issues':'received'));
     tx.create(receiptRef,{id:idempotencyKey,idempotencyKey,organizationId:orgId,transferId,
       fromStoreId:current.fromStoreId,toStoreId:current.toStoreId,storeId:current.toStoreId,
       productId:current.productId,quantity:fromUnits(total),acceptedQuantity:fromUnits(a),
@@ -159,8 +161,8 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
         idempotencyKey:'receipt_'+idempotencyKey,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
     }
     tx.update(transferRef,{accountedQuantity:fromUnits(accounted),acceptedQuantity:fromUnits(acceptedTotal),
-      refusedQuantity:fromUnits(quantity(current.refusedQuantity||0)+r),
-      damagedQuantity:fromUnits(quantity(current.damagedQuantity||0)+d),
+      refusedQuantity:fromUnits(refusedTotal),
+      damagedQuantity:fromUnits(damagedTotal),
       status,updatedAt:FieldValue.serverTimestamp()});
   });
   return {ok:true};
