@@ -8,10 +8,10 @@
     if(node){node.textContent=message;node.className=error?'notice':'success';}
   }
   function ready(){
-    return !!(window.krediUser&&window.krediStore&&window.firebase&&firebase.firestore);
+    return !!(krediUser&&krediStore&&window.firebase&&firebase.firestore);
   }
   function owner(){
-    return !!(organization&&window.krediUser&&organization.ownerUid===krediUser.uid);
+    return !!(organization&&krediUser&&organization.ownerUid===krediUser.uid);
   }
   function storeRows(){
     const node=$('multiStoreList'); if(!node)return;
