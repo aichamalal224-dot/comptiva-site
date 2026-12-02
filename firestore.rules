@@ -66,7 +66,7 @@ service cloud.firestore {
       return isOrganizationOwner(orgId)
         && (isCreator() || hasActiveSubscription(request.auth.uid));
     }
-    function validSellerMember(memberUid) {
+    function validSellerMember(orgId, memberUid) {
       let data = request.resource.data;
       return data.keys().hasOnly([
           'uid', 'role', 'status', 'storeIds', 'permissions',
@@ -128,7 +128,7 @@ service cloud.firestore {
               ]));
           allow list: if isOrganizationOwner(orgId);
           allow create, update: if canManageOrganization(orgId)
-            && validSellerMember(memberUid);
+            && validSellerMember(orgId, memberUid);
           allow delete: if canManageOrganization(orgId);
         }
         match /productFinance/{productId} {
