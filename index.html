@@ -1175,7 +1175,7 @@ async function loadCreatorDirectory(){
     const multiStore = sub.multiStoreEnabled === true;
     const entitlementLabel = multiStore ? 'Activé' : 'Désactivé';
     const action = x.error || !x.exists ? '—' :
-      '<button class="soft" type="button" onclick="creatorSetMultiStoreEntitlement(\\''+esc(x.merchant.uid)+'\\','+(!multiStore)+')">'+(multiStore?'Retirer le droit':'Autoriser plusieurs magasins')+'</button>';
+      '<button class="soft" type="button" onclick="creatorSetMultiStoreEntitlement(&quot;'+esc(x.merchant.uid)+'&quot;,'+(!multiStore)+')">'+(multiStore?'Retirer le droit':'Autoriser plusieurs magasins')+'</button>';
     return '<tr><td>'+esc(d.displayName||d.email||x.merchant.uid)+'</td><td>'+esc(state)+'</td><td>'+esc(end)+'</td><td>'+entitlementLabel+'</td><td>'+action+'</td></tr>';
    });
    subList.innerHTML=subRows.length?'<table><thead><tr><th>Commerçant</th><th>État</th><th>Échéance</th><th>Droit multi-magasins</th><th>Action Créateur</th></tr></thead><tbody>'+subRows.join('')+'</tbody></table>':'<div class="empty">Aucun commerçant répertorié.</div>';
