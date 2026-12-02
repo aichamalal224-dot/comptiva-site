@@ -149,6 +149,25 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       error => error.code === 'functions/failed-precondition' ||
         error.code === 'functions/permission-denied'
     );
+
+    const secondTask = await callable('createPatronTask')({
+      orgId, storeId: 'store-a', orderId: 'order-2', idempotencyKey: 'create-key-2',
+      assignedSellerUid: sellerAUid, title: 'Préparer un colis'
+    });
+    assert.equal(secondTask.data.status, 'assigned');
+    const cancelled = await callable('transitionPatronTask')({
+      orgId, orderId: 'order-2', transitionId: 'owner-cancel-event',
+      idempotencyKey: 'owner-cancel-key', status: 'cancelled', reason: 'Demande du client'
+    });
+    assert.equal(cancelled.data.status, 'cancelled');
+    const dashboard = await callable('getPatronDashboard')({ orgId });
+    const dashboardTask = dashboard.data.orders.find(order => order.id === 'order-2');
+    assert.equal(dashboardTask.status, 'cancelled');
+    assert.equal(dashboardTask.cancellationReason, 'Demande du client');
+    assert.equal(dashboardTask.history.length, 1);
+    assert.equal(dashboardTask.history[0].toStatus, 'cancelled');
+    assert.equal(dashboardTask.history[0].reason, 'Demande du client');
+
   });
 
   it('blocks task operations when the owner subscription is expired', async () => {
