@@ -1,0 +1,40 @@
+name: Déployer COMPTIVA sur Firebase TEST uniquement
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptiva-firebase-test-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-test:
+    if: github.ref == 'refs/heads/comptiva/secure-multistore-operations'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Installer les dépendances Cloud Functions
+        working-directory: functions
+        run: npm install --omit=dev
+
+      - name: Authentifier Google Cloud sur le projet de test
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+
+      - name: Déployer uniquement les règles Firestore et les Cloud Functions sur TEST
+        run: |
+          npx --yes firebase-tools deploy \
+            --only firestore:rules,functions \
+            --project comptiva-test \
+            --non-interactive
