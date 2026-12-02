@@ -214,7 +214,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
         idem.debtStoreId===debtStoreId&&prior.id===paymentId&&prior.idempotencyKey===idempotencyKey&&
         prior.organizationId===orgId&&prior.storeId===storeId&&prior.debtStoreId===debtStoreId&&
         prior.debtId===debtId&&prior.clientId===debt.clientId&&prior.amount===amount&&
-        prior.method===method&&prior.status==='posted';
+        prior.method===method&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
       if(same)return;
       fail('already-exists','Cette clé ou référence de remboursement a déjà servi pour une autre opération.');
     }
