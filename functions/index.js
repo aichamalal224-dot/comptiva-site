@@ -30,7 +30,9 @@ async function actorFor(orgId, storeId, action) {
   if (!active && uid !== 'ELopCSbMMrSTDEMCzNhchqonGci2') fail('permission-denied', 'Abonnement du patron inactif.');
   const storeRef = orgRef.collection('stores').doc(storeId);
   const storeSnap = await storeRef.get();
-  if (!storeSnap.exists) fail('not-found', 'Magasin introuvable.');
+  if (!storeSnap.exists || storeSnap.data().status !== 'active') {
+    fail('not-found', 'Magasin introuvable ou inactif.');
+  }
   if (uid === org.ownerUid) return { uid, org, orgRef, storeRef, role:'owner' };
   const memberRef = orgRef.collection('members').doc(uid);
   const memberSnap = await memberRef.get();
@@ -41,10 +43,9 @@ async function actorFor(orgId, storeId, action) {
       !Array.isArray(member.storeIds) || !member.storeIds.includes(storeId)) {
     fail('permission-denied', 'Accès à ce magasin refusé.');
   }
-  const permissions = Array.isArray(member.permissions) ? member.permissions : [
-    'sales:read','sales:create','debts:read','debts:create','payments:read','payments:create',
-    'stock:read','transfers:read','transfers:receive'
-  ];
+  // Refuser par défaut toute permission absente ou mal formée :
+  // une adhésion ancienne/incomplète ne doit jamais recevoir des droits implicites.
+  const permissions = Array.isArray(member.permissions) ? member.permissions : [];
   if (!permissions.includes(action)) fail('permission-denied', 'Permission insuffisante.');
   return { uid, org, orgRef, storeRef, role:'seller', member };
 }
