@@ -97,6 +97,21 @@ exports.createStockTransfer = onCall({ region: REGION }, async function(request)
   return {ok:true,status:'pending_dispatch'};
 });
 
+exports.getStoreTransferProducts = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  const actor = await actorFor.call(request, orgId, storeId, 'transfers:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut consulter le catalogue pour préparer un transfert.');
+  const snapshot = await actor.storeRef.collection('products').limit(200).get();
+  const products = snapshot.docs.map(doc => {
+    const p = doc.data();
+    if (p.organizationId !== orgId || p.storeId !== storeId ||
+        (p.productId && p.productId !== doc.id) || !nonNegativeQty(p.quantity)) return null;
+    return { productId: doc.id, name: typeof p.name === 'string' ? p.name : doc.id,
+      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity };
+  }).filter(Boolean);
+  return { products, truncated: snapshot.size === 200 };
+});
+
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
   const { orgId, transferId, idempotencyKey } = request.data || {};
   if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de transfert invalide.');
