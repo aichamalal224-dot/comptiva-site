@@ -285,16 +285,22 @@ exports.getSellerPatronTasks = onCall({ region: REGION }, async function(request
       !Array.isArray(member.storeIds) || !member.storeIds.some(safeId)) {
     fail('permission-denied', 'Adhésion vendeur inactive.');
   }
-  const candidateStoreIds = member.storeIds.filter(safeId);
+  const candidateStoreIds = [...new Set(member.storeIds.filter(safeId))];
   const candidateStores = await Promise.all(candidateStoreIds.map(id => orgRef.collection('stores').doc(id).get()));
-  const activeStoreId = candidateStores.find(snap => snap.exists && snap.data().status === 'active');
-  if (!activeStoreId) fail('failed-precondition', 'Aucun magasin affecté et actif pour ce vendeur.');
-  await actorFor.call(request, orgId, activeStoreId.id, 'store:read');
+  const activeStoreIds = new Set(candidateStores
+    .filter(snap => snap.exists && snap.data().status === 'active')
+    .map(snap => snap.id));
+  if (!activeStoreIds.size) fail('failed-precondition', 'Aucun magasin affecté et actif pour ce vendeur.');
+  // Vérifier l'accès serveur pour chaque magasin actif : une seule vérification
+  // sur le premier magasin ne doit pas autoriser la lecture des autres magasins.
+  for (const storeId of activeStoreIds) {
+    await actorFor.call(request, orgId, storeId, 'store:read');
+  }
   const ordersSnap = await orgRef.collection('orders')
     .where('assignedSellerUid', '==', uid).limit(100).get();
   return { orders: ordersSnap.docs.map(doc => {
     const o = doc.data() || {};
-    if (o.workflowType !== 'patron_task' || !member.storeIds.includes(o.storeId)) return null;
+    if (o.workflowType !== 'patron_task' || !activeStoreIds.has(o.storeId)) return null;
     return { id: doc.id, storeId: o.storeId, title: o.title || '',
       description: o.description || '', status: o.status || 'unknown',
       createdAt: o.createdAt && typeof o.createdAt.toMillis === 'function'
