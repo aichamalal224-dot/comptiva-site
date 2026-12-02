@@ -139,7 +139,7 @@ exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
   const snapshot = await actor.storeRef.collection('debts').limit(200).get();
   const debts = snapshot.docs.map(doc => {
     const d = doc.data();
-    if (d.organizationId !== orgId || d.storeId !== storeId ||
+    if (d.organizationId !== orgId || d.storeId !== storeId || d.cancelledAt ||
         !safeId(d.clientId) || !positiveInt(d.amount)) return null;
     const paid = d.paidAmount === undefined ? 0 : d.paidAmount;
     const remaining = d.remaining === undefined ? d.amount - paid : d.remaining;
