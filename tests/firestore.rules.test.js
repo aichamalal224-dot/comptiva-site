@@ -1256,4 +1256,27 @@ describe('COMPTIVA financial referential integrity parity', function () {
     }));
   });
 
+
+  it('allows an active seller to update only their own live presence heartbeat', async () => {
+    const ownerUid = 'presence-owner', sellerUid = 'presence-seller', orgId = 'presence-org';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId), { ownerUid, name: 'Présence', status: 'active' });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/members/' + sellerUid), {
+        uid: sellerUid, role: 'seller', status: 'active', storeIds: ['store-a']
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a'), { name: 'Boutique A' });
+    });
+    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
+    const seller = testEnv.authenticatedContext(sellerUid).firestore();
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    const sellerMember = doc(seller, 'organizations/' + orgId + '/members/' + sellerUid);
+    await assertSucceeds(updateDoc(sellerMember, { online: true, lastSeenAt: serverTimestamp() }));
+    await assertFails(updateDoc(sellerMember, { status: 'suspended', online: true, lastSeenAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(owner, 'organizations/' + orgId + '/members/' + sellerUid), {
+      online: true, lastSeenAt: serverTimestamp()
+    }));
+  });
+
+
 });
