@@ -6,29 +6,20 @@ const { createRequire } = require('node:module');
 const functionsRequire = createRequire(require.resolve('../functions/package.json'));
 const { initializeApp: initializeAdminApp, deleteApp: deleteAdminApp } = functionsRequire('firebase-admin/app');
 const { getFirestore, Timestamp } = functionsRequire('firebase-admin/firestore');
+const { getAuth: getAdminAuth } = functionsRequire('firebase-admin/auth');
 
 const projectId = 'demo-comptiva-patron-tasks';
 const region = 'europe-west9';
-let ownerUid, sellerAUid, sellerBUid;
-const actorEmails = new Map();
+const ownerUid = 'it-owner';
+const sellerAUid = 'it-seller-a';
+const sellerBUid = 'it-seller-b';
 const orgId = 'it-org';
-let adminApp, adminDb, clientApp, clientAuth, functions;
-
-async function createEmulatorUser(email) {
-  const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-api-key', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password: 'TestPass123!', returnSecureToken: true })
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error('Auth Emulator user creation failed: ' + JSON.stringify(payload));
-  actorEmails.set(payload.localId, email);
-  return payload.localId;
-}
+let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
 
 async function login(uid) {
+  const email = uid + '@comptiva.test';
   await signOut(clientAuth).catch(() => {});
-  await signInWithEmailAndPassword(clientAuth, actorEmails.get(uid), 'TestPass123!');
+  await signInWithEmailAndPassword(clientAuth, email, 'TestPass123!');
 }
 
 function callable(name) {
@@ -41,9 +32,16 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   before(async () => {
     adminApp = initializeAdminApp({ projectId }, 'comptiva-integration-admin');
     adminDb = getFirestore(adminApp);
-    ownerUid = await createEmulatorUser('owner@comptiva.test');
-    sellerAUid = await createEmulatorUser('seller-a@comptiva.test');
-    sellerBUid = await createEmulatorUser('seller-b@comptiva.test');
+    adminAuth = getAdminAuth(adminApp);
+    for (const uid of [ownerUid, sellerAUid, sellerBUid]) {
+      try {
+        await adminAuth.createUser({
+          uid, email: uid + '@comptiva.test', password: 'TestPass123!'
+        });
+      } catch (error) {
+        if (error.code !== 'auth/uid-already-exists' && error.code !== 'auth/email-already-exists') throw error;
+      }
+    }
 
     clientApp = initializeClientApp({ projectId, apiKey: 'fake-api-key', appId: '1:123:web:comptiva-test' },
       'comptiva-integration-client');
