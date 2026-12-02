@@ -1008,6 +1008,15 @@ describe('COMPTIVA financial referential integrity parity', function () {
   after(async () => {
     await testEnv.cleanup();
   });
+  async function seedOrganizationOwnerSubscription(uid, status, offsetMs) {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'merchantSubscriptions/' + uid), {
+        uid, status,
+        trialEnd: Timestamp.fromMillis(Date.now() + offsetMs),
+        paidUntil: Timestamp.fromMillis(Date.now() + offsetMs)
+      });
+    });
+  }
   it('keeps restore and cloud validation aligned for client, sale, debt, payment and product references', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const restoreStart = html.indexOf('function restoreData(event)');
@@ -1069,7 +1078,7 @@ describe('COMPTIVA financial referential integrity parity', function () {
         name: 'Huile', quantity: 3, salePrice: 20000, purchasePrice: 15000
       });
     });
-    await seedSubscription(ownerUid, 'active');
+    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
     const seller = testEnv.authenticatedContext(sellerUid).firestore();
     const otherSeller = testEnv.authenticatedContext(otherSellerUid).firestore();
     const owner = testEnv.authenticatedContext(ownerUid).firestore();
@@ -1114,7 +1123,7 @@ describe('COMPTIVA financial referential integrity parity', function () {
         name: 'Riz', quantity: 5, salePrice: 5000
       });
     });
-    await seedSubscription(ownerUid, 'paid', -1000);
+    await seedOrganizationOwnerSubscription(ownerUid, 'paid', -1000);
     const seller = testEnv.authenticatedContext(sellerUid).firestore();
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId)));
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a')));
