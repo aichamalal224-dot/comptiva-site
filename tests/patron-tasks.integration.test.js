@@ -193,6 +193,52 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(idem.data().transferId, 'transfer-idem-1');
   });
 
+  it('records shared debt repayments across stores, updates the source debt and rejects duplicate or excess payments', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('debts').doc('shared-debt-1').set({
+      id: 'shared-debt-1', organizationId: orgId, storeId: 'store-a',
+      clientId: 'client-shared-1', amount: 10000, paidAmount: 0, remaining: 10000,
+      status: 'unpaid'
+    });
+    await login(ownerUid);
+    const record = callable('recordSharedDebtPayment');
+    const first = await record({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-1', idempotencyKey: 'shared-payment-key-1',
+      amount: 4000, method: 'Espèces'
+    });
+    assert.equal(first.data.ok, true);
+    assert.equal(first.data.debtStoreId, 'store-a');
+    assert.equal(first.data.paymentStoreId, 'store-b');
+    const debtAfterFirst = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('shared-debt-1').get();
+    assert.equal(debtAfterFirst.data().paidAmount, 4000);
+    assert.equal(debtAfterFirst.data().remaining, 6000);
+
+    await assert.rejects(record({
+      orgId, storeId: 'store-a', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-2', idempotencyKey: 'shared-payment-key-1',
+      amount: 1000, method: 'Espèces'
+    }), error => error.code === 'functions/already-exists');
+
+    await record({
+      orgId, storeId: 'store-a', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-2', idempotencyKey: 'shared-payment-key-2',
+      amount: 6000, method: 'Orange Money'
+    });
+    const finalDebt = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('shared-debt-1').get();
+    assert.equal(finalDebt.data().paidAmount, 10000);
+    assert.equal(finalDebt.data().remaining, 0);
+    assert.equal(finalDebt.data().status, 'paid');
+    await assert.rejects(record({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-3', idempotencyKey: 'shared-payment-key-3',
+      amount: 1, method: 'Espèces'
+    }), error => error.code === 'functions/failed-precondition');
+  });
+
   it('blocks task operations when the owner subscription is expired', async () => {
     await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
       uid: ownerUid, status: 'paid',
