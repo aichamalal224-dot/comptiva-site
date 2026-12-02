@@ -554,4 +554,19 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       error => error.code === 'functions/permission-denied'
     );
   });
+
+  it('consolidates active stores only and excludes archived store figures', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-archived').set({ name: 'Ancien magasin', status: 'archived' });
+    await org.collection('stores').doc('store-a').collection('sales').doc('sale-a').set({ total: 12000 });
+    await org.collection('stores').doc('store-b').collection('sales').doc('sale-b').set({ total: 8000 });
+    await org.collection('stores').doc('store-archived').collection('sales').doc('sale-old').set({ total: 99000 });
+    await login(ownerUid);
+    const dashboard = await callable('getPatronDashboard')({ orgId });
+    assert.deepEqual(dashboard.data.stores.map(store => store.storeId).sort(), ['store-a', 'store-b']);
+    assert.equal(dashboard.data.totals.salesCount, 2);
+    assert.equal(dashboard.data.totals.salesTotal, 20000);
+  });
+
 });
