@@ -98,6 +98,36 @@
       if(activeOrgId&&krediUser)sendSellerHeartbeat(activeOrgId);
     }
   });
+
+  window.comptivaLoadPatronDashboard=async function(){
+    const statusNode=$('multiStoreDashboardStatus'), output=$('multiStoreDashboard');
+    if(!ready()||!owner()){if(statusNode)statusNode.textContent='Accès réservé au patron connecté.';return;}
+    if(statusNode)statusNode.textContent='Chargement des indicateurs sécurisés…';
+    try{
+      const token=await krediUser.getIdToken();
+      const response=await fetch('https://europe-west9-comptiva-6c3cb.cloudfunctions.net/getPatronDashboard',{
+        method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+        body:JSON.stringify({data:{orgId:organization.id}})
+      });
+      const payload=await response.json();
+      if(!response.ok||payload.error)throw new Error(payload.error?.message||'Service de tableau de bord indisponible.');
+      const totals=payload.result?.totals;
+      const rows=payload.result?.stores||[];
+      if(!totals)throw new Error('Réponse du tableau de bord incomplète.');
+      const cards=[
+        ['Ventes',String(totals.salesCount),'Opérations enregistrées'],
+        ['Chiffre des ventes',Number(totals.salesTotal||0).toLocaleString('fr-FR')+' GNF','Tous les magasins'],
+        ['Dettes restantes',Number(totals.debtRemaining||0).toLocaleString('fr-FR')+' GNF',String(totals.debtCount)+' dettes'],
+        ['Remboursements',Number(totals.repaymentsTotal||0).toLocaleString('fr-FR')+' GNF','Paiements enregistrés'],
+        ['Produits',String(totals.productCount),'Tous les magasins'],
+        ['Alertes stock',String(totals.lowStockCount),'Stocks faibles ou épuisés']
+      ];
+      if(output)output.innerHTML=cards.map(c=>'<div class="card"><div class="stat-label">'+esc(c[0])+'</div><div class="stat-number">'+esc(c[1])+'</div><div class="footer">'+esc(c[2])+'</div></div>').join('');
+      if(statusNode)statusNode.textContent='Données du serveur reçues. Dernière actualisation : '+new Date(payload.result.generatedAt).toLocaleString('fr-FR');
+      const list=$('multiStoreDashboardStores');
+      if(list)list.innerHTML=rows.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+Number(s.salesTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.debtRemaining||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.repaymentsTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+esc(s.lowStockCount)+'</td></tr>').join('');
+    }catch(error){if(statusNode)statusNode.textContent='Tableau de bord non activé : '+(error.message||error);}
+  };
   window.comptivaMultiStoreRefresh=async function(){
     if(!ready())return;
     try{
