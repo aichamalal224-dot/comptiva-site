@@ -14,6 +14,20 @@ for (let i = 0; i < scripts.length; i++) {
 }
 if (!checked) throw new Error('No inline JavaScript blocks were checked.');
 
+const trialStart = html.indexOf('async function startTrial(){');
+const trialEnd = html.indexOf('\nfunction copyMerchantMessage()', trialStart);
+if (trialStart < 0 || trialEnd < 0) throw new Error('Secure merchant trial UI handler is missing.');
+const trialUi = html.slice(trialStart, trialEnd);
+if (!trialUi.includes("payload.uid!==requestedUid") || !trialUi.includes("payload.status!=='trial'")) {
+  throw new Error('Trial UI must validate the server callable response fields uid and status.');
+}
+if (trialUi.includes('payload.subscription.uid')) {
+  throw new Error('Trial UI must not expect a subscription object absent from the callable response.');
+}
+if (!trialUi.includes("httpsCallable('startMerchantTrial')") || !trialUi.includes("get({source:'server'})")) {
+  throw new Error('Trial UI must call the secure Firebase function and confirm the record from the server.');
+}
+
 const timestampStart = html.indexOf('function comptivaIsValidIsoTimestamp(value)');
 if (timestampStart < 0) throw new Error('COMPTIVA cancellation timestamp validator is missing.');
 const timestampEnd = html.indexOf('\n', timestampStart);
