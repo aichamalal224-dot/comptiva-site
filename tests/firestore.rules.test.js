@@ -1280,3 +1280,68 @@ describe('COMPTIVA financial referential integrity parity', function () {
 
 
 });
+
+
+describe('COMPTIVA order and patron-task Firestore isolation', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    testEnv = await initializeTestEnvironment({
+      projectId: 'demo-comptiva-orders-rules',
+      firestore: {
+        rules: fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8')
+      }
+    });
+  });
+
+  afterEach(async () => {
+    await testEnv.clearFirestore();
+  });
+
+  after(async () => {
+    await testEnv.cleanup();
+  });
+
+  it('denies direct client reads and writes to orders and immutable transition history for owner and sellers', async () => {
+    const ownerUid = 'orders-owner', sellerUid = 'orders-seller', orgId = 'orders-org';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId), {
+        ownerUid, name: 'Commandes', status: 'active'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/members/' + sellerUid), {
+        uid: sellerUid, role: 'seller', status: 'active', storeIds: ['store-a']
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a'), {
+        name: 'Boutique A', status: 'active'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/orders/order-a'), {
+        workflowType: 'patron_task', assignedSellerUid: sellerUid, status: 'assigned'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/orders/order-a/transitions/event-a'), {
+        from: 'assigned', to: 'accepted'
+      });
+    });
+    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    const seller = testEnv.authenticatedContext(sellerUid).firestore();
+
+    for (const client of [owner, seller]) {
+      await assertFails(getDoc(doc(client, 'organizations/' + orgId + '/orders/order-a')));
+      await assertFails(getDocs(collection(client, 'organizations/' + orgId + '/orders')));
+      await assertFails(getDoc(doc(client, 'organizations/' + orgId + '/orders/order-a/transitions/event-a')));
+      await assertFails(getDocs(collection(client, 'organizations/' + orgId + '/orders/order-a/transitions')));
+      await assertFails(setDoc(doc(client, 'organizations/' + orgId + '/orders/client-created'), {
+        workflowType: 'patron_task', status: 'assigned'
+      }));
+      await assertFails(updateDoc(doc(client, 'organizations/' + orgId + '/orders/order-a'), {
+        status: 'completed'
+      }));
+      await assertFails(setDoc(doc(client, 'organizations/' + orgId + '/orders/order-a/transitions/client-event'), {
+        from: 'assigned', to: 'completed'
+      }));
+    }
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(),
+      'organizations/' + orgId + '/orders/order-a')));
+  });
+});
