@@ -152,7 +152,7 @@ service cloud.firestore {
             && organizationIsOperational(orgId)
             && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['online', 'lastSeenAt'])
-            && request.resource.data.online == true
+            && request.resource.data.online in [true, false]
             && request.resource.data.lastSeenAt == request.time);
         allow delete: if canManageOrganization(orgId);
       }
