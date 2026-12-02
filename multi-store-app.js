@@ -91,9 +91,11 @@
     if(!name)return status('Indiquez le nom de votre entreprise.',true);
     try{
       const ref=krediStore.collection('organizations').doc(krediUser.uid);
-      await ref.set({ownerUid:krediUser.uid,name,status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
       const storeRef=ref.collection('stores').doc();
-      await storeRef.set({name:'Magasin principal',status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      const batch=krediStore.batch();
+      batch.set(ref,{ownerUid:krediUser.uid,name,status:'active',storeCount:1,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      batch.set(storeRef,{name:'Magasin principal',status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      await batch.commit();
       await loadOwner();
     }catch(error){status('Création non confirmée : '+(error.message||error),true)}
   };
@@ -101,8 +103,16 @@
     if(!ready()||!owner())return status('Seul le patron connecté peut créer un magasin.',true);
     const name=$('multiStoreNewStoreName').value.trim();if(!name)return status('Saisissez le nom du magasin.',true);
     try{
-      const ref=krediStore.collection('organizations').doc(organization.id).collection('stores').doc();
-      await ref.set({name,status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      const orgRef=krediStore.collection('organizations').doc(organization.id);
+      const storeRef=orgRef.collection('stores').doc();
+      await krediStore.runTransaction(async tx=>{
+        const orgSnap=await tx.get(orgRef);
+        if(!orgSnap.exists)throw new Error('Organisation introuvable.');
+        const count=Number(orgSnap.data().storeCount||0);
+        if(!Number.isInteger(count)||count<1||count>=5)throw new Error('Votre organisation peut gérer au maximum cinq magasins.');
+        tx.update(orgRef,{storeCount:count+1});
+        tx.set(storeRef,{name,status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      });
       $('multiStoreNewStoreName').value='';await loadOwner();
     }catch(error){status('Création du magasin refusée ou non confirmée : '+(error.message||error),true)}
   };
