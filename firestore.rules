@@ -142,7 +142,16 @@ service cloud.firestore {
               .hasOnly(['status', 'acceptedAt', 'updatedAt'])
             && request.resource.data.status == 'active'
             && request.resource.data.acceptedAt == request.time
-            && request.resource.data.updatedAt == request.time);
+            && request.resource.data.updatedAt == request.time)
+          || (signedIn() && request.auth.uid == memberUid
+            && resource.data.uid == memberUid
+            && resource.data.role == 'seller'
+            && resource.data.status == 'active'
+            && organizationIsOperational(orgId)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['online', 'lastSeenAt'])
+            && request.resource.data.online == true
+            && request.resource.data.lastSeenAt == request.time);
         allow delete: if canManageOrganization(orgId);
       }
 
