@@ -146,6 +146,18 @@ if (!multiStoreApp.includes("document.visibilityState==='visible'") ||
     !multiStoreApp.includes("sellerHeartbeat=setInterval(pulse,60000)")) {
   throw new Error('Seller presence must pause heartbeats in hidden tabs, mark the seller offline, and refresh immediately when the tab becomes visible.');
 }
+for (const requiredLoader of ['comptivaLoadOpenDebts', 'comptivaLoadIncomingTransfers']) {
+  if (!multiStoreApp.includes('window.' + requiredLoader + '=async function')) {
+    throw new Error('Multi-store application data loader is missing: ' + requiredLoader);
+  }
+}
+if (!multiStoreApp.includes("callComptivaTaskFunction('getStoreOpenDebts'") ||
+    !multiStoreApp.includes("callComptivaTaskFunction('getStoreIncomingTransfers'") ||
+    !multiStoreApp.includes("window.comptivaLoadOpenDebts('multiStore')") ||
+    !multiStoreApp.includes("window.comptivaLoadOpenDebts('multiStoreSeller')") ||
+    !multiStoreApp.includes("window.comptivaLoadIncomingTransfers")) {
+  throw new Error('Shared repayment and incoming transfer selectors must be connected to their Firebase callable loaders.');
+}
 for (const required of [
   'comptivaCreateOrganization',
   'comptivaCreateStore',
