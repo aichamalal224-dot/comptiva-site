@@ -586,9 +586,86 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
   }
   if (!Array.isArray(source.clients) || !Array.isArray(source.sales) || !Array.isArray(source.debts))
     blockers.push('legacy_core_tables_missing');
-  return { status: blockers.length ? 'blocked' : 'preview_ready', writable: false,
+
+  // Contrôles de cohérence entre registres, alignés sur les règles de restauration
+  // de l'application. La prévisualisation reste strictement en lecture seule.
+  const rows = table => Array.isArray(source[table]) ? source[table] : [];
+  const clients = new Set(rows('clients').filter(x => x && safeId(x.id)).map(x => x.id));
+  const products = new Set(rows('products').filter(x => x && safeId(x.id)).map(x => x.id));
+  const sales = new Map(rows('sales').filter(x => x && safeId(x.id)).map(x => [x.id, x]));
+  const debts = new Map(rows('debts').filter(x => x && safeId(x.id)).map(x => [x.id, x]));
+  const linkedSales = new Set();
+  const paidByDebt = new Map();
+  const validDate = value => {
+    if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  const today = new Date().toISOString().slice(0, 10);
+  for (const sale of rows('sales')) {
+    if (!sale || typeof sale !== 'object' || Array.isArray(sale)) continue;
+    const isCredit = sale.saleType === 'credit' ||
+      (sale.creditAmount !== undefined && Number(sale.creditAmount) > 0);
+    if (sale.clientId && !clients.has(sale.clientId)) blockers.push('financial:sale_client_reference_invalid');
+    if (isCredit && (!sale.clientId || !clients.has(sale.clientId)))
+      blockers.push('financial:credit_sale_client_required');
+    if (sale.stockProductId && !products.has(sale.stockProductId))
+      blockers.push('financial:sale_product_reference_invalid');
+    if (sale.date !== undefined && (!validDate(sale.date) || sale.date > today))
+      blockers.push('financial:sale_date_invalid');
+  }
+  for (const debt of rows('debts')) {
+    if (!debt || typeof debt !== 'object' || Array.isArray(debt)) continue;
+    if (!debt.clientId || !clients.has(debt.clientId))
+      blockers.push('financial:debt_client_reference_invalid');
+    if (debt.saleId) {
+      const sale = sales.get(debt.saleId);
+      const creditAmount = sale && (sale.creditAmount !== undefined
+        ? Number(sale.creditAmount) : (sale.saleType === 'credit' ? Number(sale.total) : 0));
+      const isCredit = sale && (sale.saleType === 'credit' ||
+        (sale.creditAmount !== undefined && Number(sale.creditAmount) > 0));
+      if (!sale || !isCredit || sale.clientId !== debt.clientId ||
+          !Number.isSafeInteger(creditAmount) || Number(debt.amount) !== creditAmount ||
+          linkedSales.has(debt.saleId)) {
+        blockers.push('financial:debt_sale_reference_invalid');
+      } else {
+        linkedSales.add(debt.saleId);
+      }
+    }
+    if (!validDate(debt.date) || debt.date > today)
+      blockers.push('financial:debt_date_invalid');
+  }
+  for (const payment of rows('payments')) {
+    if (!payment || typeof payment !== 'object' || Array.isArray(payment)) continue;
+    const debt = debts.get(payment.debtId);
+    if (!debt) {
+      blockers.push('financial:payment_debt_reference_invalid');
+      continue;
+    }
+    const amount = Number(payment.amount);
+    if (!Number.isSafeInteger(amount) || amount <= 0 ||
+        !validDate(debt.date) || !validDate(payment.date) ||
+        payment.date < debt.date || payment.date > today) {
+      blockers.push('financial:payment_amount_or_date_invalid');
+      continue;
+    }
+    if (payment.method !== undefined &&
+        !['Espèces', 'Orange Money', 'Mobile Money', 'Virement', 'Autre'].includes(payment.method))
+      blockers.push('financial:payment_method_invalid');
+    paidByDebt.set(payment.debtId, (paidByDebt.get(payment.debtId) || 0) + amount);
+  }
+  for (const [debtId, totalPaid] of paidByDebt) {
+    if (!Number.isSafeInteger(totalPaid) || totalPaid > Number(debts.get(debtId).amount))
+      blockers.push('financial:payments_exceed_debt');
+  }
+  for (const purchase of rows('purchases')) {
+    if (purchase && purchase.productId && !products.has(purchase.productId))
+      blockers.push('financial:purchase_product_reference_invalid');
+  }
+  const uniqueBlockers = [...new Set(blockers)];
+  return { status: uniqueBlockers.length ? 'blocked' : 'preview_ready', writable: false,
     sourcePath: 'users/' + uid + '/comptivaData/main', targetStoreId: storeId,
-    tables, blockers, profilePresent: !!(source.profile && typeof source.profile === 'object') };
+    tables, blockers: uniqueBlockers, profilePresent: !!(source.profile && typeof source.profile === 'object') };
 });
 
 exports.getPatronDashboard = onCall({ region: REGION }, async function(request) {
