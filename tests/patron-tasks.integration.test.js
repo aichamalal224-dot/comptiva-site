@@ -173,6 +173,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   it('prevents a reused organization-wide idempotency key from creating a second stock transfer', async () => {
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('product-1').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'product-1', quantity: 10
+    });
     await login(ownerUid);
     const createTransfer = callable('createStockTransfer');
     const payload = {
