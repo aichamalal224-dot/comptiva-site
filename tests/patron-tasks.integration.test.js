@@ -196,6 +196,27 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(idem.data().transferId, 'transfer-idem-1');
   });
 
+  it('rejects transfers larger than available source stock without creating a pending transfer', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('limited-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'limited-product', quantity: 2
+    });
+    await login(ownerUid);
+    const create = callable('createStockTransfer');
+    await assert.rejects(
+      create({
+        orgId, transferId: 'transfer-over-stock', idempotencyKey: 'transfer-over-stock-key',
+        fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'limited-product', quantity: 3
+      }),
+      error => error.code === 'functions/failed-precondition'
+    );
+    assert.equal((await org.collection('transfers').doc('transfer-over-stock').get()).exists, false);
+    assert.equal((await org.collection('transferIdempotency').doc('transfer-over-stock-key').get()).exists, false);
+    const source = await org.collection('stores').doc('store-a').collection('products').doc('limited-product').get();
+    assert.equal(source.data().quantity, 2);
+  });
+
   it('creates the destination product catalog entry on the first accepted stock receipt', async () => {
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
