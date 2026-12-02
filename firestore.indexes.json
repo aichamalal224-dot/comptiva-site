@@ -2,7 +2,7 @@
   "indexes": [
     {
       "collectionGroup": "payments",
-      "queryScope": "COLLECTION",
+      "queryScope": "COLLECTION_GROUP",
       "fields": [
         {
           "fieldPath": "organizationId",
