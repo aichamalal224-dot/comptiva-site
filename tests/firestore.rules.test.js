@@ -1283,7 +1283,11 @@ describe('COMPTIVA financial referential integrity parity', function () {
     const owner = testEnv.authenticatedContext(ownerUid).firestore();
     const sellerMember = doc(seller, 'organizations/' + orgId + '/members/' + sellerUid);
     await assertSucceeds(updateDoc(sellerMember, { online: true, lastSeenAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(sellerMember, { online: false, lastSeenAt: serverTimestamp() }));
     await assertFails(updateDoc(sellerMember, { status: 'suspended', online: true, lastSeenAt: serverTimestamp() }));
+    await assertFails(updateDoc(sellerMember, { storeIds: ['store-other'], online: true, lastSeenAt: serverTimestamp() }));
+    await assertFails(updateDoc(sellerMember, { firstName: 'Usurpé', online: true, lastSeenAt: serverTimestamp() }));
+    await assertFails(updateDoc(sellerMember, { online: true, lastSeenAt: Timestamp.fromMillis(Date.now() - 60000) }));
     await assertFails(updateDoc(doc(owner, 'organizations/' + orgId + '/members/' + sellerUid), {
       online: true, lastSeenAt: serverTimestamp()
     }));
