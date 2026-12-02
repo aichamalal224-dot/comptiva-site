@@ -108,7 +108,9 @@ service cloud.firestore {
           || (signedIn() && request.auth.uid == memberUid
             && hasActiveOrganizationMembership(orgId));
         allow list: if isOrganizationOwner(orgId);
-        allow create, update, delete: if canManageOrganization(orgId);
+        allow create, update: if canManageOrganization(orgId)
+          && validSellerMember(orgId, memberUid);
+        allow delete: if canManageOrganization(orgId);
       }
 
       match /stores/{storeId} {
@@ -127,9 +129,7 @@ service cloud.firestore {
                 'stockValue', 'financials'
               ]));
           allow list: if isOrganizationOwner(orgId);
-          allow create, update: if canManageOrganization(orgId)
-            && validSellerMember(orgId, memberUid);
-          allow delete: if canManageOrganization(orgId);
+          allow create, update, delete: if canManageOrganization(orgId);
         }
         match /productFinance/{productId} {
           allow read: if isOrganizationOwner(orgId);
