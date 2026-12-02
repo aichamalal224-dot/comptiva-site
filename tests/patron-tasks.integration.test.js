@@ -80,10 +80,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       error => error.code === 'functions/failed-precondition' || error.code === 'functions/not-found'
     );
 
-    await login(sellerAUid);
-    const inbox = await callable('getSellerPatronTasks')({ orgId });
-    assert.equal(inbox.data.orders.some(order => order.id === 'order-1'), true);
-
+    await login(sellerBUid);
+    const sellerBInbox = await callable('getSellerPatronTasks')({ orgId });
+    assert.equal(sellerBInbox.data.orders.some(order => order.id === 'order-1'), false);
     await assert.rejects(
       callable('transitionPatronTask')({
         orgId, orderId: 'order-1', transitionId: 'seller-b-event',
@@ -91,6 +90,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       }),
       error => error.code === 'functions/permission-denied'
     );
+
+    await login(sellerAUid);
+    const inbox = await callable('getSellerPatronTasks')({ orgId });
+    assert.equal(inbox.data.orders.some(order => order.id === 'order-1'), true);
 
     await assert.rejects(
       callable('transitionPatronTask')({
