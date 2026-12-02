@@ -565,6 +565,12 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       if (!['store-a', 'store-b'].includes(storeDoc.id)) cleanup.delete(storeDoc.ref);
     }
     await cleanup.commit();
+    const existingMembers = await org.collection('members').get();
+    const memberCleanup = adminDb.batch();
+    for (const memberDoc of existingMembers.docs) {
+      if (![sellerAUid, sellerBUid].includes(memberDoc.id)) memberCleanup.delete(memberDoc.ref);
+    }
+    await memberCleanup.commit();
     await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
     await org.collection('stores').doc('store-archived').set({ name: 'Ancien magasin', status: 'archived' });
@@ -573,8 +579,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await org.collection('stores').doc('store-archived').collection('sales').doc('sale-old').set({ total: 99000 });
     await org.collection('stores').doc('store-a').collection('debts').doc('debt-open').set({ remaining: 3000, status: 'partial' });
     await org.collection('stores').doc('store-a').collection('debts').doc('debt-cancelled').set({ remaining: 8000, status: 'cancelled', cancelledAt: Timestamp.fromMillis(Date.now()) });
-    await org.collection('members').doc(sellerAUid).update({ online: true, lastSeenAt: Timestamp.fromMillis(Date.now()) });
-    await org.collection('members').doc(sellerBUid).update({ online: true, lastSeenAt: Timestamp.fromMillis(Date.now() - 240000) });
+    await org.collection('members').doc(sellerAUid).set({ role: 'seller', status: 'active', online: true, lastSeenAt: Timestamp.fromMillis(Date.now()) });
+    await org.collection('members').doc(sellerBUid).set({ role: 'seller', status: 'active', online: true, lastSeenAt: Timestamp.fromMillis(Date.now() - 240000) });
     await login(ownerUid);
     const dashboard = await callable('getPatronDashboard')({ orgId });
     assert.deepEqual(dashboard.data.stores.map(store => store.storeId).sort(), ['store-a', 'store-b']);
