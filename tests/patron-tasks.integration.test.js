@@ -665,6 +665,61 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       assert.equal(invalid.data.writable, false);
     }
     assert.equal((await org.collection('stores').doc('store-a').collection('clients').doc('client-ok').get()).exists, false);
+
+    // Les contrôles renforcés doivent également bloquer les incohérences de calcul,
+    // les remboursements cumulés excessifs et les lignes financières invalides.
+    const extendedInvalidCases = [
+      {
+        db: {
+          clients: [{ id: 'client-ok' }],
+          sales: [{ id: 'sale-math', saleType: 'paid', clientId: 'client-ok',
+            total: 200, quantity: 2, unitPrice: 90, date: '2026-12-01' }],
+          debts: []
+        },
+        blocker: 'financial:sale_amounts_inconsistent'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [],
+          debts: [{ id: 'debt-overpaid', clientId: 'client-ok', amount: 100, date: '2026-11-30' }],
+          payments: [
+            { id: 'payment-over-1', debtId: 'debt-overpaid', amount: 60, date: '2026-12-01', method: 'Espèces' },
+            { id: 'payment-over-2', debtId: 'debt-overpaid', amount: 60, date: '2026-12-02', method: 'Orange Money' }
+          ]
+        },
+        blocker: 'financial:payments_exceed_debt'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          purchases: [{ id: 'purchase-zero', amount: 0, date: '2026-12-01', method: 'Espèces' }]
+        },
+        blocker: 'financial:purchase_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          expenses: [{ id: 'expense-method', amount: 500, date: '2026-12-01', method: 'Crypto' }]
+        },
+        blocker: 'financial:expense_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          products: [{ id: 'product-negative-stock', quantity: -2, purchasePrice: 100, salePrice: 150 }]
+        },
+        blocker: 'financial:product_numeric_field_invalid'
+      }
+    ];
+    for (const scenario of extendedInvalidCases) {
+      await legacyRef.set({ db: { sales: [], debts: [], ...scenario.db } });
+      const invalid = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+      assert.equal(invalid.data.status, 'blocked');
+      assert.ok(invalid.data.blockers.includes(scenario.blocker), scenario.blocker);
+      assert.equal(invalid.data.writable, false);
+    }
+    assert.equal((await legacyRef.get()).exists, true);
+    assert.equal((await org.collection('stores').doc('store-a').collection('clients').doc('client-ok').get()).exists, false);
   });
 
 });
