@@ -297,19 +297,13 @@
   };
   window.comptivaCreateStore=async function(){
     if(!ready()||!owner())return status('Seul le patron connecté peut créer un magasin.',true);
-    const name=$('multiStoreNewStoreName').value.trim();if(!name)return status('Saisissez le nom du magasin.',true);
+    const name=$('multiStoreNewStoreName').value.trim();
+    if(!name)return status('Saisissez le nom du magasin.',true);
     try{
-      const orgRef=krediStore.collection('organizations').doc(organization.id);
-      const storeRef=orgRef.collection('stores').doc();
-      await krediStore.runTransaction(async tx=>{
-        const orgSnap=await tx.get(orgRef);
-        if(!orgSnap.exists)throw new Error('Organisation introuvable.');
-        const count=Number(orgSnap.data().storeCount||0);
-        if(!Number.isInteger(count)||count<1||count>=5)throw new Error('Votre organisation peut gérer au maximum cinq magasins.');
-        tx.update(orgRef,{storeCount:count+1});
-        tx.set(storeRef,{name,status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-      });
-      $('multiStoreNewStoreName').value='';await loadOwner();
+      await callComptivaTaskFunction('createOrganizationStore',{orgId:organization.id,name});
+      $('multiStoreNewStoreName').value='';
+      await loadOwner();
+      status('Magasin créé et compteur vérifié côté serveur.');
     }catch(error){status('Création du magasin refusée ou non confirmée : '+(error.message||error),true)}
   };
   window.comptivaInviteSeller=async function(){
