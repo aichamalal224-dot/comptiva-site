@@ -55,7 +55,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
     await org.collection('members').doc(sellerAUid).set({
       uid: sellerAUid, organizationId: orgId, role: 'seller', status: 'active',
-      storeIds: ['store-a'], permissions: ['store:read']
+      storeIds: ['store-a', 'store-b'], permissions: ['store:read', 'payments:create', 'transfers:receive']
     });
     await org.collection('members').doc(sellerBUid).set({
       uid: sellerBUid, organizationId: orgId, role: 'seller', status: 'active',
@@ -307,6 +307,63 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       paymentId: 'shared-payment-3', idempotencyKey: 'shared-payment-key-3',
       amount: 1, method: 'Espèces'
     }), error => error.code === 'functions/failed-precondition');
+  });
+
+  it('enforces seller permissions in both stores for shared repayments and transfer receipts', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('seller-transfer-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'seller-transfer-product', quantity: 8
+    });
+    await org.collection('stores').doc('store-b').collection('products').doc('seller-transfer-product').set({
+      organizationId: orgId, storeId: 'store-b', productId: 'seller-transfer-product', quantity: 0
+    });
+    await org.collection('stores').doc('store-a').collection('debts').doc('seller-shared-debt').set({
+      id: 'seller-shared-debt', organizationId: orgId, storeId: 'store-a',
+      clientId: 'seller-shared-client', amount: 5000, paidAmount: 0, remaining: 5000, status: 'unpaid'
+    });
+    await login(ownerUid);
+    await callable('createStockTransfer')({
+      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'seller-transfer-product', quantity: 3
+    });
+    await callable('dispatchStockTransfer')({
+      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key'
+    });
+
+    await login(sellerBUid);
+    await assert.rejects(
+      callable('receiveStockTransfer')({
+        orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-denied',
+        acceptedQuantity: 3, refusedQuantity: 0, damagedQuantity: 0
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await assert.rejects(
+      callable('recordSharedDebtPayment')({
+        orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'seller-shared-debt',
+        paymentId: 'seller-payment-denied', idempotencyKey: 'seller-payment-denied-key',
+        amount: 1000, method: 'Espèces'
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(sellerAUid);
+    const received = await callable('receiveStockTransfer')({
+      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-authorized',
+      acceptedQuantity: 3, refusedQuantity: 0, damagedQuantity: 0
+    });
+    assert.equal(received.data.ok, true);
+    const payment = await callable('recordSharedDebtPayment')({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'seller-shared-debt',
+      paymentId: 'seller-payment-authorized', idempotencyKey: 'seller-payment-authorized-key',
+      amount: 1000, method: 'Espèces'
+    });
+    assert.equal(payment.data.ok, true);
+    const debt = await org.collection('stores').doc('store-a').collection('debts').doc('seller-shared-debt').get();
+    assert.equal(debt.data().paidAmount, 1000);
+    const product = await org.collection('stores').doc('store-b').collection('products').doc('seller-transfer-product').get();
+    assert.equal(product.data().quantity, 3);
   });
 
   it('blocks task operations when the owner subscription is expired', async () => {
