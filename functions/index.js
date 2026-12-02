@@ -661,6 +661,8 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
       blockers.push('financial:sale_amount_or_date_invalid');
     } else {
       const total = sale.total;
+      // Les anciennes ventes peuvent omettre saleType : un creditAmount positif
+      // doit alors déterminer le reliquat payé, comme dans le validateur client.
       const isCredit = sale.saleType === 'credit' ||
         (sale.creditAmount !== undefined && Number(sale.creditAmount) > 0);
       const credit = Number(sale.creditAmount !== undefined ? sale.creditAmount :
