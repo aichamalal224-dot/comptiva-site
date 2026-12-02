@@ -184,6 +184,110 @@ exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
   return { debts, truncated: snapshot.size === 200 };
 });
 
+
+exports.getStoreSaleCatalog = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  const actor = await actorFor.call(request, orgId, storeId, 'products:read');
+  const snapshot = await actor.storeRef.collection('products').limit(200).get();
+  const products = snapshot.docs.map(doc => {
+    const p = doc.data() || {};
+    if (p.organizationId !== orgId || p.storeId !== storeId ||
+        (p.productId && p.productId !== doc.id) ||
+        !nonNegativeQty(p.quantity) || !positiveInt(p.salePrice)) return null;
+    return { productId: doc.id, name: typeof p.name === 'string' ? p.name : doc.id,
+      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity, salePrice: p.salePrice };
+  }).filter(Boolean);
+  return { products, truncated: snapshot.size === 200 };
+});
+
+exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, saleId, idempotencyKey, productId, quantity: qty,
+    method, cashAmount=0, mobileAmount=0, clientName='', clientPhone='' } = request.data || {};
+  if (!safeId(saleId) || !safeId(idempotencyKey) || !safeId(productId) ||
+      !nonNegativeQty(qty) || qty <= 0 ||
+      !['Espèces','Orange Money','Mobile Money','Crédit client','Mixte'].includes(method) ||
+      !Number.isSafeInteger(cashAmount) || cashAmount < 0 ||
+      !Number.isSafeInteger(mobileAmount) || mobileAmount < 0 ||
+      typeof clientName !== 'string' || clientName.trim().length > 120 ||
+      typeof clientPhone !== 'string' || clientPhone.trim().length > 30) {
+    fail('invalid-argument', 'Informations de vente invalides.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'sales:create');
+  const productRef = actor.storeRef.collection('products').doc(productId);
+  const saleRef = actor.storeRef.collection('sales').doc(saleId);
+  const debtRef = actor.storeRef.collection('debts').doc('debt_' + saleId);
+  const idemRef = actor.orgRef.collection('saleIdempotency').doc(idempotencyKey);
+  const movementRef = actor.orgRef.collection('stockMovements').doc('sale_' + saleId);
+  const qtyUnits = quantity(qty);
+  const clientRef = clientName.trim() ? actor.storeRef.collection('clients').doc() : null;
+  let response = null;
+  await db.runTransaction(async tx => {
+    const [productSnap, saleSnap, debtSnap, idemSnap, movementSnap] = await Promise.all([
+      tx.get(productRef), tx.get(saleRef), tx.get(debtRef), tx.get(idemRef), tx.get(movementRef)
+    ]);
+    const signature = JSON.stringify({orgId,storeId,saleId,productId,qtyUnits,method,cashAmount,mobileAmount,
+      clientName:clientName.trim(),clientPhone:clientPhone.trim()});
+    if (idemSnap.exists || saleSnap.exists || movementSnap.exists) {
+      const prior = idemSnap.exists ? idemSnap.data() : {};
+      if (prior.signature === signature && saleSnap.exists && movementSnap.exists) {
+        response = { ok:true, saleId, total:prior.total, debtId:prior.debtId || null, alreadyApplied:true };
+        return;
+      }
+      fail('already-exists', 'Cette vente ou sa clé d’idempotence est déjà utilisée.');
+    }
+    if (!productSnap.exists) fail('not-found', 'Produit introuvable dans ce magasin.');
+    const product = productSnap.data() || {};
+    if (product.organizationId !== orgId || product.storeId !== storeId ||
+        (product.productId && product.productId !== productId) ||
+        !nonNegativeQty(product.quantity) || !positiveInt(product.salePrice)) {
+      fail('failed-precondition', 'Fiche produit ou stock invalide.');
+    }
+    const availableUnits = quantity(product.quantity);
+    if (qtyUnits > availableUnits) fail('failed-precondition', 'Stock insuffisant pour cette vente.');
+    const unitPrice = product.salePrice;
+    const total = Math.round((qtyUnits / 100) * unitPrice);
+    if (!positiveInt(total)) fail('failed-precondition', 'Montant total de vente invalide.');
+    let paidAmount = 0;
+    if (method === 'Espèces' || method === 'Orange Money' || method === 'Mobile Money') paidAmount = total;
+    else if (method === 'Mixte') paidAmount = cashAmount + mobileAmount;
+    if (paidAmount > total || (method === 'Mixte' && paidAmount <= 0)) {
+      fail('invalid-argument', 'Le montant encaissé est supérieur au total ou invalide.');
+    }
+    const creditAmount = total - paidAmount;
+    if (creditAmount > 0) {
+      if (!clientName.trim()) fail('invalid-argument', 'Le nom du client est obligatoire pour une vente à crédit.');
+      if (actor.role === 'seller' && !(actor.member.permissions || []).includes('debts:create')) {
+        fail('permission-denied', 'Permission de créer une dette manquante.');
+      }
+      if (debtSnap.exists) fail('already-exists', 'La dette liée à cette vente existe déjà.');
+      tx.create(clientRef, { id:clientRef.id, organizationId:orgId, storeId,
+        name:clientName.trim(), phone:clientPhone.trim(), createdBy:actor.uid,
+        createdAt:FieldValue.serverTimestamp() });
+      tx.create(debtRef, { id:debtRef.id, organizationId:orgId, storeId, saleId,
+        clientId:clientRef.id, clientName:clientName.trim(), amount:creditAmount,
+        paidAmount:0, remaining:creditAmount, status:'unpaid',
+        description:'Crédit lié à la vente '+saleId, createdBy:actor.uid,
+        createdAt:FieldValue.serverTimestamp(), updatedAt:FieldValue.serverTimestamp() });
+    }
+    tx.update(productRef, { quantity:fromUnits(availableUnits-qtyUnits), updatedAt:FieldValue.serverTimestamp() });
+    tx.create(saleRef, { id:saleId, organizationId:orgId, storeId, productId,
+      productName:product.name || productId, quantity:qty, unitPrice, total, method,
+      paidAmount, creditAmount, debtId:creditAmount>0?debtRef.id:null,
+      clientId:creditAmount>0?clientRef.id:null, clientName:creditAmount>0?clientName.trim():null,
+      cashAmount:method==='Mixte'?cashAmount:(method==='Espèces'?total:0),
+      mobileAmount:method==='Mixte'?mobileAmount:(['Orange Money','Mobile Money'].includes(method)?total:0),
+      createdBy:actor.uid, createdAt:FieldValue.serverTimestamp(), cancelledAt:null });
+    tx.create(movementRef, { id:movementRef.id, organizationId:orgId, storeId, productId,
+      movementType:'sale', operationId:saleId, quantityDelta:-qty,
+      idempotencyKey:'sale_'+idempotencyKey, createdBy:actor.uid,
+      createdAt:FieldValue.serverTimestamp() });
+    tx.create(idemRef, { saleId, signature, total, debtId:creditAmount>0?debtRef.id:null,
+      createdBy:actor.uid, createdAt:FieldValue.serverTimestamp() });
+    response = { ok:true, saleId, total, debtId:creditAmount>0?debtRef.id:null, alreadyApplied:false };
+  });
+  return response;
+});
+
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
   const { orgId, transferId, idempotencyKey } = request.data || {};
   if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de transfert invalide.');
