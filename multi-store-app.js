@@ -240,7 +240,8 @@
     if(!ready()||!owner()||!organization?.id)return status('Seul le patron connecté peut vérifier les données historiques.',true);
     if(node)node.textContent='Vérification en lecture seule des données historiques…';
     try{
-      const target=stores.find(s=>s.status==='active')||stores[0];
+      const selectedId=$('multiStoreMigrationTarget')?.value;
+      const target=stores.find(s=>s.id===selectedId&&s.status==='active')||stores.find(s=>s.status==='active')||stores[0];
       if(!target)throw new Error('Aucun magasin actif disponible pour préparer la migration.');
       const result=await callComptivaTaskFunction('previewLegacyDataMigration',{orgId:organization.id,storeId:target.id});
       const counts=Object.entries(result.tables||{}).map(([name,value])=>name+': '+value.count+' ligne(s), '+value.collisions+' conflit(s), '+value.invalidRows+' ligne(s) invalide(s)').join(' · ');
@@ -259,10 +260,10 @@
     if(node)node.textContent='Migration en cours : copie sécurisée du prochain lot…';
     try{
       const result=await callComptivaTaskFunction('migrateLegacyData',{orgId:organization.id,storeId:target.id,confirm:true});
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
       if(node)node.textContent=result.status==='completed'
         ?'Migration terminée : '+result.migrated+' ligne(s) copiée(s). Les données historiques d’origine sont conservées.'
-        :'Migration en cours : '+result.migrated+' / '+result.total+' ligne(s) copiée(s). Appuyez de nouveau sur « Reprendre la migration » pour poursuivre.';
-      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+        :'Migration en cours : '+result.migrated+' / '+result.total+' ligne(s) copiée(s). Appuyez de nouveau sur « Démarrer / reprendre la migration » pour poursuivre.';
     }catch(error){if(node)node.textContent='Migration interrompue sans écrasement : '+(error.message||error)+'. Vous pouvez corriger le problème puis relancer la vérification.';}
   };
   window.comptivaLoadPatronDashboard=async function(){
