@@ -590,6 +590,19 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const blocked = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
     assert.equal(blocked.data.status, 'blocked');
     assert.ok(blocked.data.blockers.includes('clients:destination_id_collisions'));
+
+    // Les tableaux facultatifs absents sont valides dans le schéma historique.
+    await org.collection('stores').doc('store-a').collection('clients').doc('legacy-client').delete();
+    await legacyRef.set({ db: {
+      clients: [{ id: 'legacy-client-2', name: 'Client historique 2' }],
+      sales: [], debts: []
+    } });
+    const minimal = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(minimal.data.status, 'preview_ready');
+    for (const table of ['payments', 'purchases', 'expenses', 'products']) {
+      assert.equal(minimal.data.tables[table].count, 0);
+      assert.equal(minimal.data.tables[table].invalidRows, 0);
+    }
   });
 
 });
