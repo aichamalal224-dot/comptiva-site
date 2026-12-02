@@ -316,6 +316,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
     <button data-page="purchases">📦 &nbsp; Achats marchandises</button>
     <button data-page="expenses">💸 &nbsp; Dépenses</button>
     <button data-page="reminders">✉ &nbsp; Rappels</button>
+    <button data-page="multi-store">🏪 &nbsp; Patron / vendeurs</button>
     <button data-page="subscription">💳 &nbsp; Abonnement</button>
     <button data-page="creator" id="creatorNav" class="hidden">🛡️ &nbsp; Espace Créateur</button>
   </nav>
@@ -455,6 +456,39 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       <div class="card" id="legacyAdminDemo" style="margin-top:14px"><h3>Zone de gestion — démonstration locale</h3><p>Configure les coordonnées affichées et vérifie les demandes sur cet appareil. Cette zone n’est pas protégée par un vrai compte administrateur : ne publie pas de vraies coordonnées avant d’avoir mis en place une connexion sécurisée.</p><div class="formgrid"><div class="field"><label for="adminOmNumber">Numéro Orange Money à afficher</label><input id="adminOmNumber" maxlength="30" placeholder="Numéro du bénéficiaire"></div><div class="field"><label for="adminOmName">Nom du bénéficiaire</label><input id="adminOmName" maxlength="80" placeholder="Nom affiché dans Orange Money"></div></div><div class="formactions"><button class="primary" onclick="savePaymentSettings()">Enregistrer les coordonnées</button></div><h3 style="margin-top:20px">Demandes à vérifier</h3><div id="adminPaymentRequests"></div></div>
       <div class="notice" style="margin-top:14px"><b>Protection de tes données :</b> l’expiration de l’abonnement ne supprime jamais les ventes, les dettes, les remboursements ou le stock. Dans cette démonstration, les données restent toutefois enregistrées uniquement dans le navigateur de cet appareil. Pour un vrai service multi-appareils, il faudra une base de données sécurisée sur un serveur et des sauvegardes.</div>
     </section>
+    <section id="page-multi-store" class="hidden">
+      <div class="pagehead"><div><h2>Patron, vendeurs et magasins</h2><p>Gestion des magasins et invitations vendeurs reliées à Firebase.</p></div><button class="soft" type="button" onclick="comptivaMultiStoreRefresh()">↻ Actualiser</button></div>
+      <div id="multiStoreStatus" class="notice" role="status">Chargement de votre organisation…</div>
+      <div id="multiStoreSetup" class="card">
+        <h3>Créer l’espace de votre entreprise</h3>
+        <p>Cette opération crée une organisation COMPTIVA et son magasin principal, sans déplacer ni modifier vos anciennes données.</p>
+        <div class="field"><label for="multiStoreBusinessName">Nom de l’entreprise</label><input id="multiStoreBusinessName" maxlength="80" placeholder="Nom de votre commerce"></div>
+        <div class="formactions"><button class="primary" type="button" onclick="comptivaCreateOrganization()">Créer mon espace patron</button></div>
+      </div>
+      <div id="multiStoreOwnerPanel" class="hidden">
+        <div class="card"><h3>Mes magasins</h3><div id="multiStoreList"></div>
+          <div class="formgrid" style="margin-top:14px"><div class="field"><label for="multiStoreNewStoreName">Nom du nouveau magasin</label><input id="multiStoreNewStoreName" maxlength="80" placeholder="Ex. Boutique Matam"></div></div>
+          <div class="formactions"><button class="primary" type="button" onclick="comptivaCreateStore()">+ Ajouter un magasin</button></div>
+        </div>
+        <div class="card" style="margin-top:14px"><h3>Inviter un vendeur</h3>
+          <p>Le vendeur doit d’abord créer son propre compte COMPTIVA et vous communiquer son UID Firebase. Ne partagez jamais votre mot de passe.</p>
+          <div class="field"><label for="multiStoreSellerUid">UID Firebase du vendeur</label><input id="multiStoreSellerUid" maxlength="128" placeholder="UID du compte personnel du vendeur"></div>
+          <div class="field" style="margin-top:12px"><label>Magasins autorisés</label><div id="multiStoreAssignments"></div></div>
+          <div class="formactions"><button class="primary" type="button" onclick="comptivaInviteSeller()">Envoyer l’invitation</button></div>
+        </div>
+        <div class="card" style="margin-top:14px"><h3>Vendeurs et affectations</h3><div id="multiStoreMembers"></div></div>
+      </div>
+      <div id="multiStoreSellerPanel" class="hidden">
+        <div class="card"><h3 id="multiStoreSellerOrg">Organisation</h3><p id="multiStoreSellerStatus"></p><div id="multiStoreSellerStores"></div>
+          <button id="multiStoreAcceptButton" class="primary hidden" type="button" onclick="comptivaAcceptSellerInvitation()">Accepter l’invitation</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>Rejoindre une organisation comme vendeur</h3><p>Connectez-vous avec votre compte personnel, puis saisissez le code d’organisation communiqué par votre patron.</p>
+        <div class="field"><label for="multiStoreOrgCode">Code de l’organisation</label><input id="multiStoreOrgCode" maxlength="128" placeholder="Code communiqué par le patron"></div>
+        <div class="formactions"><button class="soft" type="button" onclick="comptivaLoadSellerInvitation()">Vérifier mon invitation</button></div>
+      </div>
+      <div class="notice" style="margin-top:14px">Cette première intégration gère l’organisation, les magasins, les invitations et l’acceptation sécurisée. Les ventes, le stock partagé, les transferts et la présence en direct doivent encore être raccordés aux opérations métier avant d’activer les vendeurs pour travailler.</div>
+    </section>
     <section id="page-creator" class="hidden">
       <div class="pagehead"><div><h2>🛡️ Espace Créateur COMPTIVA</h2><p>Vue réservée au compte propriétaire de la plateforme.</p></div><button class="soft" onclick="loadCreatorDirectory();loadCreatorPublicAds()">↻ Actualiser</button></div>
       <div class="notice">Accès réservé au compte Créateur autorisé. Le répertoire des commerçants et l’état des essais/abonnements sont consultés séparément. Les paiements Mobile Money ne sont pas encore connectés.</div>
@@ -477,6 +511,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
   <button onclick="navigate('payments');toggleMobileMore(false)">↻ Remboursements</button>
   <button onclick="navigate('purchases');toggleMobileMore(false)">📦 Achats</button>
   <button onclick="navigate('expenses');toggleMobileMore(false)">💸 Dépenses</button>
+  <button onclick="navigate('multi-store');toggleMobileMore(false)">🏪 Patron / vendeurs</button>
   <button onclick="navigate('subscription');toggleMobileMore(false)">💳 Abonnement</button>
   <div class="mobile-tools" aria-label="Langue et impression">
     <label for="mobileAppLanguage">🌐 Langue</label>
@@ -493,8 +528,9 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
   <button data-page="reminders"><b>✉</b>Rappels</button>
   <button type="button" id="mobileMoreButton" onclick="toggleMobileMore()"><b>＋</b>Plus</button>
 </nav>
-<!-- Modèle métier multi-magasins : helpers chargés, non activés dans les flux métier à ce stade. -->
+<!-- Modèle métier multi-magasins et interface patron/vendeur reliés à Firebase. -->
 <script src="multi-store-model.js"></script>
+<script src="multi-store-app.js"></script>
 <!-- Firebase SDK : chargement séquentiel avec secours CDN et délais bornés -->
 <script>
 (function(){
@@ -648,7 +684,7 @@ function paidFor(debtId){const matches=(Array.isArray(db.debts)?db.debts:[]).fil
 function balance(d){const ledger=debtLedger(d);return ledger.valid?ledger.remaining:NaN}
 function status(d){let b=balance(d),label=d.cancelledAt?'Annulée':!Number.isFinite(b)||b<0?'À vérifier':b===0?'Soldé':d.due&&d.due<dayKey(new Date())?'En retard':'En cours',kind=label==='Soldé'?'paid':label==='En retard'||label==='À vérifier'?'overdue':'pending';return '<span class="pill '+kind+'">'+label+'</span>'}
 function flash(msg,duration=3200){let el=document.getElementById('flash');if(!el)return;el.textContent=msg;el.classList.remove('hidden');clearTimeout(window.comptivaFlashTimer);window.comptivaFlashTimer=setTimeout(()=>el.classList.add('hidden'),duration)}
-function navigate(page){if(page==='creator'&&!krediIsCreator()){flash('Accès réservé au compte Créateur.');return}document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.add('hidden'));let p=document.getElementById('page-'+page);if(p)p.classList.remove('hidden');let titles={dashboard:'Tableau de bord',sales:'Ventes',reports:'Chiffres de la boutique',clients:'Clients',debts:'Dettes',payments:'Remboursements',purchases:'Achats de marchandises',expenses:'Dépenses',stock:'Gestion du stock',reminders:'Rappels',subscription:'Abonnement',form:document.getElementById('formTitle').textContent};document.getElementById('topTitle').textContent=titles[page]||'Comptiva';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='clients')renderClients();if(page==='debts')renderDebts();if(page==='payments')renderPayments();if(page==='reminders')renderReminderOptions();if(page==='reports')renderReports();if(page==='sales')renderSales();if(page==='stock')renderStock();if(page==='purchases')renderPurchases();if(page==='expenses')renderExpenses();if(page==='subscription')renderSubscription();if(page==='creator')loadCreatorDirectory();window.scrollTo(0,0)}
+function navigate(page){if(page==='creator'&&!krediIsCreator()){flash('Accès réservé au compte Créateur.');return}document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.add('hidden'));let p=document.getElementById('page-'+page);if(p)p.classList.remove('hidden');let titles={dashboard:'Tableau de bord',sales:'Ventes',reports:'Chiffres de la boutique',clients:'Clients',debts:'Dettes',payments:'Remboursements',purchases:'Achats de marchandises',expenses:'Dépenses',stock:'Gestion du stock',reminders:'Rappels',subscription:'Abonnement','multi-store':'Patron / vendeurs',form:document.getElementById('formTitle').textContent};document.getElementById('topTitle').textContent=titles[page]||'Comptiva';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='clients')renderClients();if(page==='debts')renderDebts();if(page==='payments')renderPayments();if(page==='reminders')renderReminderOptions();if(page==='reports')renderReports();if(page==='sales')renderSales();if(page==='stock')renderStock();if(page==='purchases')renderPurchases();if(page==='expenses')renderExpenses();if(page==='subscription')renderSubscription();if(page==='multi-store')window.comptivaMultiStoreRefresh&&window.comptivaMultiStoreRefresh();if(page==='creator')loadCreatorDirectory();window.scrollTo(0,0)}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
 function table(headers,rows){if(!rows.length)return '<div class="empty">Aucune donnée pour le moment. Ajoutez un premier élément pour commencer.</div>';return '<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'}
 function renderAll(){
@@ -1546,7 +1582,7 @@ async function krediInitFirebase(){try{
       krediStatus('Compte connecté. Firestore est indisponible : vos données restent sur cet appareil et ne sont pas encore synchronisées.');
       return;
     }
-    if(krediIsCreator()){loadCreatorDirectory();loadCreatorPublicAds()}else{krediTrackMerchant(activeUser);krediLoadMerchantSubscription();}
+    if(krediIsCreator()){loadCreatorDirectory();loadCreatorPublicAds()}else{krediTrackMerchant(activeUser);krediLoadMerchantSubscription();}if(window.comptivaMultiStoreRefresh)window.comptivaMultiStoreRefresh();
     krediStatus('Compte connecté. Vérification des données en ligne…');
     const activeUid=activeUser.uid;
     const ref=krediStore.collection('users').doc(activeUid).collection('comptivaData').doc('main');
