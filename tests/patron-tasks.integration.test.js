@@ -714,8 +714,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       assert.equal(validPreview.data.tables[table].invalidRows, 0, table);
       assert.equal(validPreview.data.tables[table].collisions, 0, table);
     }
-    assert.equal((await legacyRef.get()).data().db.sales.length, 1);
+    assert.equal((await legacyRef.get()).data().db.sales.length, 2);
     assert.equal((await org.collection('stores').doc('store-a').collection('sales').doc('valid-credit-sale').get()).exists, false);
+    assert.equal((await org.collection('stores').doc('store-a').collection('sales').doc('legacy-partial-credit-sale').get()).exists, false);
 
     // Les liens financiers cassés doivent bloquer la migration avant toute écriture.
     const invalidCases = [
