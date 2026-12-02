@@ -62,7 +62,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       storeIds: ['store-a'], permissions: ['store:read']
     });
     await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
-      uid: ownerUid, status: 'paid',
+      uid: ownerUid, status: 'paid', multiStoreEnabled: true,
       paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
     });
   });
@@ -512,6 +512,12 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
     await login(ownerUid);
     const createStore = callable('createOrganizationStore');
+    const subscriptionRef = adminDb.collection('merchantSubscriptions').doc(ownerUid);
+    await subscriptionRef.update({ multiStoreEnabled: false });
+    await assert.rejects(createStore({ orgId, name: 'Magasin sans droit' }),
+      error => error.code === 'functions/permission-denied');
+    assert.equal((await stores.where('status', '==', 'active').get()).size, activeStores.size);
+    await subscriptionRef.update({ multiStoreEnabled: true });
     const created = await createStore({ orgId, name: 'Boutique supplémentaire' });
     assert.equal(created.data.ok, true);
     assert.equal(created.data.storeCount, activeStores.size + 1);
