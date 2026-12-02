@@ -1174,27 +1174,24 @@ describe('COMPTIVA financial referential integrity parity', function () {
   });
 
 
-  it('enforces a hard maximum of five stores using an atomic organization counter', async () => {
+  it('blocks direct client writes to the organization counter and additional stores', async () => {
     const ownerUid = 'store-cap-owner', orgId = ownerUid;
     await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
     const owner = testEnv.authenticatedContext(ownerUid).firestore();
     const orgRef = doc(owner, 'organizations/' + orgId);
     const bootstrap = writeBatch(owner);
     bootstrap.set(orgRef, { ownerUid, name: 'Boutiques', status: 'active', storeCount: 1 });
-    bootstrap.set(doc(owner, 'organizations/' + orgId + '/stores/store-1'), { name: 'Magasin 1' });
+    bootstrap.set(doc(owner, 'organizations/' + orgId + '/stores/store-1'), { name: 'Magasin principal', status: 'active' });
     await assertSucceeds(bootstrap.commit());
-    for (let count = 2; count <= 5; count++) {
-      const storeRef = doc(owner, 'organizations/' + orgId + '/stores/store-' + count);
-      await assertSucceeds(runTransaction(owner, async tx => {
-        const snap = await tx.get(orgRef);
-        tx.update(orgRef, { storeCount: snap.data().storeCount + 1 });
-        tx.set(storeRef, { name: 'Magasin ' + count });
-      }));
-    }
+
+    await assertFails(updateDoc(orgRef, { storeCount: 2 }));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-2'), {
+      name: 'Magasin 2', status: 'active'
+    }));
     await assertFails(runTransaction(owner, async tx => {
       const snap = await tx.get(orgRef);
       tx.update(orgRef, { storeCount: snap.data().storeCount + 1 });
-      tx.set(doc(owner, 'organizations/' + orgId + '/stores/store-6'), { name: 'Magasin 6' });
+      tx.set(doc(owner, 'organizations/' + orgId + '/stores/store-2'), { name: 'Magasin 2', status: 'active' });
     }));
   });
 
