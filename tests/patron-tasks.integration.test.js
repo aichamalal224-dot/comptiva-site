@@ -689,9 +689,14 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await legacyRef.set({ db: {
       clients: [{ id: 'valid-client', name: 'Client valide' }],
       products: [{ id: 'valid-product', name: 'Produit valide', quantity: 8, purchasePrice: 40, salePrice: 60, alertAt: 2 }],
-      sales: [{ id: 'valid-credit-sale', saleType: 'credit', clientId: 'valid-client',
-        stockProductId: 'valid-product', total: 100, quantity: 2, unitPrice: 50,
-        paidAmount: 0, creditAmount: 100, date: '2026-12-01' }],
+      sales: [
+        { id: 'valid-credit-sale', saleType: 'credit', clientId: 'valid-client',
+          stockProductId: 'valid-product', total: 100, quantity: 2, unitPrice: 50,
+          paidAmount: 0, creditAmount: 100, date: '2026-12-01' },
+        // Ancien enregistrement sans saleType : le reliquat payé doit être calculé depuis creditAmount.
+        { id: 'legacy-partial-credit-sale', clientId: 'valid-client', stockProductId: 'valid-product',
+          total: 100, quantity: 2, unitPrice: 50, creditAmount: 40, date: '2026-12-01' }
+      ],
       debts: [{ id: 'valid-debt', clientId: 'valid-client', saleId: 'valid-credit-sale',
         amount: 100, date: '2026-12-01', due: '2026-12-15' }],
       payments: [{ id: 'valid-payment', debtId: 'valid-debt', amount: 25,
@@ -705,7 +710,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.deepEqual(validPreview.data.blockers, []);
     assert.equal(validPreview.data.writable, false);
     for (const table of ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products']) {
-      assert.equal(validPreview.data.tables[table].count, 1, table);
+      assert.equal(validPreview.data.tables[table].count, table === 'sales' ? 2 : 1, table);
       assert.equal(validPreview.data.tables[table].invalidRows, 0, table);
       assert.equal(validPreview.data.tables[table].collisions, 0, table);
     }
