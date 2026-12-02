@@ -182,14 +182,43 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
   // Clé globale à l'organisation : empêche le même encaissement d'être rejoué
   // depuis deux magasins différents avec deux documents de paiement distincts.
   const idemRef=paymentActor.orgRef.collection('paymentIdempotency').doc(idempotencyKey);
+  const historyQuery=db.collectionGroup('payments')
+    .where('organizationId','==',orgId).where('debtId','==',debtId);
   await db.runTransaction(async tx=>{
-    const [debtSnap,paymentSnap,idemSnap]=await Promise.all([tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef)]);
+    const [debtSnap,paymentSnap,idemSnap,historySnap]=await Promise.all([
+      tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef),tx.get(historyQuery)
+    ]);
     if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
     if(paymentSnap.exists||idemSnap.exists) fail('already-exists','Ce remboursement a déjà été enregistré.');
     const debt=debtSnap.data();
-    if(debt.organizationId!==orgId||debt.storeId!==debtStoreId||!positiveInt(debt.amount)) fail('failed-precondition','Dette invalide.');
-    const paid=Number.isSafeInteger(debt.paidAmount)?debt.paidAmount:0;
-    if(paid<0||paid>debt.amount) fail('failed-precondition','Historique de dette incohérent.');
+    if(debt.organizationId!==orgId||debt.storeId!==debtStoreId||
+       !safeId(debt.clientId)||!positiveInt(debt.amount)) fail('failed-precondition','Dette invalide.');
+    // Le solde est recalculé à partir de tous les paiements des magasins de
+    // l'organisation. Ne jamais supposer paidAmount=0 si le registre existe.
+    const seenIds=new Set(),seenKeys=new Set();
+    let paid=0;
+    for(const paymentDoc of historySnap.docs){
+      const prior=paymentDoc.data(),priorStoreId=paymentDoc.ref.parent.parent&&paymentDoc.ref.parent.parent.id;
+      if(prior.organizationId!==orgId||prior.debtId!==debtId||
+         prior.clientId!==debt.clientId||(prior.debtStoreId||prior.storeId)!==debtStoreId||
+         !safeId(prior.storeId)||prior.storeId!==priorStoreId||
+         !safeId(prior.id)||seenIds.has(prior.id)||
+         !safeId(prior.idempotencyKey)||seenKeys.has(prior.idempotencyKey)||
+         !positiveInt(prior.amount)||!safeId(prior.createdBy)||
+         prior.status==='reversed'||prior.reversedAt!==undefined||prior.reversalId!==undefined){
+        fail('failed-precondition','Historique des remboursements invalide : vérification nécessaire.');
+      }
+      seenIds.add(prior.id);seenKeys.add(prior.idempotencyKey);
+      paid+=prior.amount;
+      if(!Number.isSafeInteger(paid)||paid>debt.amount)
+        fail('failed-precondition','Les remboursements enregistrés dépassent le montant de la dette.');
+    }
+    if((debt.paidAmount!==undefined&&(!Number.isSafeInteger(debt.paidAmount)||debt.paidAmount!==paid))||
+       (debt.remaining!==undefined&&(!Number.isSafeInteger(debt.remaining)||debt.remaining!==debt.amount-paid))){
+      fail('failed-precondition','Le solde de la dette ne correspond pas à son historique de remboursements.');
+    }
+    if(seenIds.has(paymentId)||seenKeys.has(idempotencyKey))
+      fail('already-exists','Ce remboursement figure déjà dans l’historique.');
     const remaining=debt.amount-paid;
     if(amount>remaining) fail('failed-precondition','Le remboursement dépasse le solde restant.');
     const paidAfter=paid+amount, remainingAfter=debt.amount-paidAfter;
