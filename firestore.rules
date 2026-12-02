@@ -110,8 +110,14 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'status', 'createdAt'])
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.status == 'active'
+        && request.resource.data.storeCount == 1
         && (isCreator() || hasActiveSubscription(request.auth.uid));
-      allow update, delete: if canManageOrganization(orgId);
+      allow update: if canManageOrganization(orgId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['storeCount'])
+        && resource.data.storeCount is int
+        && request.resource.data.storeCount == resource.data.storeCount + 1
+        && request.resource.data.storeCount <= 5;
+      allow delete: if false;
 
       match /members/{memberUid} {
         allow get: if isOrganizationOwner(orgId)
@@ -143,7 +149,20 @@ service cloud.firestore {
       match /stores/{storeId} {
         allow get: if canAccessStore(orgId, storeId);
         allow list: if isOrganizationOwner(orgId);
-        allow create, update, delete: if canManageOrganization(orgId);
+        allow create: if (
+          (!exists(organizationPath(orgId))
+            && signedIn() && request.auth.uid == orgId
+            && getAfter(organizationPath(orgId)).data.ownerUid == request.auth.uid
+            && getAfter(organizationPath(orgId)).data.storeCount == 1
+            && (isCreator() || hasActiveSubscription(request.auth.uid)))
+          || (canManageOrganization(orgId)
+            && get(organizationPath(orgId)).data.storeCount is int
+            && get(organizationPath(orgId)).data.storeCount < 5
+            && getAfter(organizationPath(orgId)).data.storeCount
+              == get(organizationPath(orgId)).data.storeCount + 1)
+        );
+        allow update: if canManageOrganization(orgId);
+        allow delete: if false;
 
         match /products/{productId} {
           // Les vendeurs ne reçoivent que les documents opérationnels par ID.
