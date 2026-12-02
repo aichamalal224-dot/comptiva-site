@@ -20,12 +20,19 @@
       '</tbody></table></div>':'<div class="empty">Aucun magasin enregistré pour le moment.</div>';
     const choices=$('multiStoreAssignments');
     if(choices)choices.innerHTML=stores.map(s=>'<label style="display:flex;gap:8px;align-items:center;margin:7px 0"><input type="checkbox" value="'+esc(s.id)+'"> '+esc(s.name||s.id)+'</label>').join('')||'<span class="footer">Créez un magasin avant d’inviter un vendeur.</span>';
+    const taskStore=$('multiStoreTaskStore');if(taskStore)taskStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');
+    refreshTaskSellerChoices();
+  }
+  function refreshTaskSellerChoices(){
+    const node=$('multiStoreTaskSeller');if(!node)return;
+    node.innerHTML='<option value="">Choisir un vendeur actif</option>'+members.filter(m=>m.status==='active').map(m=>'<option value="'+esc(m.uid)+'">'+esc([m.firstName,m.lastName].filter(Boolean).join(' ')||m.uid)+'</option>').join('');
   }
   function memberRows(){
     const node=$('multiStoreMembers');if(!node)return;
     node.innerHTML=members.length?'<div class="table-wrap"><table><thead><tr><th>Vendeur</th><th>Adhésion</th><th>Présence (3 min)</th><th>Magasins affectés</th></tr></thead><tbody>'+
       members.map(m=>{const seen=m.lastSeenAt&&typeof m.lastSeenAt.toMillis==='function'?m.lastSeenAt.toMillis():0;const online=m.status==='active'&&m.online===true&&seen>0&&(Date.now()-seen)<180000;return '<tr><td>'+esc([m.firstName,m.lastName].filter(Boolean).join(' ')||'Nom non renseigné')+'<div class="footer"><code>'+esc(m.uid)+'</code></div></td><td>'+esc(m.status)+'</td><td><span class="pill '+(online?'paid':'pending')+'">'+(online?'En ligne':'Hors ligne')+'</span><div class="footer">'+(seen?'Dernière activité : '+esc(new Date(seen).toLocaleString('fr-FR')):'Aucune activité reçue')+'</div></td><td>'+esc((m.storeIds||[]).map(id=>(stores.find(s=>s.id===id)||{}).name||id).join(', '))+'</td></tr>'}).join('')+
       '</tbody></table></div>':'<div class="empty">Aucun vendeur invité pour le moment.</div>';
+    refreshTaskSellerChoices();
   }
   async function loadOwner(){
     if(sellerPresenceTicker){clearInterval(sellerPresenceTicker);sellerPresenceTicker=null;}
@@ -122,6 +129,20 @@
     if(!response.ok||payload.error)throw new Error(payload.error?.message||'Service de commandes indisponible.');
     return payload.result||{};
   }
+  window.comptivaCreatePatronTask=async function(){
+    if(!ready()||!owner())return status('Seul le patron connecté peut attribuer une commande.',true);
+    const storeId=$('multiStoreTaskStore')?.value,assignedSellerUid=$('multiStoreTaskSeller')?.value;
+    const title=$('multiStoreTaskTitle')?.value.trim(),description=$('multiStoreTaskDescription')?.value.trim()||'';
+    if(!storeId||!assignedSellerUid||!title)return status('Choisissez un magasin, un vendeur actif et indiquez la tâche.',true);
+    const orderId='task_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    const idempotencyKey='create_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    try{
+      await callComptivaTaskFunction('createPatronTask',{orgId:organization.id,orderId,idempotencyKey,storeId,assignedSellerUid,title,description});
+      $('multiStoreTaskTitle').value='';$('multiStoreTaskDescription').value='';
+      status('Commande attribuée. Le vendeur la verra dans son espace après actualisation.');
+      await window.comptivaLoadPatronDashboard();
+    }catch(error){status('Commande non créée : '+(error.message||error),true);}
+  };
   window.comptivaLoadSellerPatronTasks=async function(orgId){
     const node=$('multiStoreSellerTasks');if(!node)return;
     node.textContent='Chargement des commandes…';
