@@ -299,7 +299,7 @@ exports.getSellerPatronTasks = onCall({ region: REGION }, async function(request
   }
   const ordersSnap = await orgRef.collection('orders')
     .where('assignedSellerUid', '==', uid).limit(100).get();
-  return { orders: ordersSnap.docs.map(doc => {
+  return { ordersTruncated: ordersSnap.size === 100, orders: ordersSnap.docs.map(doc => {
     const o = doc.data() || {};
     if (o.workflowType !== 'patron_task' || !activeStoreIds.has(o.storeId)) return null;
     return { id: doc.id, storeId: o.storeId, title: o.title || '',
@@ -432,7 +432,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
   }));
   const orders=ordersSnap.docs.map(doc=>{const o=doc.data()||{};return {id:doc.id,storeId:o.storeId||'',assignedSellerUid:o.assignedSellerUid||'',title:o.title||'',description:o.description||'',status:o.status||'unknown',createdBy:o.createdBy||'',createdAt:o.createdAt&&typeof o.createdAt.toMillis==='function'?new Date(o.createdAt.toMillis()).toISOString():null,updatedAt:o.updatedAt&&typeof o.updatedAt.toMillis==='function'?new Date(o.updatedAt.toMillis()).toISOString():null};}).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
-  return {organizationId:orgId,generatedAt:nowIso(),stores,sellers,orders,
+  return {organizationId:orgId,generatedAt:nowIso(),stores,sellers,orders,ordersTruncated:ordersSnap.size===100,
     sellerTotals:{total:sellers.length,active:sellers.filter(s=>s.status==='active').length,
       online:sellers.filter(s=>s.online).length},
     migration:{status:legacyDataDetected?'legacy_data_pending':
