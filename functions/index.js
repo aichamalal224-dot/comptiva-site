@@ -63,12 +63,14 @@ exports.createStockTransfer = onCall({ region: REGION }, async function(request)
       fromStoreId===toStoreId||!nonNegativeQty(qty)||qty<=0) fail('invalid-argument','Données de transfert invalides.');
   const actor=await actorFor.call(request,orgId,fromStoreId,'transfers:create');
   if(actor.role!=='owner') fail('permission-denied','Seul le patron peut créer un transfert.');
-  const destination=await actor.orgRef.collection('stores').doc(toStoreId).get();
-  if(!destination.exists) fail('not-found','Magasin destinataire introuvable.');
+  const destinationRef=actor.orgRef.collection('stores').doc(toStoreId);
   const ref=actor.orgRef.collection('transfers').doc(transferId);
   await db.runTransaction(async tx=>{
-    const existing=await tx.get(ref);
+    const [existing,destination]=await Promise.all([tx.get(ref),tx.get(destinationRef)]);
     if(existing.exists) fail('already-exists','Ce transfert existe déjà.');
+    if(!destination.exists || destination.data().status!=='active') {
+      fail('failed-precondition','Le magasin destinataire est introuvable ou inactif.');
+    }
     tx.create(ref,{id:transferId,idempotencyKey,organizationId:orgId,fromStoreId,toStoreId,productId,
       quantity:qty,accountedQuantity:0,acceptedQuantity:0,refusedQuantity:0,damagedQuantity:0,
       status:'pending_dispatch',createdBy:actor.uid,createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
