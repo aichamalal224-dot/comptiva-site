@@ -96,13 +96,16 @@ service cloud.firestore {
           allow create, update, delete: if canManageOrganization(orgId);
         }
         match /productFinance/{productId} {
-          allow read, write: if isOrganizationOwner(orgId);
+          allow read: if isOrganizationOwner(orgId);
+          allow write: if canManageOrganization(orgId);
         }
         match /purchases/{purchaseId} {
-          allow read, write: if isOrganizationOwner(orgId);
+          allow read: if isOrganizationOwner(orgId);
+          allow write: if canManageOrganization(orgId);
         }
         match /expenses/{expenseId} {
-          allow read, write: if isOrganizationOwner(orgId);
+          allow read: if isOrganizationOwner(orgId);
+          allow write: if canManageOrganization(orgId);
         }
       }
     }
