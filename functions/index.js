@@ -204,8 +204,12 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
     db.collection('users').doc(uid).collection('comptivaData').doc('main').get()
   ]);
   const legacyDb=legacySnap.exists&&legacySnap.data()&&legacySnap.data().db;
+  // Détecter toutes les familles métier historiques, pas seulement celles
+  // affichées sur le tableau de bord : les clients, achats et dépenses doivent
+  // aussi être migrés avant de considérer le compte comme raccordé.
   const legacyDataDetected=!!(legacyDb&&typeof legacyDb==='object'&&
-    ['sales','debts','payments','products'].some(key=>Array.isArray(legacyDb[key])&&legacyDb[key].length>0));
+    ['clients','sales','debts','payments','products','purchases','expenses']
+      .some(key=>Array.isArray(legacyDb[key])&&legacyDb[key].length>0));
   const stores=await Promise.all(storesSnap.docs.map(async doc=>{
     const base=doc.ref;
     const [sales,debts,payments,products]=await Promise.all([
@@ -219,7 +223,8 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
   }));
   return {organizationId:orgId,generatedAt:nowIso(),stores,
-    migration:{status:legacyDataDetected?'legacy_data_pending':(stores.length?'multi_store_data':'no_store_data'),
+    migration:{status:legacyDataDetected?'legacy_data_pending':
+        (stores.some(s=>s.salesCount||s.debtCount||s.repaymentsTotal||s.productCount)?'multi_store_data':'no_store_data'),
       legacyDataDetected,message:legacyDataDetected?
         'Des données historiques existent encore dans le compte principal ; elles ne sont pas incluses dans ces totaux tant que la migration contrôlée n’est pas effectuée.':
         'Aucune donnée historique détectée dans le document principal.'},
