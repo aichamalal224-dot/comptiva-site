@@ -229,16 +229,12 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(setDoc(doc(suspendedDb, 'users/merchant-suspended/comptivaData/main'), { db: { clients: [] } }));
   });
 
-  it('allows a merchant to create one valid 14-day trial but not extend or edit it', async () => {
+  it('requires server-side creation for merchant trials and rejects all direct client creation', async () => {
     const db = testEnv.authenticatedContext('merchant-a').firestore();
     const validEnd = Timestamp.fromMillis(Date.now() + 13 * 86400000);
-    await assertSucceeds(setDoc(doc(db, 'merchantSubscriptions/merchant-a'), {
-      uid: 'merchant-a',
-      status: 'trial',
-      trialStart: serverTimestamp(),
-      trialEnd: validEnd,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+    await assertFails(setDoc(doc(db, 'merchantSubscriptions/merchant-a'), {
+      uid: 'merchant-a', status: 'trial', trialStart: serverTimestamp(),
+      trialEnd: validEnd, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
     }));
     await assertFails(updateDoc(doc(db, 'merchantSubscriptions/merchant-a'), {
       trialEnd: Timestamp.fromMillis(Date.now() + 20 * 86400000)
@@ -246,15 +242,11 @@ describe('COMPTIVA Firestore security rules', function () {
 
     const overlongDb = testEnv.authenticatedContext('merchant-b').firestore();
     await assertFails(setDoc(doc(overlongDb, 'merchantSubscriptions/merchant-b'), {
-      uid: 'merchant-b',
-      status: 'trial',
-      trialStart: serverTimestamp(),
+      uid: 'merchant-b', status: 'trial', trialStart: serverTimestamp(),
       trialEnd: Timestamp.fromMillis(Date.now() + 15 * 86400000),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp()
     }));
   });
-
   it('restricts merchantDirectory updates to the owner and keeps reads for the Creator', async () => {
     const merchantDb = testEnv.authenticatedContext('merchant-a').firestore();
     const otherDb = testEnv.authenticatedContext('merchant-b').firestore();
