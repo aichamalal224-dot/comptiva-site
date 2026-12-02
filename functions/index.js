@@ -65,15 +65,19 @@ exports.createStockTransfer = onCall({ region: REGION }, async function(request)
   if(actor.role!=='owner') fail('permission-denied','Seul le patron peut créer un transfert.');
   const destinationRef=actor.orgRef.collection('stores').doc(toStoreId);
   const ref=actor.orgRef.collection('transfers').doc(transferId);
+  // La clé est unique à l'organisation, pas seulement au document de transfert :
+  // une répétition réseau ne peut pas créer un second transfert avec un nouvel ID.
+  const idemRef=actor.orgRef.collection('transferIdempotency').doc(idempotencyKey);
   await db.runTransaction(async tx=>{
-    const [existing,destination]=await Promise.all([tx.get(ref),tx.get(destinationRef)]);
-    if(existing.exists) fail('already-exists','Ce transfert existe déjà.');
+    const [existing,destination,idem]=await Promise.all([tx.get(ref),tx.get(destinationRef),tx.get(idemRef)]);
+    if(existing.exists || idem.exists) fail('already-exists','Ce transfert ou sa clé d’idempotence existe déjà.');
     if(!destination.exists || destination.data().status!=='active') {
       fail('failed-precondition','Le magasin destinataire est introuvable ou inactif.');
     }
     tx.create(ref,{id:transferId,idempotencyKey,organizationId:orgId,fromStoreId,toStoreId,productId,
       quantity:qty,accountedQuantity:0,acceptedQuantity:0,refusedQuantity:0,damagedQuantity:0,
       status:'pending_dispatch',createdBy:actor.uid,createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
+    tx.create(idemRef,{transferId,fromStoreId,toStoreId,productId,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
   });
   return {ok:true,status:'pending_dispatch'};
 });
