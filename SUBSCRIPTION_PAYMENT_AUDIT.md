@@ -49,3 +49,23 @@ Le précédent constat disant que les statuts `active/paid` n'étaient pas lus �
 - Vérification des tests existants sur l'acceptation d'un statut `paid` avec UID correspondant et échéance valide, et sur le rejet des données payantes incohérentes.
 - Aucun test de paiement réel, webhook, émulateur Firestore, règles actives ou parcours multi-appareils n'a été exécuté.
 - Conclusion : abonnement payant et vérification des paiements **non validés pour la mise en production**.
+
+
+## Correction — échéance de l'essai calculée côté serveur (2 décembre 2026)
+
+Le calcul de la date de fin d'essai ne dépend plus de l'horloge du téléphone.
+
+- Une callable Firebase `startMerchantTrial` authentifie le commerçant et prend exclusivement l'UID du jeton Firebase.
+- La fonction vérifie l'existence de sa fiche dans `merchantDirectory`, puis crée atomiquement `merchantSubscriptions/{uid}`.
+- `trialStart` et `trialEnd` sont calculés côté serveur pour une durée exacte de 14 jours.
+- Si une fiche d'abonnement existe déjà (essai, abonnement payé, expiré ou suspendu), elle n'est jamais recréée ni prolongée.
+- Le navigateur ne crée plus directement le document d'abonnement. Les règles Firestore refusent désormais toute création client ; la création passe par la fonction de confiance.
+- L'interface relit la fiche depuis Firestore après l'appel et conserve les protections contre les réponses tardives lors d'un changement de compte.
+
+### Tests ajoutés
+- Firebase Emulator : création directe d'un essai par le client refusée par les règles.
+- Intégration Functions/Firestore Emulator : identité issue de la session malgré un UID falsifié dans le corps, dates serveur espacées de 14 jours, absence de prolongation au second appel et préservation d'un abonnement déjà payé.
+- Les tests ne constituent pas une activation réelle d'abonnement payant ni une vérification d'un paiement Orange Money/MTN.
+
+### État restant avant lancement
+La création serveur de l'essai est corrigée sur la branche de travail. Le parcours de paiement reste non opérationnel : les demandes de paiement demeurent locales à l'appareil et aucune API/webhook de prestataire n'est connecté. Ne pas activer un abonnement payant sur la seule base d'une demande ou d'une référence saisie par le commerçant.
