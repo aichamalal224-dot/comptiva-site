@@ -569,4 +569,27 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(dashboard.data.totals.salesTotal, 20000);
   });
 
+
+  it('previews legacy migration without changing source or destination data', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    const legacyRef = adminDb.collection('users').doc(ownerUid).collection('comptivaData').doc('main');
+    await legacyRef.set({ db: {
+      clients: [{ id: 'legacy-client', name: 'Client historique' }],
+      sales: [], debts: [], payments: [], purchases: [], expenses: [],
+      products: [{ id: 'legacy-product', name: 'Produit historique' }]
+    } });
+    await login(ownerUid);
+    const preview = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(preview.data.status, 'preview_ready');
+    assert.equal(preview.data.writable, false);
+    assert.equal(preview.data.tables.clients.count, 1);
+    assert.equal(preview.data.tables.products.count, 1);
+    assert.equal((await legacyRef.get()).data().db.clients.length, 1);
+    assert.equal((await org.collection('stores').doc('store-a').collection('clients').doc('legacy-client').get()).exists, false);
+    await org.collection('stores').doc('store-a').collection('clients').doc('legacy-client').set({ id: 'legacy-client' });
+    const blocked = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(blocked.data.status, 'blocked');
+    assert.ok(blocked.data.blockers.includes('clients:destination_id_collisions'));
+  });
+
 });
