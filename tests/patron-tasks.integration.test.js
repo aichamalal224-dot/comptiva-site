@@ -1,9 +1,11 @@
 const assert = require('node:assert/strict');
 const { initializeApp: initializeClientApp, deleteApp } = require('firebase/app');
-const { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signOut } = require('firebase/auth');
+const { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } = require('firebase/auth');
 const { getFunctions, connectFunctionsEmulator, httpsCallable } = require('firebase/functions');
-const { initializeApp: initializeAdminApp, deleteApp: deleteAdminApp } = require('../functions/node_modules/firebase-admin/app');
-const { getFirestore, Timestamp } = require('../functions/node_modules/firebase-admin/firestore');
+const { createRequire } = require('node:module');
+const functionsRequire = createRequire(require.resolve('../functions/package.json'));
+const { initializeApp: initializeAdminApp, deleteApp: deleteAdminApp } = functionsRequire('firebase-admin/app');
+const { getFirestore, Timestamp } = functionsRequire('firebase-admin/firestore');
 
 const projectId = 'demo-comptiva-patron-tasks';
 const region = 'europe-west9';
@@ -14,8 +16,14 @@ const orgId = 'it-org';
 let adminApp, adminDb, clientApp, clientAuth, functions;
 
 async function login(uid) {
+  const email = uid + '@comptiva.test';
   await signOut(clientAuth).catch(() => {});
-  await createUserWithEmailAndPassword(clientAuth, uid + '@comptiva.test', 'TestPass123!');
+  try {
+    await signInWithEmailAndPassword(clientAuth, email, 'TestPass123!');
+  } catch (error) {
+    if (error.code !== 'auth/user-not-found') throw error;
+    await createUserWithEmailAndPassword(clientAuth, email, 'TestPass123!');
+  }
 }
 
 function callable(name) {
