@@ -164,7 +164,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       store.collection('sales').doc(winnerId).delete(),
       productRef.delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+winnerId).delete(),
-      adminDb.doc(orgId+'/saleIdempotency/'+(winnerId==='sale-race-a'?'sale-race-key-a':'sale-race-key-b')).delete()
+      adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+(winnerId==='sale-race-a'?'sale-race-key-a':'sale-race-key-b')).delete()
     ]);
   });
 
