@@ -213,10 +213,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await create(transfer);
     const sent = await dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
     assert.equal(sent.data.status, 'in_transit');
-    await assert.rejects(
-      dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey }),
-      error => error.code === 'functions/already-exists' || error.code === 'functions/failed-precondition'
-    );
+    const dispatchRetry = await dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
+    assert.equal(dispatchRetry.data.status, 'in_transit');
+    assert.equal(dispatchRetry.data.alreadyApplied, true);
     let source = await org.collection('stores').doc('store-a').collection('products').doc('transfer-product').get();
     assert.equal(source.data().quantity, 15);
 
@@ -230,6 +229,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(transferDoc.data().accountedQuantity, 2);
     let destination = await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').get();
     assert.equal(destination.data().quantity, 6);
+    const receiptRetry = await receive({
+      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+      acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
+    });
+    assert.equal(receiptRetry.data.ok, true);
     await assert.rejects(
       receive({
         orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
