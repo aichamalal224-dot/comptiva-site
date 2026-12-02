@@ -1084,6 +1084,17 @@ describe('COMPTIVA financial referential integrity parity', function () {
     await assertFails(setDoc(doc(seller, 'organizations/' + orgId + '/members/' + sellerUid), {
       uid: sellerUid, role: 'owner', status: 'active', storeIds: ['store-a', 'store-b']
     }));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/members/attacker'), {
+      uid: 'attacker', role: 'owner', status: 'active', storeIds: ['store-a']
+    }));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/members/invalid-seller'), {
+      uid: 'invalid-seller', role: 'seller', status: 'active', storeIds: ['store-a'],
+      permissions: ['members:manage']
+    }));
+    await assertSucceeds(setDoc(doc(owner, 'organizations/' + orgId + '/members/new-seller'), {
+      uid: 'new-seller', role: 'seller', status: 'invited', storeIds: ['store-a'],
+      permissions: ['sales:read', 'sales:create']
+    }));
     await assertFails(getDoc(doc(otherSeller, 'organizations/' + orgId + '/stores/store-a')));
     await assertSucceeds(getDoc(doc(otherSeller, 'organizations/' + orgId + '/stores/store-b')));
     await assertSucceeds(getDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/productFinance/product-safe')));
