@@ -46,6 +46,7 @@
     refreshTaskSellerChoices();
   }
   async function loadOwner(){
+    window.comptivaSellerStoreMode=false;
     if(sellerPresenceTicker){clearInterval(sellerPresenceTicker);sellerPresenceTicker=null;}
     const orgRef=krediStore.collection('organizations').doc(krediUser.uid);
     const snap=await orgRef.get();
@@ -88,6 +89,7 @@
       }
     }
     stores=rows;
+    window.comptivaSellerStoreMode=member.status==='active';
     const salesStore=$('multiStoreSellerSalesStore');if(salesStore){salesStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(!salesStore.dataset.salesBound){salesStore.addEventListener('change',window.comptivaLoadSellerSaleCatalog);salesStore.dataset.salesBound='1';}}
     ['multiStoreSellerSalesProduct','multiStoreSellerSalesQuantity'].forEach(id=>{const n=$(id);if(n&&!n.dataset.totalBound){n.addEventListener('change',window.comptivaUpdateSellerSaleTotal);n.addEventListener('input',window.comptivaUpdateSellerSaleTotal);n.dataset.totalBound='1';}});
     ['multiStoreSellerRepaymentStore','multiStoreSellerRepaymentDebtStore'].forEach(id=>{const n=$(id);if(n)n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');});const receiveStore=$('multiStoreSellerReceiveStore');if(receiveStore){receiveStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(!receiveStore.dataset.transfersBound){receiveStore.addEventListener('change',window.comptivaLoadIncomingTransfers);receiveStore.dataset.transfersBound='1';}}const debtStore=$('multiStoreSellerRepaymentDebtStore');if(debtStore&&!debtStore.dataset.debtsBound){debtStore.addEventListener('change',()=>window.comptivaLoadOpenDebts('multiStoreSeller'));debtStore.dataset.debtsBound='1';}
