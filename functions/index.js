@@ -292,8 +292,8 @@ exports.transitionPatronTask = onCall({ region: REGION }, async function(request
   const idemRef = orgRef.collection('orderIdempotency').doc(idempotencyKey);
   const actorMemberRef = orgRef.collection('members').doc(actor.uid);
   await db.runTransaction(async tx => {
-    const [orderSnap, eventSnap, idemSnap, memberSnap] = await Promise.all([
-      tx.get(orderRef), tx.get(eventRef), tx.get(idemRef), tx.get(actorMemberRef)
+    const [orderSnap, eventSnap, idemSnap, memberSnap, storeSnap] = await Promise.all([
+      tx.get(orderRef), tx.get(eventRef), tx.get(idemRef), tx.get(actorMemberRef), tx.get(actor.storeRef)
     ]);
     if (!orderSnap.exists) fail('not-found', 'Commande introuvable.');
     if (eventSnap.exists || idemSnap.exists) fail('already-exists', 'Cette transition a déjà été traitée.');
@@ -308,6 +308,7 @@ exports.transitionPatronTask = onCall({ region: REGION }, async function(request
     const seller = !!member && member.uid === actor.uid && member.role === 'seller' &&
       member.status === 'active' && Array.isArray(member.storeIds) &&
       member.storeIds.includes(order.storeId);
+    if (!storeSnap.exists || storeSnap.data().status !== 'active') fail('failed-precondition', 'Magasin inactif.');
     if (!owner && !seller) fail('permission-denied', 'Adhésion active requise.');
     if (owner) {
       if (status !== 'cancelled' || ['completed', 'cancelled'].includes(order.status)) {
@@ -352,10 +353,11 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const active=(sub.status==='trial'&&sub.trialEnd&&sub.trialEnd.toMillis()>Date.now())||
     (['active','paid'].includes(sub.status)&&sub.paidUntil&&sub.paidUntil.toMillis()>Date.now());
   if(!active&&uid!=='ELopCSbMMrSTDEMCzNhchqonGci2') fail('permission-denied','Abonnement inactif.');
-  const [storesSnap,legacySnap,membersSnap]=await Promise.all([
+  const [storesSnap,legacySnap,membersSnap,ordersSnap]=await Promise.all([
     orgRef.collection('stores').get(),
     db.collection('users').doc(uid).collection('comptivaData').doc('main').get(),
-    orgRef.collection('members').get()
+    orgRef.collection('members').get(),
+    orgRef.collection('orders').where('workflowType','==','patron_task').limit(100).get()
   ]);
   const legacyDb=legacySnap.exists&&legacySnap.data()&&legacySnap.data().db;
   // Détecter toutes les familles métier historiques, pas seulement celles
@@ -389,7 +391,8 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       salesTotal:sum(sales,'total'),debtCount:debts.size,debtRemaining:sum(debts,'remaining'),
       repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
   }));
-  return {organizationId:orgId,generatedAt:nowIso(),stores,sellers,
+  const orders=ordersSnap.docs.map(doc=>{const o=doc.data()||{};return {id:doc.id,storeId:o.storeId||'',assignedSellerUid:o.assignedSellerUid||'',title:o.title||'',description:o.description||'',status:o.status||'unknown',createdBy:o.createdBy||'',createdAt:o.createdAt&&typeof o.createdAt.toMillis==='function'?new Date(o.createdAt.toMillis()).toISOString():null,updatedAt:o.updatedAt&&typeof o.updatedAt.toMillis==='function'?new Date(o.updatedAt.toMillis()).toISOString():null};}).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
+  return {organizationId:orgId,generatedAt:nowIso(),stores,sellers,orders,
     sellerTotals:{total:sellers.length,active:sellers.filter(s=>s.status==='active').length,
       online:sellers.filter(s=>s.online).length},
     migration:{status:legacyDataDetected?'legacy_data_pending':
