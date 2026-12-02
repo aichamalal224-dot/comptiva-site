@@ -1335,7 +1335,8 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
   }
   if (payment.debtId !== debt.id || payment.clientId !== debt.clientId ||
       payment.organizationId !== debt.organizationId ||
-      payment.storeId !== debt.storeId ||
+      (payment.debtStoreId || payment.storeId) !== debt.storeId ||
+      !nonEmptyString(payment.storeId) ||
       !Number.isSafeInteger(payment.amount) || payment.amount <= 0 ||
       !nonEmptyString(payment.idempotencyKey)) {
     return { valid: false, reason: 'invalid_payment_fields_or_reference' };
@@ -1356,7 +1357,8 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
     if (!isRecord(prior) || prior.debtId !== debt.id ||
         prior.clientId !== debt.clientId ||
         prior.organizationId !== debt.organizationId ||
-        prior.storeId !== debt.storeId ||
+        (prior.debtStoreId || prior.storeId) !== debt.storeId ||
+        !nonEmptyString(prior.storeId) ||
         !nonEmptyString(prior.id) || seen.has(prior.id) ||
         !nonEmptyString(prior.idempotencyKey) ||
         seenIdempotencyKeys.has(prior.idempotencyKey) ||
@@ -1382,7 +1384,7 @@ function validateDebtPayment(bundle, actorUid, debt, payment, existingPayments, 
           if (historicalActor.role !== 'seller' ||
               !['active', 'suspended'].includes(historicalActor.status) ||
               !Array.isArray(historicalActor.storeIds) ||
-              !historicalActor.storeIds.includes(debt.storeId)) return false;
+              !historicalActor.storeIds.includes(prior.storeId)) return false;
           const historicalPermissions = Array.isArray(historicalActor.permissions)
             ? historicalActor.permissions : SELLER_DEFAULT_ACTIONS;
           return SELLER_DEFAULT_ACTIONS.includes('payments:create') &&
@@ -1437,7 +1439,8 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
       debt.organizationId !== bundle?.organization?.id ||
       !nonEmptyString(debt.storeId) || !Number.isSafeInteger(debt.amount) || debt.amount <= 0 ||
       payment.debtId !== debt.id || payment.clientId !== debt.clientId ||
-      payment.organizationId !== debt.organizationId || payment.storeId !== debt.storeId ||
+      payment.organizationId !== debt.organizationId ||
+      (payment.debtStoreId || payment.storeId) !== debt.storeId || !nonEmptyString(payment.storeId) ||
       !nonEmptyString(payment.id) || !nonEmptyString(payment.idempotencyKey) ||
       !Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > debt.amount ||
       !nonEmptyString(payment.createdBy) || !isValidIsoTimestamp(payment.createdAt) ||
@@ -1469,7 +1472,7 @@ function validateDebtPaymentReversal(bundle, actorUid, debt, payment, reversal, 
       return member.uid === bundle.organization.ownerUid;
     }
     if (member.role !== 'seller' ||
-        !Array.isArray(member.storeIds) || !member.storeIds.includes(debt.storeId) ||
+        !Array.isArray(member.storeIds) || !member.storeIds.includes(payment.storeId) ||
         !['active', 'suspended'].includes(member.status)) {
       return false;
     }
