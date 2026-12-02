@@ -193,6 +193,38 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(idem.data().transferId, 'transfer-idem-1');
   });
 
+  it('creates the destination product catalog entry on the first accepted stock receipt', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('new-store-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'new-store-product',
+      name: 'Savon liquide', sku: 'SAV-01', price: 25000, quantity: 8
+    });
+    await login(ownerUid);
+    const create = callable('createStockTransfer');
+    const dispatch = callable('dispatchStockTransfer');
+    const receive = callable('receiveStockTransfer');
+    await create({
+      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'new-store-product', quantity: 3
+    });
+    await dispatch({
+      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key'
+    });
+    await receive({
+      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'receipt-new-catalog',
+      acceptedQuantity: 2, refusedQuantity: 1, damagedQuantity: 0
+    });
+    const destinationProduct = await org.collection('stores').doc('store-b')
+      .collection('products').doc('new-store-product').get();
+    assert.equal(destinationProduct.exists, true);
+    assert.equal(destinationProduct.data().name, 'Savon liquide');
+    assert.equal(destinationProduct.data().sku, 'SAV-01');
+    assert.equal(destinationProduct.data().price, 25000);
+    assert.equal(destinationProduct.data().quantity, 2);
+    assert.equal(destinationProduct.data().storeId, 'store-b');
+  });
+
   it('dispatches stock once and reconciles multiple partial receipts without stock drift', async () => {
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
