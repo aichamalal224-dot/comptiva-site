@@ -373,6 +373,11 @@ exports.createOrganizationStore = onCall({ region: REGION }, async function(requ
     const active = (sub.status === 'trial' && sub.trialEnd && sub.trialEnd.toMillis() > Date.now()) ||
       (['active', 'paid'].includes(sub.status) && sub.paidUntil && sub.paidUntil.toMillis() > Date.now());
     if (!active) fail('permission-denied', 'Abonnement du patron inactif.');
+    // Le droit multi-magasins est une autorisation explicite attribuée côté serveur.
+    // L'absence du champ reste restrictive : un abonnement standard ne crée pas de magasin supplémentaire.
+    if (sub.multiStoreEnabled !== true) {
+      fail('permission-denied', 'Le forfait actuel ne permet pas la gestion de plusieurs magasins.');
+    }
     const actualCount = storesSnap.size;
     if (!Number.isInteger(orgSnap.data().storeCount) || orgSnap.data().storeCount !== actualCount) {
       fail('failed-precondition', 'Le compteur des magasins ne correspond pas aux magasins actifs. Une vérification est nécessaire.');
