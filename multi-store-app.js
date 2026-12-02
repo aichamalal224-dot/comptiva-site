@@ -1,0 +1,139 @@
+'use strict';
+(function(){
+  const $=id=>document.getElementById(id);
+  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let organization=null, stores=[], members=[];
+  function status(message,error=false){
+    const node=$('multiStoreStatus');
+    if(node){node.textContent=message;node.className=error?'notice':'success';}
+  }
+  function ready(){
+    return !!(window.krediUser&&window.krediStore&&window.firebase&&firebase.firestore);
+  }
+  function owner(){
+    return !!(organization&&window.krediUser&&organization.ownerUid===krediUser.uid);
+  }
+  function storeRows(){
+    const node=$('multiStoreList'); if(!node)return;
+    node.innerHTML=stores.length?'<div class="table-wrap"><table><thead><tr><th>Magasin</th><th>Identifiant</th></tr></thead><tbody>'+
+      stores.map(s=>'<tr><td>'+esc(s.name||'Magasin')+'</td><td><code>'+esc(s.id)+'</code></td></tr>').join('')+
+      '</tbody></table></div>':'<div class="empty">Aucun magasin enregistré pour le moment.</div>';
+    const choices=$('multiStoreAssignments');
+    if(choices)choices.innerHTML=stores.map(s=>'<label style="display:flex;gap:8px;align-items:center;margin:7px 0"><input type="checkbox" value="'+esc(s.id)+'"> '+esc(s.name||s.id)+'</label>').join('')||'<span class="footer">Créez un magasin avant d’inviter un vendeur.</span>';
+  }
+  function memberRows(){
+    const node=$('multiStoreMembers');if(!node)return;
+    node.innerHTML=members.length?'<div class="table-wrap"><table><thead><tr><th>UID vendeur</th><th>Statut</th><th>Magasins affectés</th></tr></thead><tbody>'+
+      members.map(m=>'<tr><td><code>'+esc(m.uid)+'</code></td><td>'+esc(m.status)+'</td><td>'+esc((m.storeIds||[]).map(id=>(stores.find(s=>s.id===id)||{}).name||id).join(', '))+'</td></tr>').join('')+
+      '</tbody></table></div>':'<div class="empty">Aucun vendeur invité pour le moment.</div>';
+  }
+  async function loadOwner(){
+    const orgRef=krediStore.collection('organizations').doc(krediUser.uid);
+    const snap=await orgRef.get();
+    organization=snap.exists?Object.assign({id:snap.id},snap.data()||{}):null;
+    stores=[];members=[];
+    if(organization){
+      const [storeSnap,memberSnap]=await Promise.all([
+        orgRef.collection('stores').get(),orgRef.collection('members').get()
+      ]);
+      storeSnap.forEach(d=>stores.push(Object.assign({id:d.id},d.data()||{})));
+      memberSnap.forEach(d=>{const m=d.data()||{};if(m.role==='seller')members.push(Object.assign({uid:d.id},m))});
+    }
+    $('multiStoreSetup')?.classList.toggle('hidden',!!organization);
+    $('multiStoreOwnerPanel')?.classList.toggle('hidden',!organization);
+    $('multiStoreSellerPanel')?.classList.add('hidden');
+    storeRows();memberRows();
+    if(organization)status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
+    else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
+  }
+  async function loadSeller(orgId){
+    if(!orgId||orgId.length>128)throw new Error('Saisissez le code de l’organisation fourni par votre patron.');
+    const memberRef=krediStore.collection('organizations').doc(orgId).collection('members').doc(krediUser.uid);
+    const snap=await memberRef.get();
+    if(!snap.exists)throw new Error('Aucune invitation ne correspond à ce compte et à ce code.');
+    const member=snap.data()||{};
+    if(member.uid!==krediUser.uid||member.role!=='seller'||!['invited','active'].includes(member.status))throw new Error('Cette invitation n’est pas valide pour votre compte.');
+    const orgSnap=await krediStore.collection('organizations').doc(orgId).get();
+    if(!orgSnap.exists)throw new Error('Organisation introuvable.');
+    organization=Object.assign({id:orgId},orgSnap.data()||{});
+    const rows=[];
+    for(const storeId of (member.storeIds||[])){
+      const storeSnap=await krediStore.collection('organizations').doc(orgId).collection('stores').doc(storeId).get();
+      if(storeSnap.exists)rows.push(Object.assign({id:storeSnap.id},storeSnap.data()||{}));
+    }
+    stores=rows;
+    $('multiStoreSetup')?.classList.add('hidden');
+    $('multiStoreOwnerPanel')?.classList.add('hidden');
+    $('multiStoreSellerPanel')?.classList.remove('hidden');
+    $('multiStoreSellerOrg').textContent=organization.name||'Organisation COMPTIVA';
+    $('multiStoreSellerStores').innerHTML=rows.length?rows.map(s=>'<div class="card" style="margin:8px 0"><b>'+esc(s.name||'Magasin')+'</b><div class="footer">Magasin autorisé · '+esc(s.id)+'</div></div>').join(''):'<div class="empty">Aucun magasin actif affecté.</div>';
+    $('multiStoreAcceptButton').classList.toggle('hidden',member.status!=='invited');
+    $('multiStoreSellerStatus').textContent=member.status==='invited'?'Invitation en attente de votre acceptation.':'Adhésion active. Les opérations du magasin seront raccordées dans les étapes suivantes.';
+    $('multiStoreSellerAccept').dataset.orgId=orgId;
+    status('Accès vendeur vérifié par les règles Firestore.');
+  }
+  window.comptivaMultiStoreRefresh=async function(){
+    if(!ready())return;
+    try{
+      $('multiStoreSetup')?.classList.remove('hidden');
+      $('multiStoreOwnerPanel')?.classList.add('hidden');
+      $('multiStoreSellerPanel')?.classList.add('hidden');
+      await loadOwner();
+    }catch(error){status('Chargement multi-magasins impossible : '+(error.message||error),true)}
+  };
+  window.comptivaCreateOrganization=async function(){
+    if(!ready())return status('Connectez-vous à COMPTIVA et attendez la connexion Firebase.',true);
+    const name=$('multiStoreBusinessName').value.trim();
+    if(!name)return status('Indiquez le nom de votre entreprise.',true);
+    try{
+      const ref=krediStore.collection('organizations').doc(krediUser.uid);
+      await ref.set({ownerUid:krediUser.uid,name,status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      const storeRef=ref.collection('stores').doc();
+      await storeRef.set({name:'Magasin principal',status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      await loadOwner();
+    }catch(error){status('Création non confirmée : '+(error.message||error),true)}
+  };
+  window.comptivaCreateStore=async function(){
+    if(!ready()||!owner())return status('Seul le patron connecté peut créer un magasin.',true);
+    const name=$('multiStoreNewStoreName').value.trim();if(!name)return status('Saisissez le nom du magasin.',true);
+    try{
+      const ref=krediStore.collection('organizations').doc(organization.id).collection('stores').doc();
+      await ref.set({name,status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      $('multiStoreNewStoreName').value='';await loadOwner();
+    }catch(error){status('Création du magasin refusée ou non confirmée : '+(error.message||error),true)}
+  };
+  window.comptivaInviteSeller=async function(){
+    if(!ready()||!owner())return status('Seul le patron peut inviter un vendeur.',true);
+    const uid=$('multiStoreSellerUid').value.trim();
+    const assigned=Array.from(document.querySelectorAll('#multiStoreAssignments input:checked')).map(x=>x.value);
+    if(!/^[A-Za-z0-9_-]{10,128}$/.test(uid)||uid===krediUser.uid)return status('Saisissez un UID Firebase valide appartenant au compte du vendeur.',true);
+    if(!assigned.length||assigned.length>5)return status('Affectez le vendeur à un à cinq magasins.',true);
+    try{
+      await krediStore.collection('organizations').doc(organization.id).collection('members').doc(uid).set({
+        uid,role:'seller',status:'invited',storeIds:assigned,
+        permissions:['store:read','clients:read','clients:create','products:read','stock:read','sales:read','sales:create','debts:read','debts:create','payments:read','payments:create','transfers:read','transfers:receive'],
+        createdAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+      $('multiStoreSellerUid').value='';await loadOwner();
+      status('Invitation enregistrée. Communiquez au vendeur le code organisation '+organization.id+' ; il devra se connecter avec son propre compte COMPTIVA pour l’accepter.');
+    }catch(error){status('Invitation non enregistrée : '+(error.message||error),true)}
+  };
+  window.comptivaLoadSellerInvitation=async function(){
+    if(!ready())return status('Connectez-vous avec votre propre compte vendeur.',true);
+    try{await loadSeller($('multiStoreOrgCode').value.trim())}
+    catch(error){status(error.message||String(error),true)}
+  };
+  window.comptivaAcceptSellerInvitation=async function(){
+    if(!ready())return;
+    const orgId=$('multiStoreSellerAccept').dataset.orgId;
+    if(!orgId)return;
+    try{
+      await krediStore.collection('organizations').doc(orgId).collection('members').doc(krediUser.uid).update({
+        status:'active',
+        acceptedAt:firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+      await loadSeller(orgId);
+    }catch(error){status('Acceptation refusée : '+(error.message||error),true)}
+  };
+})();
