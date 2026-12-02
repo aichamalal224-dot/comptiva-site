@@ -168,6 +168,10 @@ service cloud.firestore {
         }
       }
 
+      match /orderIdempotency/{idempotencyKey} {
+        allow read, write: if false;
+      }
+
       match /stores/{storeId} {
         allow get: if canAccessStore(orgId, storeId);
         allow list: if isOrganizationOwner(orgId);
