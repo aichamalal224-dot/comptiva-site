@@ -84,9 +84,10 @@ debtLedgerContext.db.payments.push({ id: 'PAY-2', debtId: 'D-LEDGER', amount: 70
 if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
   throw new Error('Repayments exceeding the original debt must invalidate the ledger.');
 }
+ledgerDebt.date = '2026-01-03';
 debtLedgerContext.db.payments = [
   { id: 'PAY-1', debtId: 'D-LEDGER', amount: 300, date: '2026-01-02', method: 'Espèces' },
-  { id: 'PAY-2', debtId: 'D-LEDGER', amount: 100, date: '2026-01-01', method: 'Orange Money' }
+  { id: 'PAY-2', debtId: 'D-LEDGER', amount: 100, date: '2026-01-03', method: 'Orange Money' }
 ];
 if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
   throw new Error('A repayment dated before the debt creation must invalidate the ledger.');
