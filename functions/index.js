@@ -232,6 +232,115 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
   return {ok:true,debtStoreId,paymentStoreId:storeId};
 });
 
+
+// Commandes de travail patron -> vendeur. Toutes les écritures passent par
+// ces fonctions Admin SDK ; les clients ne choisissent jamais createdBy/updatedBy.
+exports.createPatronTask = onCall({ region: REGION }, async function(request) {
+  const { orgId, orderId, idempotencyKey, storeId, assignedSellerUid, title, description='' } = request.data || {};
+  if (!safeId(orderId) || !safeId(idempotencyKey) || !safeId(storeId) ||
+      !safeId(assignedSellerUid) || typeof title !== 'string' || !title.trim() ||
+      title.trim().length > 120 || typeof description !== 'string' || description.length > 2000) {
+    fail('invalid-argument', 'Informations de commande invalides.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'store:read');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut créer et attribuer une commande.');
+  const orderRef = actor.orgRef.collection('orders').doc(orderId);
+  const idemRef = actor.orgRef.collection('orderIdempotency').doc(idempotencyKey);
+  const sellerRef = actor.orgRef.collection('members').doc(assignedSellerUid);
+  await db.runTransaction(async tx => {
+    const [orderSnap, idemSnap, sellerSnap] = await Promise.all([
+      tx.get(orderRef), tx.get(idemRef), tx.get(sellerRef)
+    ]);
+    if (orderSnap.exists || idemSnap.exists) fail('already-exists', 'Cette commande ou sa clé existe déjà.');
+    if (!sellerSnap.exists) fail('not-found', 'Vendeur introuvable.');
+    const seller = sellerSnap.data();
+    if (seller.uid !== assignedSellerUid || seller.role !== 'seller' ||
+        seller.status !== 'active' || !Array.isArray(seller.storeIds) ||
+        !seller.storeIds.includes(storeId)) {
+      fail('failed-precondition', 'Le vendeur doit être actif et affecté à ce magasin.');
+    }
+    tx.create(orderRef, {
+      id: orderId, workflowType: 'patron_task', organizationId: orgId, storeId,
+      assignedSellerUid, title: title.trim(), description: description.trim(),
+      status: 'assigned', createdBy: actor.uid, createdAt: FieldValue.serverTimestamp(),
+      updatedBy: actor.uid, updatedAt: FieldValue.serverTimestamp(),
+      lastTransitionId: idempotencyKey
+    });
+    tx.create(idemRef, { orderId, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, orderId, status: 'assigned' };
+});
+
+exports.transitionPatronTask = onCall({ region: REGION }, async function(request) {
+  const { orgId, orderId, transitionId, idempotencyKey, status, reason='' } = request.data || {};
+  if (!safeId(orgId) || !safeId(orderId) || !safeId(transitionId) ||
+      !safeId(idempotencyKey) ||
+      !['accepted', 'refused', 'in_progress', 'completed', 'cancelled'].includes(status) ||
+      typeof reason !== 'string' || reason.length > 500) {
+    fail('invalid-argument', 'Transition de commande invalide.');
+  }
+  const orgRef = db.collection('organizations').doc(orgId);
+  const orderRef = orgRef.collection('orders').doc(orderId);
+  const first = await orderRef.get();
+  if (!first.exists) fail('not-found', 'Commande introuvable.');
+  const initial = first.data();
+  if (initial.workflowType !== 'patron_task' || !safeId(initial.storeId)) {
+    fail('failed-precondition', 'Cette commande ne correspond pas à une tâche patron-vendeur.');
+  }
+  const actor = await actorFor.call(request, orgId, initial.storeId, 'store:read');
+  const eventRef = orderRef.collection('transitions').doc(transitionId);
+  const idemRef = orgRef.collection('orderIdempotency').doc(idempotencyKey);
+  const actorMemberRef = orgRef.collection('members').doc(actor.uid);
+  await db.runTransaction(async tx => {
+    const [orderSnap, eventSnap, idemSnap, memberSnap] = await Promise.all([
+      tx.get(orderRef), tx.get(eventRef), tx.get(idemRef), tx.get(actorMemberRef)
+    ]);
+    if (!orderSnap.exists) fail('not-found', 'Commande introuvable.');
+    if (eventSnap.exists || idemSnap.exists) fail('already-exists', 'Cette transition a déjà été traitée.');
+    const order = orderSnap.data();
+    if (order.workflowType !== 'patron_task' || order.organizationId !== orgId ||
+        order.storeId !== initial.storeId || order.id !== orderId ||
+        !['assigned', 'accepted', 'refused', 'in_progress'].includes(order.status)) {
+      fail('failed-precondition', 'État de commande invalide ou déjà clôturé.');
+    }
+    const member = memberSnap.exists ? memberSnap.data() : null;
+    const owner = actor.uid === actor.org.ownerUid;
+    const seller = !!member && member.uid === actor.uid && member.role === 'seller' &&
+      member.status === 'active' && Array.isArray(member.storeIds) &&
+      member.storeIds.includes(order.storeId);
+    if (!owner && !seller) fail('permission-denied', 'Adhésion active requise.');
+    if (owner) {
+      if (status !== 'cancelled' || ['completed', 'cancelled'].includes(order.status)) {
+        fail('permission-denied', 'Le patron peut uniquement annuler une tâche encore ouverte.');
+      }
+    } else {
+      if (order.assignedSellerUid !== actor.uid) fail('permission-denied', 'Cette tâche ne vous est pas attribuée.');
+      const allowed = (order.status === 'assigned' && ['accepted', 'refused'].includes(status)) ||
+        (order.status === 'accepted' && status === 'in_progress') ||
+        (order.status === 'in_progress' && status === 'completed');
+      if (!allowed) fail('failed-precondition', 'Cette étape ne suit pas le statut actuel de la commande.');
+    }
+    if (status === 'refused' && reason.trim().length < 3) {
+      fail('invalid-argument', 'Un motif de refus d’au moins trois caractères est obligatoire.');
+    }
+    const now = FieldValue.serverTimestamp();
+    tx.create(eventRef, {
+      id: transitionId, idempotencyKey, orderId, organizationId: orgId,
+      storeId: order.storeId, fromStatus: order.status, toStatus: status,
+      reason: reason.trim(), updatedBy: actor.uid, createdAt: now
+    });
+    tx.create(idemRef, { orderId, transitionId, createdBy: actor.uid, createdAt: now });
+    tx.update(orderRef, {
+      status, updatedBy: actor.uid, updatedAt: now,
+      lastTransitionId: transitionId,
+      ...(status === 'refused' ? { refusalReason: reason.trim() } : {}),
+      ...(status === 'completed' ? { completedAt: now } : {}),
+      ...(status === 'cancelled' ? { cancelledAt: now, cancellationReason: reason.trim() } : {})
+    });
+  });
+  return { ok: true, orderId, status };
+});
+
 exports.getPatronDashboard = onCall({ region: REGION }, async function(request) {
   const {orgId}=request.data||{};
   if(!safeId(orgId)) fail('invalid-argument','Organisation invalide.');
