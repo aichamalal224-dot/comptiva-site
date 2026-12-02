@@ -35,6 +35,73 @@ service cloud.firestore {
       );
     }
 
+    // Organisation multi-magasins : adhésion vérifiée depuis Firestore.
+    function organizationPath(orgId) {
+      return /databases/$(database)/documents/organizations/$(orgId);
+    }
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(uid);
+    }
+    function isOrganizationOwner(orgId) {
+      return signedIn() && exists(organizationPath(orgId))
+        && get(organizationPath(orgId)).data.ownerUid == request.auth.uid;
+    }
+    function hasActiveOrganizationMembership(orgId) {
+      return signedIn() && exists(memberPath(orgId, request.auth.uid))
+        && get(memberPath(orgId, request.auth.uid)).data.status == 'active'
+        && get(memberPath(orgId, request.auth.uid)).data.role == 'seller';
+    }
+    function canAccessStore(orgId, storeId) {
+      return isOrganizationOwner(orgId)
+        || (hasActiveOrganizationMembership(orgId)
+          && storeId in get(memberPath(orgId, request.auth.uid)).data.storeIds);
+    }
+
+    // Organisations et magasins : aucun accès vendeur n'est accordé à l'ancien document global.
+    match /organizations/{orgId} {
+      allow get: if isOrganizationOwner(orgId) || hasActiveOrganizationMembership(orgId);
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'status', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'active';
+      allow update, delete: if isOrganizationOwner(orgId);
+
+      match /members/{memberUid} {
+        allow get: if isOrganizationOwner(orgId)
+          || (signedIn() && request.auth.uid == memberUid
+            && hasActiveOrganizationMembership(orgId));
+        allow list: if isOrganizationOwner(orgId);
+        allow create, update, delete: if isOrganizationOwner(orgId);
+      }
+
+      match /stores/{storeId} {
+        allow get: if canAccessStore(orgId, storeId);
+        allow list: if isOrganizationOwner(orgId);
+        allow create, update, delete: if isOrganizationOwner(orgId);
+
+        match /products/{productId} {
+          allow get, list: if isOrganizationOwner(orgId)
+            || (canAccessStore(orgId, storeId)
+              && !resource.data.keys().hasAny([
+                'purchasePrice', 'purchaseCost', 'unitCost', 'costPrice',
+                'grossProfit', 'netProfit', 'margin', 'profitMargin',
+                'stockValue', 'financials'
+              ]));
+          allow create, update, delete: if isOrganizationOwner(orgId);
+        }
+        match /productFinance/{productId} {
+          allow read, write: if isOrganizationOwner(orgId);
+        }
+        match /purchases/{purchaseId} {
+          allow read, write: if isOrganizationOwner(orgId);
+        }
+        match /expenses/{expenseId} {
+          allow read, write: if isOrganizationOwner(orgId);
+        }
+      }
+    }
+
     // Données privées de chaque commerçant.
     match /users/{userId}/{document=**} {
       allow read: if signedIn()
