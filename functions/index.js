@@ -154,30 +154,36 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
 });
 
 exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(request) {
-  const { orgId, storeId, debtId, paymentId, idempotencyKey, amount, method } = request.data || {};
-  if(!safeId(debtId)||!safeId(paymentId)||!safeId(idempotencyKey)||!positiveInt(amount) ||
+  const { orgId, storeId, debtStoreId=storeId, debtId, paymentId, idempotencyKey, amount, method } = request.data || {};
+  if(!safeId(debtId)||!safeId(paymentId)||!safeId(idempotencyKey)||!safeId(storeId)||!safeId(debtStoreId)||!positiveInt(amount) ||
     !['Espèces','Orange Money','Mobile Money','Mixte','Autre'].includes(method)) fail('invalid-argument','Informations de remboursement invalides.');
-  const actor=await actorFor.call(request,orgId,storeId,'payments:create');
-  const debtRef=actor.storeRef.collection('debts').doc(debtId);
-  const paymentRef=actor.storeRef.collection('payments').doc(paymentId);
-  const idemRef=actor.storeRef.collection('paymentIdempotency').doc(idempotencyKey);
+  // Le remboursement peut être encaissé dans un magasin différent de celui
+  // qui porte la dette. Un vendeur doit avoir les droits dans les deux magasins.
+  const paymentActor=await actorFor.call(request,orgId,storeId,'payments:create');
+  const debtActor=debtStoreId===storeId ? paymentActor :
+    await actorFor.call(request,orgId,debtStoreId,'debts:read');
+  const debtRef=debtActor.storeRef.collection('debts').doc(debtId);
+  const paymentRef=paymentActor.storeRef.collection('payments').doc(paymentId);
+  const idemRef=paymentActor.storeRef.collection('paymentIdempotency').doc(idempotencyKey);
   await db.runTransaction(async tx=>{
     const [debtSnap,paymentSnap,idemSnap]=await Promise.all([tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef)]);
-    if(!debtSnap.exists) fail('not-found','Dette introuvable dans ce magasin.');
+    if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
     if(paymentSnap.exists||idemSnap.exists) fail('already-exists','Ce remboursement a déjà été enregistré.');
     const debt=debtSnap.data();
-    if(debt.organizationId!==orgId||debt.storeId!==storeId||!positiveInt(debt.amount)) fail('failed-precondition','Dette invalide.');
+    if(debt.organizationId!==orgId||debt.storeId!==debtStoreId||!positiveInt(debt.amount)) fail('failed-precondition','Dette invalide.');
     const paid=Number.isSafeInteger(debt.paidAmount)?debt.paidAmount:0;
+    if(paid<0||paid>debt.amount) fail('failed-precondition','Historique de dette incohérent.');
     const remaining=debt.amount-paid;
     if(amount>remaining) fail('failed-precondition','Le remboursement dépasse le solde restant.');
     const paidAfter=paid+amount, remainingAfter=debt.amount-paidAfter;
     tx.create(paymentRef,{id:paymentId,idempotencyKey,debtId,clientId:debt.clientId,organizationId:orgId,
-      storeId,amount,method,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp(),status:'posted'});
-    tx.create(idemRef,{paymentId,createdAt:FieldValue.serverTimestamp()});
+      storeId,debtStoreId,paymentStoreId:storeId,amount,method,createdBy:paymentActor.uid,
+      createdAt:FieldValue.serverTimestamp(),status:'posted'});
+    tx.create(idemRef,{paymentId,debtId,debtStoreId,createdAt:FieldValue.serverTimestamp()});
     tx.update(debtRef,{paidAmount:paidAfter,remaining:remainingAfter,
       status:remainingAfter===0?'paid':'partially_paid',updatedAt:FieldValue.serverTimestamp()});
   });
-  return {ok:true};
+  return {ok:true,debtStoreId,paymentStoreId:storeId};
 });
 
 exports.getPatronDashboard = onCall({ region: REGION }, async function(request) {
