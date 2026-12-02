@@ -112,7 +112,7 @@ exports.dispatchStockTransfer = onCall({ region: REGION }, async function(reques
 
 exports.receiveStockTransfer = onCall({ region: REGION }, async function(request) {
   const { orgId, transferId, idempotencyKey, acceptedQuantity, refusedQuantity=0, damagedQuantity=0 } = request.data || {};
-  if (!safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de réception invalide.');
+  if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de réception invalide.');
   const transferRef=db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
   const snap=await transferRef.get(); if(!snap.exists) fail('not-found','Transfert introuvable.');
   const t=snap.data(), actor=await actorFor.call(request,orgId,t.toStoreId,'transfers:receive');
@@ -123,13 +123,23 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
   const productRef=actor.storeRef.collection('products').doc(t.productId);
   const movementRef=db.collection('organizations').doc(orgId).collection('stockMovements').doc('receipt_'+idempotencyKey);
   await db.runTransaction(async tx=>{
-    const [tr,product,receipt]=await Promise.all([tx.get(transferRef),tx.get(productRef),tx.get(receiptRef)]);
-    if(receipt.exists) fail('already-exists','Cette réception a déjà été enregistrée.');
+    const [tr,product,receipt,movement]=await Promise.all([
+      tx.get(transferRef),tx.get(productRef),tx.get(receiptRef),tx.get(movementRef)
+    ]);
+    if(receipt.exists || movement.exists) fail('already-exists','Cette réception ou son mouvement de stock existe déjà.');
     if(!tr.exists||!product.exists) fail('not-found','Transfert ou produit introuvable.');
     const current=tr.data(), p=product.data();
+    const targetQty=nonNegativeQty(current.quantity)?quantity(current.quantity):-1;
+    const accountedQty=nonNegativeQty(current.accountedQuantity||0)?quantity(current.accountedQuantity||0):-1;
+    const acceptedQty=nonNegativeQty(current.acceptedQuantity||0)?quantity(current.acceptedQuantity||0):-1;
+    const refusedQty=nonNegativeQty(current.refusedQuantity||0)?quantity(current.refusedQuantity||0):-1;
+    const damagedQty=nonNegativeQty(current.damagedQuantity||0)?quantity(current.damagedQuantity||0):-1;
     if(!['in_transit','partially_received'].includes(current.status) ||
       current.organizationId!==orgId || current.toStoreId!==t.toStoreId ||
-      total > quantity(current.quantity)-quantity(current.accountedQuantity||0) ||
+      current.fromStoreId!==t.fromStoreId || current.productId!==t.productId ||
+      targetQty<=0 || accountedQty<0 || acceptedQty<0 || refusedQty<0 || damagedQty<0 ||
+      accountedQty!==acceptedQty+refusedQty+damagedQty ||
+      total > targetQty-accountedQty ||
       p.organizationId!==orgId || p.storeId!==t.toStoreId || !nonNegativeQty(p.quantity)) {
       fail('failed-precondition','Réception incompatible avec le transfert ou son historique.');
     }
