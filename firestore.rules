@@ -262,26 +262,9 @@ service cloud.firestore {
       allow get: if signedIn()
         && (request.auth.uid == merchantUid || isCreator());
 
-      // Création unique de l'essai gratuit de 14 jours.
-      allow create: if signedIn()
-        && request.auth.uid == merchantUid
-        && request.resource.data.keys().hasOnly([
-          'uid', 'status', 'trialStart', 'trialEnd',
-          'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.keys().hasAll([
-          'uid', 'status', 'trialStart', 'trialEnd',
-          'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.uid == merchantUid
-        && request.resource.data.status == 'trial'
-        && request.resource.data.trialStart == request.time
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.trialEnd is timestamp
-        && request.resource.data.trialEnd > request.time
-        && request.resource.data.trialEnd
-          <= request.time + duration.value(14, 'd');
+      // Les essais sont créés exclusivement par la callable serveur startMerchantTrial.
+      // Aucun client ne choisit ses propres dates ni ne crée directement son abonnement.
+      allow create: if false;
 
       allow update, delete: if isCreator();
     }
