@@ -904,7 +904,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const clients = Array.from({ length: 205 }, (_, i) => ({
       id: 'migration-client-' + String(i).padStart(3, '0'), name: 'Client ' + i
     }));
-    await legacyRef.set({ db: { clients, sales: [], debts: [] } });
+    await legacyRef.set({ db: { clients, sales: [], debts: [], profile: { name: 'Boutique historique', phone: '+224620000000', address: 'Conakry', updatedAt: '2026-12-01T10:00:00.000Z' } } });
     await login(ownerUid);
     const migrate = callable('migrateLegacyData');
     await assert.rejects(
@@ -914,7 +914,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const first = await migrate({ orgId, storeId: 'migration-store', confirm: true });
     assert.equal(first.data.status, 'in_progress');
     assert.equal(first.data.migrated, 200);
-    assert.equal(first.data.remaining, 5);
+    assert.equal(first.data.remaining, 6);
     const target = org.collection('stores').doc('migration-store');
     assert.equal((await target.collection('clients').get()).size, 200);
     assert.equal((await target.collection('migrationJobs').doc('legacy-main-v1').get()).data().cursor, 200);
@@ -922,13 +922,17 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
     const second = await migrate({ orgId, storeId: 'migration-store', confirm: true });
     assert.equal(second.data.status, 'completed');
-    assert.equal(second.data.migrated, 205);
+    assert.equal(second.data.migrated, 206);
     assert.equal((await target.collection('clients').get()).size, 205);
     const copied = await target.collection('clients').doc('migration-client-204').get();
     assert.equal(copied.data().name, 'Client 204');
     assert.equal(copied.data().organizationId, orgId);
     assert.equal(copied.data().storeId, 'migration-store');
     assert.equal(copied.data().legacyMigrationId, 'legacy-main-v1');
+    const migratedProfile = await target.collection('settings').doc('profile').get();
+    assert.equal(migratedProfile.exists, true);
+    assert.equal(migratedProfile.data().name, 'Boutique historique');
+    assert.equal(migratedProfile.data().phone, '+224620000000');
     assert.equal((await legacyRef.get()).data().db.clients.length, 205);
 
     const replay = await migrate({ orgId, storeId: 'migration-store', confirm: true });
@@ -936,5 +940,38 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(replay.data.alreadyCompleted, true);
     assert.equal((await target.collection('clients').get()).size, 205);
   });
+
+  it('refuses to resume when the legacy source changes after a committed chunk', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    const org = adminDb.collection('organizations').doc(orgId);
+    const storeId = 'migration-source-change';
+    await org.collection('stores').doc(storeId).set({ name: 'Magasin source modifiée', status: 'active' });
+    const legacyRef = adminDb.collection('users').doc(ownerUid).collection('comptivaData').doc('main');
+    const clients = Array.from({ length: 205 }, (_, i) => ({
+      id: 'changed-source-client-' + String(i).padStart(3, '0'), name: 'Client ' + i
+    }));
+    await legacyRef.set({ db: { clients, sales: [], debts: [] } });
+    await login(ownerUid);
+    const migrate = callable('migrateLegacyData');
+    const first = await migrate({ orgId, storeId, confirm: true });
+    assert.equal(first.data.status, 'in_progress');
+    assert.equal(first.data.migrated, 200);
+
+    await legacyRef.set({ db: {
+      clients: clients.map((client, index) => index === 0 ? { ...client, name: 'Source modifiée' } : client),
+      sales: [], debts: []
+    } });
+    await assert.rejects(
+      migrate({ orgId, storeId, confirm: true }),
+      error => error.code === 'functions/failed-precondition'
+    );
+    const target = org.collection('stores').doc(storeId);
+    assert.equal((await target.collection('clients').get()).size, 200);
+    assert.equal((await target.collection('migrationJobs').doc('legacy-main-v1').get()).data().cursor, 200);
+    assert.equal((await legacyRef.get()).data().db.clients[0].name, 'Source modifiée');
+  });
+
 
 });
