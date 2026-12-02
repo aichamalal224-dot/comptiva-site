@@ -23,7 +23,7 @@
   }
   function memberRows(){
     const node=$('multiStoreMembers');if(!node)return;
-    node.innerHTML=members.length?'<div class="table-wrap"><table><thead><tr><th>UID vendeur</th><th>Adhésion</th><th>Présence (3 min)</th><th>Magasins affectés</th></tr></thead><tbody>'+
+    node.innerHTML=members.length?'<div class="table-wrap"><table><thead><tr><th>Vendeur</th><th>Adhésion</th><th>Présence (3 min)</th><th>Magasins affectés</th></tr></thead><tbody>'+
       members.map(m=>{const seen=m.lastSeenAt&&typeof m.lastSeenAt.toMillis==='function'?m.lastSeenAt.toMillis():0;const online=m.status==='active'&&m.online===true&&seen>0&&(Date.now()-seen)<180000;return '<tr><td>'+esc([m.firstName,m.lastName].filter(Boolean).join(' ')||'Nom non renseigné')+'<div class="footer"><code>'+esc(m.uid)+'</code></div></td><td>'+esc(m.status)+'</td><td><span class="pill '+(online?'paid':'pending')+'">'+(online?'En ligne':'Hors ligne')+'</span><div class="footer">'+(seen?'Dernière activité : '+esc(new Date(seen).toLocaleString('fr-FR')):'Aucune activité reçue')+'</div></td><td>'+esc((m.storeIds||[]).map(id=>(stores.find(s=>s.id===id)||{}).name||id).join(', '))+'</td></tr>'}).join('')+
       '</tbody></table></div>':'<div class="empty">Aucun vendeur invité pour le moment.</div>';
   }
@@ -179,6 +179,7 @@
     const lastName=$('multiStoreSellerLastName').value.trim();
     const assigned=Array.from(document.querySelectorAll('#multiStoreAssignments input:checked')).map(x=>x.value);
     if(!/^[A-Za-z0-9_-]{10,128}$/.test(uid)||uid===krediUser.uid)return status('Saisissez un UID Firebase valide appartenant au compte du vendeur.',true);
+    if(!firstName||!lastName)return status('Renseignez le prénom et le nom du vendeur pour son suivi patron.',true);
     if(firstName.length>60||lastName.length>60)return status('Le prénom et le nom ne doivent pas dépasser 60 caractères.',true);
     if(!assigned.length||assigned.length>5)return status('Affectez le vendeur à un à cinq magasins.',true);
     try{
