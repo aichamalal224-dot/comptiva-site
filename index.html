@@ -476,7 +476,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
           <div class="field" style="margin-top:12px"><label>Magasins autorisés</label><div id="multiStoreAssignments"></div></div>
           <div class="formactions"><button class="primary" type="button" onclick="comptivaInviteSeller()">Envoyer l’invitation</button></div>
         </div>
-        <div class="card" style="margin-top:14px"><h3>Vendeurs et affectations</h3><div id="multiStoreMembers"></div></div>
+        <div class="card" style="margin-top:14px"><h3>Vendeurs, affectations et présence</h3><p class="footer">Présence en ligne si le vendeur a actualisé son activité au cours des 3 dernières minutes. Le statut devient hors ligne automatiquement après ce délai sans signal.</p><div id="multiStoreMembers"></div></div>
       </div>
       <div id="multiStoreSellerPanel" class="hidden">
         <div class="card"><h3 id="multiStoreSellerOrg">Organisation</h3><p id="multiStoreSellerStatus"></p><div id="multiStoreSellerStores"></div>
@@ -487,7 +487,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
         <div class="field"><label for="multiStoreOrgCode">Code de l’organisation</label><input id="multiStoreOrgCode" maxlength="128" placeholder="Code communiqué par le patron"></div>
         <div class="formactions"><button class="soft" type="button" onclick="comptivaLoadSellerInvitation()">Vérifier mon invitation</button></div>
       </div>
-      <div class="notice" style="margin-top:14px">Cette première intégration gère l’organisation, les magasins, les invitations et l’acceptation sécurisée. Les ventes, le stock partagé, les transferts et la présence en direct doivent encore être raccordés aux opérations métier avant d’activer les vendeurs pour travailler.</div>
+      <div class="notice" style="margin-top:14px">Cette première intégration gère l’organisation, les magasins, les invitations et la présence en direct. Les ventes, le stock partagé, les transferts, les remboursements partagés et le tableau de bord consolidé restent à raccorder avant l’ouverture complète du travail vendeur.</div>
     </section>
     <section id="page-creator" class="hidden">
       <div class="pagehead"><div><h2>🛡️ Espace Créateur COMPTIVA</h2><p>Vue réservée au compte propriétaire de la plateforme.</p></div><button class="soft" onclick="loadCreatorDirectory();loadCreatorPublicAds()">↻ Actualiser</button></div>
