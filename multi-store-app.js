@@ -245,8 +245,9 @@
       if(!target)throw new Error('Aucun magasin actif disponible pour préparer la migration.');
       const result=await callComptivaTaskFunction('previewLegacyDataMigration',{orgId:organization.id,storeId:target.id});
       const counts=Object.entries(result.tables||{}).map(([name,value])=>name+': '+value.count+' ligne(s), '+value.collisions+' conflit(s), '+value.invalidRows+' ligne(s) invalide(s)').join(' · ');
+      const profileSummary=result.profile?.present?'Profil commerce : présent'+(result.profile.collision?' (conflit de destination)':' (sera copié)'):'Profil commerce : absent';
       const blockers=(result.blockers||[]).join(' · ');
-      if(node)node.textContent=(result.status==='preview_ready'?'Prévisualisation prête — aucune donnée déplacée. ':'Vérification bloquée — aucune donnée déplacée. ')+(counts||'Aucune ancienne table détectée.')+(blockers?' Blocages : '+blockers:'');
+      if(node)node.textContent=(result.status==='preview_ready'?'Prévisualisation prête — aucune donnée déplacée. ':'Vérification bloquée — aucune donnée déplacée. ')+(counts||'Aucune ancienne table détectée.')+' '+profileSummary+(blockers?' Blocages : '+blockers:'');
     }catch(error){if(node)node.textContent='Prévisualisation impossible : '+(error.message||error);}
   };
   window.comptivaRunLegacyMigration=async function(){
