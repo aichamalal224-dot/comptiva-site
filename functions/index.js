@@ -257,7 +257,8 @@ exports.createPatronTask = onCall({ region: REGION }, async function(request) {
     if (!storeSnap.exists || storeSnap.data().status !== 'active' ||
         seller.uid !== assignedSellerUid || seller.organizationId && seller.organizationId !== orgId ||
         seller.role !== 'seller' || seller.status !== 'active' || !Array.isArray(seller.storeIds) ||
-        !seller.storeIds.includes(storeId)) {
+        !seller.storeIds.includes(storeId) || !Array.isArray(seller.permissions) ||
+        !seller.permissions.includes('store:read')) {
       fail('failed-precondition', 'Le vendeur doit être actif et affecté à ce magasin.');
     }
     tx.create(orderRef, {
