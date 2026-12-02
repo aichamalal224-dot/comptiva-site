@@ -234,6 +234,19 @@
       await window.comptivaLoadPatronDashboard();
     }catch(error){status('Annulation refusée : '+(error.message||error),true);}
   };
+  window.comptivaPreviewLegacyMigration=async function(){
+    const node=$('multiStoreDashboardStatus');
+    if(!ready()||!owner()||!organization?.id)return status('Seul le patron connecté peut vérifier les données historiques.',true);
+    if(node)node.textContent='Vérification en lecture seule des données historiques…';
+    try{
+      const target=stores.find(s=>s.status==='active')||stores[0];
+      if(!target)throw new Error('Aucun magasin actif disponible pour préparer la migration.');
+      const result=await callComptivaTaskFunction('previewLegacyDataMigration',{orgId:organization.id,storeId:target.id});
+      const counts=Object.entries(result.tables||{}).map(([name,value])=>name+': '+value.count+' ligne(s), '+value.collisions+' conflit(s), '+value.invalidRows+' ligne(s) invalide(s)').join(' · ');
+      const blockers=(result.blockers||[]).join(' · ');
+      if(node)node.textContent=(result.status==='preview_ready'?'Prévisualisation prête — aucune donnée déplacée. ':'Vérification bloquée — aucune donnée déplacée. ')+(counts||'Aucune ancienne table détectée.')+(blockers?' Blocages : '+blockers:'');
+    }catch(error){if(node)node.textContent='Prévisualisation impossible : '+(error.message||error);}
+  };
   window.comptivaLoadPatronDashboard=async function(){
     const statusNode=$('multiStoreDashboardStatus'), output=$('multiStoreDashboard');
     if(!ready()||!owner()){if(statusNode)statusNode.textContent='Accès réservé au patron connecté.';return;}
