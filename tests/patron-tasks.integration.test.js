@@ -504,6 +504,37 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(product.data().quantity, 3);
   });
 
+  it('creates stores through the trusted callable, reconciles the count and enforces the five-store cap', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    const stores = org.collection('stores');
+    const activeStores = await stores.where('status', '==', 'active').get();
+    await org.update({ storeCount: activeStores.size });
+
+    await login(ownerUid);
+    const createStore = callable('createOrganizationStore');
+    const created = await createStore({ orgId, name: 'Boutique supplémentaire' });
+    assert.equal(created.data.ok, true);
+    assert.equal(created.data.storeCount, activeStores.size + 1);
+    const createdDoc = await stores.doc(created.data.storeId).get();
+    assert.equal(createdDoc.data().name, 'Boutique supplémentaire');
+    assert.equal(createdDoc.data().status, 'active');
+
+    const current = await stores.where('status', '==', 'active').get();
+    await org.update({ storeCount: current.size });
+    for (let i = current.size; i < 5; i++) {
+      await stores.doc('cap-store-' + i).set({ name: 'Magasin ' + i, status: 'active' });
+    }
+    await org.update({ storeCount: 5 });
+    await assert.rejects(createStore({ orgId, name: 'Sixième magasin' }),
+      error => error.code === 'functions/resource-exhausted');
+    assert.equal((await stores.where('status', '==', 'active').get()).size, 5);
+
+    await login(sellerAUid);
+    await assert.rejects(createStore({ orgId, name: 'Magasin vendeur' }),
+      error => error.code === 'functions/permission-denied');
+    assert.equal((await stores.where('status', '==', 'active').get()).size, 5);
+  });
+
   it('blocks task operations when the owner subscription is expired', async () => {
     await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
       uid: ownerUid, status: 'paid',
