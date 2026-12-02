@@ -154,6 +154,46 @@
       status('Impossible de charger les produits : '+(error.message||error),true);
     }
   };
+  window.comptivaLoadOpenDebts=async function(prefix){
+    const p=prefix==='multiStoreSeller'?'multiStoreSeller':'multiStore';
+    const select=$(p+'RepaymentDebtId');
+    const debtStoreId=$(p+'RepaymentDebtStore')?.value;
+    if(!select)return;
+    select.innerHTML='<option value="">Chargement des dettes…</option>';
+    if(!debtStoreId){select.innerHTML='<option value="">Choisir d’abord le magasin de la dette</option>';return;}
+    try{
+      const result=await callComptivaTaskFunction('getStoreOpenDebts',{orgId:organization.id,storeId:debtStoreId});
+      const debts=result.debts||[];
+      select.innerHTML='<option value="">Choisir une dette</option>'+debts.map(debt=>
+        '<option value="'+esc(debt.debtId)+'">'+esc(debt.clientId)+' · Reste : '+esc(Number(debt.remaining).toLocaleString('fr-FR'))+' GNF</option>'
+      ).join('');
+      if(result.truncated)status('Liste limitée aux 200 premières dettes de ce magasin.',true);
+      else if(!debts.length)status('Aucune dette ouverte dans ce magasin.',true);
+    }catch(error){
+      select.innerHTML='<option value="">Dettes indisponibles</option>';
+      status('Impossible de charger les dettes : '+(error.message||error),true);
+    }
+  };
+  window.comptivaLoadIncomingTransfers=async function(){
+    const select=$('multiStoreReceiveTransferId');
+    const storeId=$('multiStoreSellerReceiveStore')?.value;
+    if(!select)return;
+    select.innerHTML='<option value="">Chargement des transferts…</option>';
+    if(!storeId){select.innerHTML='<option value="">Choisir d’abord le magasin destinataire</option>';return;}
+    try{
+      const result=await callComptivaTaskFunction('getStoreIncomingTransfers',{orgId:organization.id,storeId});
+      const transfers=result.transfers||[];
+      select.innerHTML='<option value="">Choisir un transfert</option>'+transfers.map(transfer=>{
+        const remaining=Math.max(0,Number(transfer.quantity)-Number(transfer.accountedQuantity||0));
+        return '<option value="'+esc(transfer.transferId)+'">'+esc(transfer.productName)+' · '+esc(String(remaining))+' à réceptionner · Réf. '+esc(transfer.transferId)+'</option>';
+      }).join('');
+      if(result.truncated)status('Liste limitée aux 100 premiers transferts entrants.',true);
+      else if(!transfers.length)status('Aucun transfert en attente pour ce magasin.',true);
+    }catch(error){
+      select.innerHTML='<option value="">Transferts indisponibles</option>';
+      status('Impossible de charger les transferts : '+(error.message||error),true);
+    }
+  };
   window.comptivaCreateAndDispatchTransfer=async function(){
     if(!ready()||!owner())return status('Seul le patron peut expédier un transfert.',true);
     const fromStoreId=$('multiStoreTransferFrom')?.value,toStoreId=$('multiStoreTransferTo')?.value,productId=$('multiStoreTransferProduct')?.value,qty=Number($('multiStoreTransferQuantity')?.value);
