@@ -24,7 +24,7 @@
   function memberRows(){
     const node=$('multiStoreMembers');if(!node)return;
     node.innerHTML=members.length?'<div class="table-wrap"><table><thead><tr><th>UID vendeur</th><th>Adhésion</th><th>Présence (3 min)</th><th>Magasins affectés</th></tr></thead><tbody>'+
-      members.map(m=>{const seen=m.lastSeenAt&&typeof m.lastSeenAt.toMillis==='function'?m.lastSeenAt.toMillis():0;const online=m.status==='active'&&m.online===true&&seen>0&&(Date.now()-seen)<180000;return '<tr><td><code>'+esc(m.uid)+'</code></td><td>'+esc(m.status)+'</td><td><span class="pill '+(online?'paid':'pending')+'">'+(online?'En ligne':'Hors ligne')+'</span><div class="footer">'+(seen?'Dernière activité : '+esc(new Date(seen).toLocaleString('fr-FR')):'Aucune activité reçue')+'</div></td><td>'+esc((m.storeIds||[]).map(id=>(stores.find(s=>s.id===id)||{}).name||id).join(', '))+'</td></tr>'}).join('')+
+      members.map(m=>{const seen=m.lastSeenAt&&typeof m.lastSeenAt.toMillis==='function'?m.lastSeenAt.toMillis():0;const online=m.status==='active'&&m.online===true&&seen>0&&(Date.now()-seen)<180000;return '<tr><td>'+esc([m.firstName,m.lastName].filter(Boolean).join(' ')||'Nom non renseigné')+'<div class="footer"><code>'+esc(m.uid)+'</code></div></td><td>'+esc(m.status)+'</td><td><span class="pill '+(online?'paid':'pending')+'">'+(online?'En ligne':'Hors ligne')+'</span><div class="footer">'+(seen?'Dernière activité : '+esc(new Date(seen).toLocaleString('fr-FR')):'Aucune activité reçue')+'</div></td><td>'+esc((m.storeIds||[]).map(id=>(stores.find(s=>s.id===id)||{}).name||id).join(', '))+'</td></tr>'}).join('')+
       '</tbody></table></div>':'<div class="empty">Aucun vendeur invité pour le moment.</div>';
   }
   async function loadOwner(){
@@ -47,8 +47,9 @@
     $('multiStoreOwnerPanel')?.classList.toggle('hidden',!organization);
     $('multiStoreSellerPanel')?.classList.add('hidden');
     storeRows();memberRows();
-    if(organization)status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
-    else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
+    if(organization){status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
+      if(owner()&&window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
+    }else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
   }
   async function loadSeller(orgId){
     if(!orgId||orgId.length>128)throw new Error('Saisissez le code de l’organisation fourni par votre patron.');
@@ -174,16 +175,20 @@
   window.comptivaInviteSeller=async function(){
     if(!ready()||!owner())return status('Seul le patron peut inviter un vendeur.',true);
     const uid=$('multiStoreSellerUid').value.trim();
+    const firstName=$('multiStoreSellerFirstName').value.trim();
+    const lastName=$('multiStoreSellerLastName').value.trim();
     const assigned=Array.from(document.querySelectorAll('#multiStoreAssignments input:checked')).map(x=>x.value);
     if(!/^[A-Za-z0-9_-]{10,128}$/.test(uid)||uid===krediUser.uid)return status('Saisissez un UID Firebase valide appartenant au compte du vendeur.',true);
+    if(firstName.length>60||lastName.length>60)return status('Le prénom et le nom ne doivent pas dépasser 60 caractères.',true);
     if(!assigned.length||assigned.length>5)return status('Affectez le vendeur à un à cinq magasins.',true);
     try{
       await krediStore.collection('organizations').doc(organization.id).collection('members').doc(uid).set({
         uid,role:'seller',status:'invited',storeIds:assigned,
+        ...(firstName?{firstName}:{}),...(lastName?{lastName}:{}),
         permissions:['store:read','clients:read','clients:create','products:read','stock:read','sales:read','sales:create','debts:read','debts:create','payments:read','payments:create','transfers:read','transfers:receive'],
         createdAt:firebase.firestore.FieldValue.serverTimestamp()
       });
-      $('multiStoreSellerUid').value='';await loadOwner();
+      $('multiStoreSellerUid').value='';$('multiStoreSellerFirstName').value='';$('multiStoreSellerLastName').value='';await loadOwner();
       status('Invitation enregistrée. Communiquez au vendeur le code organisation '+organization.id+' ; il devra se connecter avec son propre compte COMPTIVA pour l’accepter.');
     }catch(error){status('Invitation non enregistrée : '+(error.message||error),true)}
   };
