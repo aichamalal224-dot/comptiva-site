@@ -956,11 +956,15 @@ async function startTrial(){
   const payload=result&&result.data?result.data:{};
   if(!payload.subscription||payload.subscription.uid!==requestedUid){throw new Error('Réponse serveur d’essai invalide ou compte non correspondant.')}
   if(!payload.created){
-   const localSaved=krediApplyCloudTrial(payload.subscription);
+   const existing=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
+   if(!isSameSession())return;
+   if(!existing.exists)throw new Error('La fiche d’abonnement existante n’a pas été confirmée par Firebase.');
+   const data=existing.data()||{};
+   const localSaved=krediApplyCloudTrial(data);
    renderSubscription();
    if(localSaved===null)flash('La fiche Firebase est incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000);
    else if(localSaved===false)flash('La fiche existe dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000);
-   else if(payload.subscription.status==='trial'&&payload.subscription.trialEnd)showTrialSuccess('Ton essai gratuit est déjà enregistré dans Firebase. Les dates d’origine sont conservées.');
+   else if(data.status==='trial'&&data.trialEnd)showTrialSuccess('Ton essai gratuit est déjà enregistré dans Firebase. Les dates d’origine sont conservées.');
    else flash('Une fiche d’abonnement existe déjà. La période d’essai ne peut pas être redémarrée.',6000);
    return;
   }
