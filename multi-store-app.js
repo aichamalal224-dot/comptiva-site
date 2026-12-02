@@ -123,7 +123,10 @@
         ['Alertes stock',String(totals.lowStockCount),'Stocks faibles ou épuisés']
       ];
       if(output)output.innerHTML=cards.map(c=>'<div class="card"><div class="stat-label">'+esc(c[0])+'</div><div class="stat-number">'+esc(c[1])+'</div><div class="footer">'+esc(c[2])+'</div></div>').join('');
-      if(statusNode)statusNode.textContent='Données du serveur reçues. Dernière actualisation : '+new Date(payload.result.generatedAt).toLocaleString('fr-FR');
+      const migration=payload.result?.migration;
+      if(statusNode)statusNode.textContent=(migration?.status==='legacy_data_pending'
+        ? 'ATTENTION — données historiques non migrées : les totaux affichés ne couvrent que les magasins déjà raccordés. '+(migration.message||'')
+        : 'Données du serveur reçues. ')+ 'Dernière actualisation : '+new Date(payload.result.generatedAt).toLocaleString('fr-FR');
       const list=$('multiStoreDashboardStores');
       if(list)list.innerHTML=rows.length?rows.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+Number(s.salesTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.debtRemaining||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.repaymentsTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+esc(s.lowStockCount)+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">Aucune donnée de magasin migrée pour le moment.</td></tr>';
     }catch(error){if(statusNode)statusNode.textContent='Tableau de bord non activé : '+(error.message||error);}
