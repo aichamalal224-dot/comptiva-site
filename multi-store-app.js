@@ -24,7 +24,7 @@
   function memberRows(){
     const node=$('multiStoreMembers');if(!node)return;
     node.innerHTML=members.length?'<div class="table-wrap"><table><thead><tr><th>UID vendeur</th><th>Adhésion</th><th>Présence (3 min)</th><th>Magasins affectés</th></tr></thead><tbody>'+
-      members.map(m=>'<tr><td><code>'+esc(m.uid)+'</code></td><td>'+esc(m.status)+'</td><td>'+esc((m.storeIds||[]).map(id=>(stores.find(s=>s.id===id)||{}).name||id).join(', '))+'</td></tr>').join('')+
+      members.map(m=>{const seen=m.lastSeenAt&&typeof m.lastSeenAt.toMillis==='function'?m.lastSeenAt.toMillis():0;const online=m.status==='active'&&m.online===true&&seen>0&&(Date.now()-seen)<180000;return '<tr><td><code>'+esc(m.uid)+'</code></td><td>'+esc(m.status)+'</td><td><span class="pill '+(online?'paid':'pending')+'">'+(online?'En ligne':'Hors ligne')+'</span><div class="footer">'+(seen?'Dernière activité : '+esc(new Date(seen).toLocaleString('fr-FR')):'Aucune activité reçue')+'</div></td><td>'+esc((m.storeIds||[]).map(id=>(stores.find(s=>s.id===id)||{}).name||id).join(', '))+'</td></tr>'}).join('')+
       '</tbody></table></div>':'<div class="empty">Aucun vendeur invité pour le moment.</div>';
   }
   async function loadOwner(){
@@ -65,6 +65,7 @@
       }
     }
     stores=rows;
+    if(member.status==='active')startSellerHeartbeat(orgId);else stopSellerHeartbeat();
     $('multiStoreSetup')?.classList.add('hidden');
     $('multiStoreOwnerPanel')?.classList.add('hidden');
     $('multiStoreSellerPanel')?.classList.remove('hidden');
