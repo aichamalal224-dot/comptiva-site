@@ -1,11 +1,12 @@
 const assert = require('node:assert/strict');
 const { initializeApp: initializeClientApp, deleteApp } = require('firebase/app');
-const { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } = require('firebase/auth');
+const { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut } = require('firebase/auth');
 const { getFunctions, connectFunctionsEmulator, httpsCallable } = require('firebase/functions');
 const { createRequire } = require('node:module');
 const functionsRequire = createRequire(require.resolve('../functions/package.json'));
 const { initializeApp: initializeAdminApp, deleteApp: deleteAdminApp } = functionsRequire('firebase-admin/app');
 const { getFirestore, Timestamp } = functionsRequire('firebase-admin/firestore');
+const { getAuth: getAdminAuth } = functionsRequire('firebase-admin/auth');
 
 const projectId = 'demo-comptiva-patron-tasks';
 const region = 'europe-west9';
@@ -13,17 +14,12 @@ const ownerUid = 'it-owner';
 const sellerAUid = 'it-seller-a';
 const sellerBUid = 'it-seller-b';
 const orgId = 'it-org';
-let adminApp, adminDb, clientApp, clientAuth, functions;
+let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
 
 async function login(uid) {
   const email = uid + '@comptiva.test';
   await signOut(clientAuth).catch(() => {});
-  try {
-    await signInWithEmailAndPassword(clientAuth, email, 'TestPass123!');
-  } catch (error) {
-    if (error.code !== 'auth/user-not-found') throw error;
-    await createUserWithEmailAndPassword(clientAuth, email, 'TestPass123!');
-  }
+  await signInWithEmailAndPassword(clientAuth, email, 'TestPass123!');
 }
 
 function callable(name) {
@@ -36,6 +32,16 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   before(async () => {
     adminApp = initializeAdminApp({ projectId }, 'comptiva-integration-admin');
     adminDb = getFirestore(adminApp);
+    adminAuth = getAdminAuth(adminApp);
+    for (const uid of [ownerUid, sellerAUid, sellerBUid]) {
+      try {
+        await adminAuth.createUser({
+          uid, email: uid + '@comptiva.test', password: 'TestPass123!'
+        });
+      } catch (error) {
+        if (error.code !== 'auth/uid-already-exists' && error.code !== 'auth/email-already-exists') throw error;
+      }
+    }
 
     clientApp = initializeClientApp({ projectId, apiKey: 'fake-api-key', appId: '1:123:web:comptiva-test' },
       'comptiva-integration-client');
