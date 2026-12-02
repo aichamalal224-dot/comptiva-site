@@ -2,7 +2,7 @@
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 
 initializeApp();
 const db = getFirestore();
@@ -13,6 +13,36 @@ const snapshotVersion = snapshot => snapshot.updateTime.seconds + ':' + snapshot
 const fail = (code, message) => { throw new HttpsError(code, message); };
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+
+// Création de l'essai marchand avec une échéance calculée exclusivement côté serveur.
+exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  if (uid === CREATOR_UID) fail('permission-denied', 'Le compte Créateur ne peut pas démarrer un essai marchand.');
+  const directoryRef = db.collection('merchantDirectory').doc(uid);
+  const subscriptionRef = db.collection('merchantSubscriptions').doc(uid);
+  const result = await db.runTransaction(async tx => {
+    const [directorySnap, subscriptionSnap] = await Promise.all([
+      tx.get(directoryRef), tx.get(subscriptionRef)
+    ]);
+    if (!directorySnap.exists || (directorySnap.data() || {}).uid !== uid) {
+      fail('failed-precondition', 'Le compte marchand doit être enregistré avant de démarrer un essai.');
+    }
+    if (subscriptionSnap.exists) {
+      return { created: false, subscription: subscriptionSnap.data() || {} };
+    }
+    const startedAt = Date.now();
+    const trialStart = Timestamp.fromMillis(startedAt);
+    const trialEnd = Timestamp.fromMillis(startedAt + 14 * 24 * 60 * 60 * 1000);
+    const subscription = {
+      uid, status: 'trial', trialStart, trialEnd,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    };
+    tx.create(subscriptionRef, subscription);
+    return { created: true, subscription };
+  });
+  return result;
+});
 const nonNegativeQty = value => typeof value === 'number' && Number.isFinite(value) &&
   value >= 0 && Number.isSafeInteger(Math.round(value * 100)) &&
   Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
