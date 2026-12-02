@@ -105,6 +105,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const audit = await adminDb.collection('creatorAuditLog')
       .where('merchantUid', '==', ownerUid).get();
     assert.equal(audit.size, 2);
+    assert.deepEqual(audit.docs.map(doc => doc.data().newValue).sort(), [false, true]);
     assert.ok(audit.docs.every(doc => doc.data().actorUid === creatorUid));
   });
 
