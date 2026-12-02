@@ -199,7 +199,13 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const active=(sub.status==='trial'&&sub.trialEnd&&sub.trialEnd.toMillis()>Date.now())||
     (['active','paid'].includes(sub.status)&&sub.paidUntil&&sub.paidUntil.toMillis()>Date.now());
   if(!active&&uid!=='ELopCSbMMrSTDEMCzNhchqonGci2') fail('permission-denied','Abonnement inactif.');
-  const storesSnap=await orgRef.collection('stores').get();
+  const [storesSnap,legacySnap]=await Promise.all([
+    orgRef.collection('stores').get(),
+    db.collection('users').doc(uid).collection('comptivaData').doc('main').get()
+  ]);
+  const legacyDb=legacySnap.exists&&legacySnap.data()&&legacySnap.data().db;
+  const legacyDataDetected=!!(legacyDb&&typeof legacyDb==='object'&&
+    ['sales','debts','payments','products'].some(key=>Array.isArray(legacyDb[key])&&legacyDb[key].length>0));
   const stores=await Promise.all(storesSnap.docs.map(async doc=>{
     const base=doc.ref;
     const [sales,debts,payments,products]=await Promise.all([
@@ -212,7 +218,12 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       salesTotal:sum(sales,'total'),debtCount:debts.size,debtRemaining:sum(debts,'remaining'),
       repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
   }));
-  return {organizationId:orgId,generatedAt:nowIso(),stores,totals:stores.reduce((t,s)=>({
+  return {organizationId:orgId,generatedAt:nowIso(),stores,
+    migration:{status:legacyDataDetected?'legacy_data_pending':(stores.length?'multi_store_data':'no_store_data'),
+      legacyDataDetected,message:legacyDataDetected?
+        'Des données historiques existent encore dans le compte principal ; elles ne sont pas incluses dans ces totaux tant que la migration contrôlée n’est pas effectuée.':
+        'Aucune donnée historique détectée dans le document principal.'},
+    totals:stores.reduce((t,s)=>({
     salesCount:t.salesCount+s.salesCount,salesTotal:t.salesTotal+s.salesTotal,
     debtCount:t.debtCount+s.debtCount,debtRemaining:t.debtRemaining+s.debtRemaining,
     repaymentsTotal:t.repaymentsTotal+s.repaymentsTotal,productCount:t.productCount+s.productCount,
