@@ -7,6 +7,7 @@
     "test:firestore-rules": "firebase emulators:exec --only firestore --project demo-comptiva-rules \"mocha tests/firestore.rules.test.js\"",
     "test:syntax": "node --check multi-store-app.js && node tests/check-inline-scripts.js",
     "test:multi-store-model": "node multi-store-model.test.js",
+    "test:backup-restore": "node tests/backup-restore.test.js",
     "test:patron-tasks-integration": "firebase emulators:exec --only firestore,functions,auth --project demo-comptiva-patron-tasks \"mocha tests/patron-tasks.integration.test.js\""
   },
   "devDependencies": {
