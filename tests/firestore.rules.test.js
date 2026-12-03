@@ -1205,6 +1205,7 @@ describe('COMPTIVA financial referential integrity parity', function () {
     const owner = testEnv.authenticatedContext(ownerUid).firestore();
     const seller = testEnv.authenticatedContext(sellerUid).firestore();
     await assertFails(getDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a')));
+    await assertFails(getDocs(collection(owner, 'organizations/' + orgId + '/stores')));
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a')));
   });
 
@@ -1228,6 +1229,7 @@ describe('COMPTIVA financial referential integrity parity', function () {
     await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a/products/product-a')));
     const owner = testEnv.authenticatedContext(ownerUid).firestore();
     await assertSucceeds(getDoc(doc(owner, 'organizations/' + orgId)));
+    await assertSucceeds(getDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a')));
     await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-b'), { name: 'Nouvelle boutique' }));
     await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/members/new-seller'), {
       uid: 'new-seller', role: 'seller', status: 'invited', storeIds: ['store-a']
