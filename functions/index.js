@@ -1398,11 +1398,12 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const active=(sub.status==='trial'&&sub.trialEnd&&sub.trialEnd.toMillis()>Date.now())||
     (['active','paid'].includes(sub.status)&&sub.paidUntil&&sub.paidUntil.toMillis()>Date.now());
   if(!active) fail('permission-denied','Abonnement inactif.');
-  const [storesSnap,legacySnap,membersSnap,ordersSnap]=await Promise.all([
+  const [storesSnap,legacySnap,membersSnap,ordersSnap,supplierOrdersSnap]=await Promise.all([
     orgRef.collection('stores').get(),
     db.collection('users').doc(uid).collection('comptivaData').doc('main').get(),
     orgRef.collection('members').get(),
-    orgRef.collection('orders').where('workflowType','==','patron_task').limit(100).get()
+    orgRef.collection('orders').where('workflowType','==','patron_task').limit(100).get(),
+    orgRef.collection('orders').where('workflowType','==','supplier_order').limit(100).get()
   ]);
   const legacyDb=legacySnap.exists&&legacySnap.data()&&legacySnap.data().db;
   // Détecter toutes les familles métier historiques, pas seulement celles
@@ -1439,7 +1440,24 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
   }));
   const orders=(await Promise.all(ordersSnap.docs.map(async doc=>{const o=doc.data()||{};const historySnap=await doc.ref.collection('transitions').get();const history=historySnap.docs.map(eventDoc=>{const e=eventDoc.data()||{};return {id:eventDoc.id,fromStatus:e.fromStatus||'',toStatus:e.toStatus||'',reason:e.reason||'',updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'?new Date(e.createdAt.toMillis()).toISOString():null};}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));return {id:doc.id,storeId:o.storeId||'',assignedSellerUid:o.assignedSellerUid||'',title:o.title||'',description:o.description||'',status:o.status||'unknown',createdBy:o.createdBy||'',createdAt:o.createdAt&&typeof o.createdAt.toMillis==='function'?new Date(o.createdAt.toMillis()).toISOString():null,updatedAt:o.updatedAt&&typeof o.updatedAt.toMillis==='function'?new Date(o.updatedAt.toMillis()).toISOString():null,cancellationReason:o.cancellationReason||'',history};}))).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
-  return {organizationId:orgId,generatedAt:nowIso(),stores,sellers,orders,ordersTruncated:ordersSnap.size===100,
+  const supplierOrders=(await Promise.all(supplierOrdersSnap.docs.map(async doc=>{
+    const o=doc.data()||{}, historySnap=await doc.ref.collection('transitions').get();
+    const history=historySnap.docs.map(eventDoc=>{const e=eventDoc.data()||{};return {
+      id:eventDoc.id,fromStatus:e.fromStatus||'',toStatus:e.toStatus||'',reason:e.reason||'',
+      updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'
+        ?new Date(e.createdAt.toMillis()).toISOString():null
+    };}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));
+    return {id:doc.id,storeId:o.storeId||'',supplierName:o.supplierName||'',
+      supplierPhone:o.supplierPhone||'',notes:o.notes||'',status:o.status||'unknown',
+      lines:Array.isArray(o.lines)?o.lines.map(line=>({productId:line.productId||'',
+        productName:line.productName||line.productId||'',quantity:line.quantity||0,
+        receivedQuantity:line.receivedQuantity||0,unitCost:line.unitCost||0})):[],
+      createdAt:o.createdAt&&typeof o.createdAt.toMillis==='function'?new Date(o.createdAt.toMillis()).toISOString():null,
+      updatedAt:o.updatedAt&&typeof o.updatedAt.toMillis==='function'?new Date(o.updatedAt.toMillis()).toISOString():null,
+      history};
+  }))).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
+  return {organizationId:orgId,generatedAt:nowIso(),stores,sellers,orders,supplierOrders,
+    ordersTruncated:ordersSnap.size===100,supplierOrdersTruncated:supplierOrdersSnap.size===100,
     sellerTotals:{total:sellers.length,active:sellers.filter(s=>s.status==='active').length,
       online:sellers.filter(s=>s.online).length},
     migration:{status:legacyDataDetected?'legacy_data_pending':
