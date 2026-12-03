@@ -115,6 +115,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const sale = (await store.collection('sales').doc(payload.saleId).get()).data();
     assert.equal(sale.total,2000);
     assert.equal(sale.creditAmount,2000);
+    assert.equal(sale.saleType,'credit');
+    assert.equal(sale.cashPart,0);
+    assert.equal(sale.mobilePart,0);
     const debt = (await store.collection('debts').doc(first.data.debtId).get()).data();
     assert.equal(debt.amount,2000);
     assert.equal(debt.remaining,2000);
