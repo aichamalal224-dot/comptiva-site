@@ -436,11 +436,13 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       }
       const updatedReceived = fromUnits(quantity(line.receivedQuantity || 0) + quantity(receivedQty));
       nextLines[entry.index].receivedQuantity = updatedReceived;
-      if (updatedReceived < line.quantity) complete = false;
       const amount = Math.round(receivedQty * line.unitCost);
       if (!positiveInt(amount)) fail('failed-precondition', 'Montant de réception invalide.');
       applied.push({ productId, receivedQty, product, amount, line });
     }
+    // Une réception peut ne couvrir qu'une partie des lignes : vérifier toutes les lignes,
+    // y compris celles absentes de ce lot, avant de déclarer la commande totalement reçue.
+    complete = nextLines.every(line => quantity(line.receivedQuantity || 0) >= quantity(line.quantity));
     // Toutes les lectures sont terminées avant les écritures de la transaction.
     for (let i = 0; i < applied.length; i++) {
       const item = applied[i], productRef = actor.storeRef.collection('products').doc(item.productId);
