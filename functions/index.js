@@ -1047,7 +1047,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const uid=request.auth&&request.auth.uid;
   if(!uid) fail('unauthenticated','Connexion requise.');
   const orgRef=db.collection('organizations').doc(orgId), orgSnap=await orgRef.get();
-  if(!orgSnap.exists||orgSnap.data().ownerUid!==uid) fail('permission-denied','Réservé au patron de cette organisation.');
+  if(!orgSnap.exists||orgSnap.data().ownerUid!==uid||orgSnap.data().status!=='active') fail('permission-denied','Réservé au patron de cette organisation active.');
   const subSnap=await db.collection('merchantSubscriptions').doc(uid).get(), sub=subSnap.exists?subSnap.data():{};
   const active=(sub.status==='trial'&&sub.trialEnd&&sub.trialEnd.toMillis()>Date.now())||
     (['active','paid'].includes(sub.status)&&sub.paidUntil&&sub.paidUntil.toMillis()>Date.now());
