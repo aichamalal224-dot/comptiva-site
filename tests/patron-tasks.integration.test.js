@@ -860,6 +860,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       callable('getPatronDashboard')({ orgId }),
       error => error.code === 'functions/permission-denied'
     );
+    // Restaurer l'organisation pour ne pas contaminer les tests d'intégration suivants.
+    await adminDb.collection('organizations').doc(orgId).update({ status: 'active' });
   });
 
   it('consolidates active stores only and excludes archived store figures', async () => {
