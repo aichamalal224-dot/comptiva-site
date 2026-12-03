@@ -1570,7 +1570,7 @@ function krediRemoteDBIsFinanciallyValid(data){
       issuedByPayment.set(p.id,credit.id);issuedCredits.set(credit.id,credit);
     }else if(credit.type==='applied'){
       const source=creditRows.find(x=>x.id===credit.sourceCreditId),p=rows('payments').find(x=>x.id===credit.paymentId),d=debts.get(credit.debtId);
-      if(!source||source.type!=='issued'||source.clientId!==credit.clientId||!d||d.clientId!==credit.clientId||!p||p.debtId!==credit.debtId||p.amount!==credit.amount||p.date!==credit.date||p.method!=='Avoir client'||appliedByPayment.has(p.id))return false;
+      if(!source||source.type!=='issued'||source.clientId!==credit.clientId||!d||d.clientId!==credit.clientId||credit.date<source.date||!p||p.debtId!==credit.debtId||p.amount!==credit.amount||p.date!==credit.date||p.method!=='Avoir client'||appliedByPayment.has(p.id))return false;
       appliedByPayment.set(p.id,credit.id);usedCredits.set(source.id,(usedCredits.get(source.id)||0)+credit.amount);
     }else return false;
   }
