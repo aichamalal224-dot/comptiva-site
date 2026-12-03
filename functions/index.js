@@ -599,6 +599,45 @@ exports.createPatronTask = onCall({ region: REGION }, async function(request) {
   return { ok: true, orderId, status: 'assigned' };
 });
 
+exports.setSellerPresence = onCall({ region: REGION }, async function(request) {
+  const { orgId, online } = request.data || {};
+  if (!safeId(orgId) || typeof online !== 'boolean') {
+    fail('invalid-argument', 'Informations de présence invalides.');
+  }
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  const orgRef = db.collection('organizations').doc(orgId);
+  const memberRef = orgRef.collection('members').doc(uid);
+  const [orgSnap, memberSnap] = await Promise.all([orgRef.get(), memberRef.get()]);
+  if (!orgSnap.exists || orgSnap.data().status !== 'active') {
+    fail('failed-precondition', 'Organisation inactive.');
+  }
+  if (!memberSnap.exists) fail('permission-denied', 'Adhésion vendeur introuvable.');
+  const member = memberSnap.data() || {};
+  if (member.uid !== uid || member.role !== 'seller' || member.status !== 'active' ||
+      (member.organizationId && member.organizationId !== orgId) ||
+      !Array.isArray(member.storeIds) || !member.storeIds.some(safeId)) {
+    fail('permission-denied', 'Seul un vendeur actif peut signaler sa présence.');
+  }
+  const storeIds = [...new Set(member.storeIds.filter(safeId))];
+  let authorized = false;
+  for (const storeId of storeIds) {
+    try {
+      await actorFor.call(request, orgId, storeId, 'store:read');
+      authorized = true;
+      break;
+    } catch (error) {
+      if (!error || !['not-found', 'permission-denied'].includes(error.code)) throw error;
+    }
+  }
+  if (!authorized) fail('permission-denied', 'Aucun magasin actif autorisé pour ce vendeur.');
+  await memberRef.update({
+    online,
+    lastSeenAt: FieldValue.serverTimestamp()
+  });
+  return { ok: true, online };
+});
+
 exports.getSellerPatronTasks = onCall({ region: REGION }, async function(request) {
   const { orgId } = request.data || {};
   if (!safeId(orgId)) fail('invalid-argument', 'Organisation invalide.');
