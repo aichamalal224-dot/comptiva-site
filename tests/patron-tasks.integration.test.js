@@ -1291,11 +1291,15 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   });
 
   it('stores merchant payment requests centrally and never activates a subscription from a reference', async () => {
-    await login(ownerUid);
+    await adminDb.collection('merchantSubscriptions').doc(trialUid).set({
+      uid: trialUid, status: 'trial', trialStart: Timestamp.fromMillis(Date.now()),
+      trialEnd: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000)
+    });
+    await login(trialUid);
     const submit = callable('submitMerchantPaymentRequest');
     const payload = {
       business: 'Boutique test', phone: '+224600000000',
-      reference: 'OM-TEST-2026-001', method: 'Orange Money'
+      reference: 'OM-TEST-2026-001', method: 'Orange Money', amount: 1
     };
     const first = await submit(payload);
     assert.equal(first.data.ok, true);
@@ -1309,7 +1313,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
     const ownList = await callable('getMerchantPaymentRequests')({});
     assert.equal(ownList.data.requests.length, 1);
-    assert.equal(ownList.data.requests[0].merchantUid, ownerUid);
+    assert.equal(ownList.data.requests[0].merchantUid, trialUid);
     assert.equal(ownList.data.requests[0].amount, 75000);
     assert.equal(ownList.data.requests[0].paymentConfirmed, false);
 
@@ -1339,8 +1343,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const requestDoc = await adminDb.collection('merchantPaymentRequests').doc(first.data.requestId).get();
     assert.equal(requestDoc.data().status, 'awaiting_provider_confirmation');
     assert.equal(requestDoc.data().paymentConfirmed, false);
-    const subscription = await adminDb.collection('merchantSubscriptions').doc(ownerUid).get();
-    assert.equal(subscription.data().status, 'paid');
+    const subscription = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
+    assert.equal(subscription.data().status, 'trial');
+    assert.equal(subscription.data().paidUntil, undefined);
     assert.equal(subscription.data().paymentRequestId, undefined);
   });
 
