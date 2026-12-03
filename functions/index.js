@@ -167,7 +167,7 @@ exports.getStoreIncomingTransfers = onCall({ region: REGION }, async function(re
 
 exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId } = request.data || {};
-  const actor = await actorFor.call(request, orgId, storeId, 'payments:create');
+  const actor = await actorFor.call(request, orgId, storeId, 'debts:read');
   const snapshot = await actor.storeRef.collection('debts').limit(200).get();
   const debts = snapshot.docs.map(doc => {
     const d = doc.data();
