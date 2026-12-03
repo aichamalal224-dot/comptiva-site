@@ -1187,6 +1187,27 @@ describe('COMPTIVA financial referential integrity parity', function () {
     }));
   });
 
+  it('revokes owner and seller store reads when the organization is suspended', async () => {
+    const ownerUid = 'suspended-org-owner', sellerUid = 'suspended-org-seller', orgId = 'suspended-org';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId), {
+        ownerUid, name: 'Commerce suspendu', status: 'suspended'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/members/' + sellerUid), {
+        uid: sellerUid, role: 'seller', status: 'active', storeIds: ['store-a']
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a'), {
+        name: 'Boutique A', status: 'active'
+      });
+    });
+    await seedOrganizationOwnerSubscription(ownerUid, 'paid', 10 * 86400000);
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    const seller = testEnv.authenticatedContext(sellerUid).firestore();
+    await assertFails(getDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a')));
+    await assertFails(getDoc(doc(seller, 'organizations/' + orgId + '/stores/store-a')));
+  });
+
   it('revokes seller reads automatically when the organization owner subscription expires', async () => {
     const ownerUid = 'expired-org-owner', sellerUid = 'expired-org-seller', orgId = 'expired-org';
     await testEnv.withSecurityRulesDisabled(async context => {
