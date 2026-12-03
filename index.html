@@ -1743,7 +1743,7 @@ async function krediInitFirebase(){try{
     if(reminderBanner){
       reminderBanner.classList.add('hidden');
       window.krediNotificationsUnsubscribe=krediStore.collection('users').doc(activeUser.uid)
-        .collection('notifications').limit(30).onSnapshot(snapshot=>{
+        .collection('notifications').orderBy('createdAt','desc').limit(30).onSnapshot(snapshot=>{
           if(!krediUser||krediUser.uid!==activeUser.uid)return;
           const reminders=snapshot.docs.map(doc=>doc.data()||{})
             .filter(item=>item.type==='subscription'&&item.status==='unread')
