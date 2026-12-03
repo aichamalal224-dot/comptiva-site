@@ -1,8 +1,10 @@
 'use strict';
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
 
 initializeApp();
 const db = getFirestore();
@@ -1270,4 +1272,53 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
     repaymentsTotal:t.repaymentsTotal+s.repaymentsTotal,productCount:t.productCount+s.productCount,
     lowStockCount:t.lowStockCount+s.lowStockCount
   }),{salesCount:0,salesTotal:0,debtCount:0,debtRemaining:0,repaymentsTotal:0,productCount:0,lowStockCount:0})};
+});
+
+
+// Rappels d'abonnement créés côté serveur chaque jour à 09:00 (heure de Conakry).
+// Les IDs déterministes rendent chaque rappel idempotent : une relance ne le duplique pas.
+exports.processSubscriptionReminders = onSchedule({
+  schedule: 'every day 09:00',
+  timeZone: 'Africa/Conakry',
+  region: REGION,
+  maxInstances: 1
+}, async function() {
+  const pageSize = 400;
+  let cursor = null;
+  let scanned = 0;
+  let created = 0;
+  while (true) {
+    let query = db.collection('merchantSubscriptions').orderBy('__name__').limit(pageSize);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    for (const subscriptionDoc of page.docs) {
+      const uid = subscriptionDoc.id;
+      if (!safeId(uid) || uid === CREATOR_UID) continue;
+      const events = buildSubscriptionReminderEvents(subscriptionDoc.data() || {}, Date.now());
+      for (const event of events) {
+        const notificationRef = db.collection('users').doc(uid)
+          .collection('notifications').doc(event.id);
+        const result = await db.runTransaction(async tx => {
+          const existing = await tx.get(notificationRef);
+          if (existing.exists) return false;
+          tx.create(notificationRef, {
+            type: 'subscription',
+            event: event.type,
+            title: event.title,
+            message: event.message,
+            status: 'unread',
+            subscriptionExpiry: Timestamp.fromMillis(event.expiryMillis),
+            createdAt: FieldValue.serverTimestamp()
+          });
+          return true;
+        });
+        if (result) created++;
+      }
+      scanned++;
+    }
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < pageSize) break;
+  }
+  console.log('[COMPTIVA] Subscription reminders processed', { scanned, created });
 });
