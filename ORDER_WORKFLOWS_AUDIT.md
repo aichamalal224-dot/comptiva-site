@@ -2,7 +2,7 @@
 
 Date : 28 novembre 2026  
 Branche : `comptiva/monthly-stability-audit`  
-Statut : contrat métier et prototype de validation ; aucune intégration dans `index.html`, aucune écriture Firebase et aucun envoi de notification.
+Statut : commandes fournisseurs raccordées au serveur Firebase et à l’espace patron sur la branche de travail ; validation Emulator en cours ; aucun déploiement en production.
 
 ## 1. Pourquoi trois workflows séparés
 
@@ -98,3 +98,18 @@ Non réalisés :
 - Ne pas activer les comptes vendeurs en production avant ces validations.
 
 **Conclusion :** le prototype clarifie désormais les transitions et responsabilités des commandes internes et fournisseurs, sans les confondre avec les transferts de stock. Il ne constitue pas encore une fonctionnalité livrée ni une preuve de sécurité Firebase.
+
+
+## 9. Intégration des commandes fournisseurs — branche de travail
+
+Les fonctions Cloud Functions suivantes sont maintenant présentes :
+- `createSupplierOrder` : vérifie l’organisation, l’abonnement, le rôle patron, le magasin, les produits et les lignes avant d’enregistrer la commande et son événement initial.
+- `transitionSupplierOrder` : enregistre côté serveur l’acceptation, le refus motivé ou la nouvelle soumission après refus.
+- `receiveSupplierOrder` : traite les réceptions partielles ou complètes dans une transaction Firestore ; met à jour les quantités, crée les mouvements de stock et inscrit les achats correspondants. Une commande ne passe à `received` que lorsque toutes ses lignes sont reçues.
+- `getPatronDashboard` renvoie les commandes fournisseurs et leur historique à l’espace patron.
+
+L’interface patron comprend la création multi-lignes, le suivi des statuts et la saisie des quantités réellement reçues. Le fournisseur reste une partie externe : aucune identité fournisseur fictive n’est créée.
+
+Tests Emulator ajoutés pour la création, l’acceptation, le refus, la nouvelle soumission, le dépassement de quantité, les réceptions partielles multi-lignes, la mise à jour du stock, le registre d’achats et l’affichage dans le tableau patron.
+
+**À confirmer avant de marquer le chantier livré :** résultat vert du workflow Firebase Emulator sur le dernier commit et déploiement Firebase TEST avec lecture de contrôle. Aucun déploiement de production ni merge n’est autorisé par cette mise à jour.
