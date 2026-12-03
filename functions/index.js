@@ -14,6 +14,130 @@ const fail = (code, message) => { throw new HttpsError(code, message); };
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 
+const crypto = require('crypto');
+
+// Les références de paiement sont des déclarations du commerçant, jamais une preuve
+// de réception. Seule une future confirmation authentifiée du prestataire pourra payer.
+exports.submitMerchantPaymentRequest = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  if (uid === CREATOR_UID) fail('permission-denied', 'Le compte Créateur ne peut pas soumettre une demande commerçant.');
+  const data = request.data || {};
+  const business = typeof data.business === 'string' ? data.business.trim() : '';
+  const phone = typeof data.phone === 'string' ? data.phone.trim() : '';
+  const reference = typeof data.reference === 'string' ? data.reference.trim() : '';
+  const method = data.method;
+  const allowedMethods = ['Orange Money', 'MTN MoMo', 'Virement', 'Autre'];
+  if (!business || business.length > 80 || phone.length > 30 ||
+      !reference || reference.length > 80 || !allowedMethods.includes(method)) {
+    fail('invalid-argument', 'Informations de demande de paiement invalides.');
+  }
+  const directoryRef = db.collection('merchantDirectory').doc(uid);
+  const directorySnap = await directoryRef.get();
+  if (!directorySnap.exists || (directorySnap.data() || {}).uid !== uid) {
+    fail('failed-precondition', 'Le compte commerçant doit être enregistré.');
+  }
+  const normalizedReference = reference.toLocaleLowerCase('en-US');
+  const referenceHash = crypto.createHash('sha256').update(normalizedReference).digest('hex');
+  const dedupeRef = db.collection('merchantPaymentRequestRefs').doc(uid)
+    .collection('references').doc(referenceHash);
+  const requestRef = db.collection('merchantPaymentRequests').doc();
+  let duplicateId = null;
+  await db.runTransaction(async tx => {
+    const duplicateSnap = await tx.get(dedupeRef);
+    if (duplicateSnap.exists) {
+      duplicateId = duplicateSnap.data().requestId;
+      return;
+    }
+    tx.create(requestRef, {
+      merchantUid: uid,
+      merchantEmail: request.auth.token && request.auth.token.email || '',
+      business, phone, reference, referenceHash, method,
+      amount: 75000, currency: 'GNF',
+      status: 'pending_manual_verification',
+      paymentConfirmed: false,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(dedupeRef, {
+      requestId: requestRef.id,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, requestId: duplicateId || requestRef.id, duplicate: !!duplicateId,
+    status: 'pending_manual_verification', paymentConfirmed: false };
+});
+
+exports.getMerchantPaymentRequests = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  const isCreator = uid === CREATOR_UID;
+  if (!isCreator) {
+    const directorySnap = await db.collection('merchantDirectory').doc(uid).get();
+    if (!directorySnap.exists || (directorySnap.data() || {}).uid !== uid) {
+      fail('failed-precondition', 'Compte commerçant introuvable.');
+    }
+  }
+  let query = db.collection('merchantPaymentRequests');
+  if (!isCreator) query = query.where('merchantUid', '==', uid);
+  const snapshot = await query.limit(200).get();
+  const requests = snapshot.docs.map(doc => {
+    const data = doc.data() || {};
+    const millis = data.createdAt && typeof data.createdAt.toMillis === 'function'
+      ? data.createdAt.toMillis() : null;
+    return {
+      id: doc.id, merchantUid: data.merchantUid || '',
+      merchantEmail: data.merchantEmail || '', business: data.business || '',
+      phone: data.phone || '', reference: data.reference || '',
+      method: data.method || '', amount: data.amount || 75000,
+      currency: data.currency || 'GNF', status: data.status || 'unknown',
+      paymentConfirmed: data.paymentConfirmed === true,
+      reviewNote: data.reviewNote || '',
+      createdAt: millis ? new Date(millis).toISOString() : null
+    };
+  }).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return { ok: true, requests };
+});
+
+exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  if (uid !== CREATOR_UID) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  const data = request.data || {};
+  const requestId = data.requestId;
+  const decision = data.decision;
+  const note = typeof data.note === 'string' ? data.note.trim() : '';
+  if (!safeId(requestId) || !['reject', 'verify_with_provider'].includes(decision) || note.length > 500) {
+    fail('invalid-argument', 'Décision ou référence de demande invalide.');
+  }
+  const requestRef = db.collection('merchantPaymentRequests').doc(requestId);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(requestRef);
+    if (!snap.exists) fail('not-found', 'Demande de paiement introuvable.');
+    const current = snap.data() || {};
+    if (current.status !== 'pending_manual_verification' &&
+        current.status !== 'awaiting_provider_confirmation') {
+      fail('failed-precondition', 'Cette demande a déjà été traitée.');
+    }
+    const status = decision === 'reject' ? 'rejected' : 'awaiting_provider_confirmation';
+    tx.update(requestRef, {
+      status, reviewNote: note,
+      reviewedBy: uid, reviewedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      paymentConfirmed: false
+    });
+    const auditRef = db.collection('creatorAuditLog').doc();
+    tx.create(auditRef, {
+      action: 'merchant_payment_request_reviewed',
+      requestId, merchantUid: current.merchantUid || '',
+      decision, resultingStatus: status, actorUid: uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, status: decision === 'reject' ? 'rejected' : 'awaiting_provider_confirmation',
+    paymentConfirmed: false, subscriptionActivated: false };
+});
+
 // Création de l'essai marchand avec une échéance calculée exclusivement côté serveur.
 exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
