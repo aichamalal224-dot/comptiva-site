@@ -1286,6 +1286,24 @@ assert.equal(validateSaleSettlement({
   method: 'Paiement mixte', cashPart: 4000, mobilePart: 3000
 }).valid, true, 'mixed sale split reconciles to amount received');
 assert.equal(validateSaleSettlement({
+  saleType: 'credit', total: 12000, paidAmount: 7000, creditAmount: 5000,
+  clientId: 'client-1', method: 'Mixte', cashAmount: 4000, mobileAmount: 3000
+}).valid, true, 'server-format partially paid mixed sale reconciles payment and debt');
+assert.equal(validateSaleSettlement({
+  total: 12000, paidAmount: 7000, creditAmount: 5000,
+  clientId: 'client-1', method: 'Mixte', cashAmount: 4000, mobileAmount: 3000
+}).valid, true, 'legacy server-format mixed sale derives credit type safely');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0,
+  method: 'Orange Money', cashAmount: 0, mobileAmount: 12000,
+  cashPart: 0, mobilePart: 12000
+}).valid, true, 'server payment amount aliases match canonical payment parts');
+assert.equal(validateSaleSettlement({
+  saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0,
+  method: 'Orange Money', cashAmount: 12000, mobileAmount: 0,
+  cashPart: 12000, mobilePart: 0
+}).reason, 'invalid_payment_components', 'conflicting server and model payment splits are rejected');
+assert.equal(validateSaleSettlement({
   saleType: 'paid', total: 12000, paidAmount: 12000, creditAmount: 0,
   method: 'Espèces', cashPart: 0, mobilePart: 0
 }).valid, true, 'legacy cash sale zero placeholders remain compatible');
