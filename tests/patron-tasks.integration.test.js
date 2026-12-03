@@ -181,6 +181,36 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     ]);
   });
 
+  it('rechecks active seller status and assigned-store boundary on every server sale call', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+
+    // Même avec la permission sales:create, un vendeur ne peut pas agir
+    // dans un magasin qui ne figure pas dans son affectation.
+    await org.collection('members').doc(sellerBUid).update({
+      permissions: ['store:read', 'products:read', 'sales:create']
+    });
+    await login(sellerBUid);
+    await assert.rejects(callable('recordStoreSale')({
+      orgId, storeId: 'store-b', saleId: 'boundary-sale',
+      idempotencyKey: 'boundary-sale-key', productId: 'missing-product',
+      quantity: 1, method: 'Espèces', cashAmount: 0, mobileAmount: 0
+    }), error => error.code === 'functions/permission-denied');
+
+    // Une suspension doit être appliquée côté serveur sans dépendre de l'interface.
+    await org.collection('members').doc(sellerAUid).update({ status: 'suspended' });
+    try {
+      await login(sellerAUid);
+      await assert.rejects(callable('recordStoreSale')({
+        orgId, storeId: 'store-a', saleId: 'suspended-sale',
+        idempotencyKey: 'suspended-sale-key', productId: 'missing-product',
+        quantity: 1, method: 'Espèces', cashAmount: 0, mobileAmount: 0
+      }), error => error.code === 'functions/permission-denied');
+    } finally {
+      await org.collection('members').doc(sellerAUid).update({ status: 'active' });
+    }
+  });
+
   it('creates a single 14-day merchant trial using server timestamps and never restarts it', async () => {
     await login(trialUid);
     const start = callable('startMerchantTrial');
