@@ -46,11 +46,14 @@ service cloud.firestore {
       return signedIn() && exists(organizationPath(orgId))
         && get(organizationPath(orgId)).data.ownerUid == request.auth.uid;
     }
-    function organizationIsOperational(orgId) {
+    function organizationIsActive(orgId) {
       return exists(organizationPath(orgId))
+        && get(organizationPath(orgId)).data.status == 'active';
+    }
+    function organizationIsOperational(orgId) {
+      return organizationIsActive(orgId)
         && (isCreator()
-          || (get(organizationPath(orgId)).data.status == 'active'
-            && hasActiveSubscription(get(organizationPath(orgId)).data.ownerUid)));
+          || hasActiveSubscription(get(organizationPath(orgId)).data.ownerUid));
     }
     function hasActiveOrganizationMembership(orgId) {
       return signedIn() && organizationIsOperational(orgId)
@@ -66,7 +69,7 @@ service cloud.firestore {
         && get(memberPath(orgId, request.auth.uid)).data.uid == request.auth.uid;
     }
     function canAccessStore(orgId, storeId) {
-      return organizationIsOperational(orgId)
+      return organizationIsActive(orgId)
         && (isOrganizationOwner(orgId)
           || (hasActiveOrganizationMembership(orgId)
             && storeId in get(memberPath(orgId, request.auth.uid)).data.storeIds));
@@ -130,7 +133,7 @@ service cloud.firestore {
             && resource.data.status in ['invited', 'active']
             && (resource.data.status == 'invited'
               || hasActiveOrganizationMembership(orgId)));
-        allow list: if isOrganizationOwner(orgId);
+        allow list: if isOrganizationOwner(orgId) && organizationIsActive(orgId);
         allow create: if canManageOrganization(orgId)
           && validSellerMember(orgId, memberUid);
         allow update: if (canManageOrganization(orgId)
