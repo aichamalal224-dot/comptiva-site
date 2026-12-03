@@ -639,11 +639,11 @@ describe('COMPTIVA Firestore security rules', function () {
     assert.match(saveForm, /form\.dataset\.comptivaSaving==='1'\)return/);
     assert.match(saveForm, /submitButton\.disabled=true/);
     assert.match(saveForm, /nextUnits<0/);
-    assert.match(saveForm, /if\(amount>remaining\)/);
+    assert.match(saveForm, /surplus=amount-appliedAmount/);
     assert.match(saveForm, /v\.date<latestPaymentDate/);
     assert.match(saveForm, /if\(!saveDB\(\)\)\{db=previousDB/);
     assert.match(saveForm, /db\.sales\.push\(sale\)/);
-    assert.match(saveForm, /db\.payments\.push\(\{id:id\('P'\)/);
+    assert.match(saveForm, /const paymentId=id\('P'\);db\.payments\.push\(\{id:paymentId/);
   });
 
 
@@ -840,7 +840,7 @@ describe('COMPTIVA cancelled debt repayment safeguards', function () {
     const handler = html.slice(start, end);
     assert.match(handler, /debtLedger\(d\)/);
     assert.match(handler, /if\(!ledger\.valid\)/);
-    assert.match(handler, /if\(amount>remaining\)/);
+    assert.match(handler, /surplus=amount-appliedAmount/);
     assert.match(handler, /db\.payments\.push\(/);
     const ledgerStart = html.indexOf('function debtLedger(d)');
     const ledgerEnd = html.indexOf('function paymentLedgerSummary(', ledgerStart);
@@ -984,7 +984,7 @@ describe('COMPTIVA stable identifiers for synchronizable records', function () {
       ['client', 'db.clients.push({id:id(\'C\')'],
       ['sale', "let sale={id:id('S')"],
       ['credit debt', "db.debts.push({id:id('D')"],
-      ['payment', "db.payments.push({id:id('P')"],
+      ['payment', "const paymentId=id('P');db.payments.push({id:paymentId"],
       ['purchase', "const purchaseRecord={id:id('A')"],
       ['expense', "db.expenses.push({id:id('E')"],
       ['debt', "db.debts.push({id:id('D')"],
