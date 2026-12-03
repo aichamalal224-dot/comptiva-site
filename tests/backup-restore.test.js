@@ -26,7 +26,7 @@ function plain(value) { return JSON.parse(JSON.stringify(value)); }
 const reminderRuntime = vm.runInNewContext([
   section('function krediSubscriptionReminderMessage(', 'function renderSubscriptionReminder('),
   ';({ krediSubscriptionReminderMessage })'
-].join('\\n'));
+].join('\n'));
 
 describe('COMPTIVA backup, restore and multi-device merge protections', function () {
   it('merges independent additions from two devices without losing either', function () {
