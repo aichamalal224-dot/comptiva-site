@@ -185,7 +185,7 @@ service cloud.firestore {
 
       match /stores/{storeId} {
         allow get: if canAccessStore(orgId, storeId);
-        allow list: if isOrganizationOwner(orgId);
+        allow list: if isOrganizationOwner(orgId) && organizationIsOperational(orgId);
         // Le client ne crée que le magasin principal lors de l'initialisation atomique.
         // Les magasins supplémentaires passent exclusivement par createOrganizationStore.
         allow create: if !exists(organizationPath(orgId))
