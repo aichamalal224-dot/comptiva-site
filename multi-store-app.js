@@ -361,6 +361,19 @@
       const tasks=payload.result?.orders||[];
       const sellerNames=new Map((payload.result?.sellers||[]).map(v=>[v.uid,[v.firstName,v.lastName].filter(Boolean).join(' ')]));
       if(taskNode)taskNode.innerHTML=tasks.length?'<table><thead><tr><th>Commande et historique</th><th>Magasin</th><th>Vendeur</th><th>Statut</th><th>Mise à jour / action</th></tr></thead><tbody>'+tasks.map(o=>{const history=Array.isArray(o.history)?o.history:[];const historyHtml=history.length?'<details><summary>Historique ('+history.length+')</summary>'+history.map(e=>'<div class="footer">'+esc(e.fromStatus||'Création')+' → '+esc(e.toStatus)+' · '+esc(e.createdAt?new Date(e.createdAt).toLocaleString('fr-FR'):'date inconnue')+(e.reason?' · Motif : '+esc(e.reason):'')+'</div>').join('')+'</details>':'<div class="footer">Aucune transition enregistrée.</div>';const canCancel=['assigned','accepted','refused','in_progress'].includes(o.status);const cancel=canCancel?'<button class="soft" type="button" onclick="comptivaCancelPatronTask(\''+esc(o.id)+'\')">Annuler</button>':'';return '<tr><td>'+esc(o.title||o.id)+'<div class="footer">'+esc(o.description||'')+'</div>'+historyHtml+'</td><td>'+esc((stores.find(v=>v.id===o.storeId)||{}).name||o.storeId)+'</td><td>'+esc(sellerNames.get(o.assignedSellerUid)||o.assignedSellerUid)+'</td><td>'+esc(o.status)+(o.cancellationReason?'<div class="footer">Motif : '+esc(o.cancellationReason)+'</div>':'')+'</td><td>'+esc(o.updatedAt?new Date(o.updatedAt).toLocaleString('fr-FR'):'—')+'<div class="formactions">'+cancel+'</div></td></tr>';}).join('')+'</tbody></table>':'<div class="empty">Aucune commande patron-vendeur enregistrée.</div>';
+      const supplierOrders=payload.result?.supplierOrders||[];
+      window.comptivaSupplierOrders=supplierOrders;
+      const supplierNode=$('multiStoreSupplierOrders');
+      if(supplierNode)supplierNode.innerHTML=supplierOrders.length?'<table><thead><tr><th>Commande / fournisseur</th><th>Magasin</th><th>Articles reçus</th><th>Statut</th><th>Actions</th></tr></thead><tbody>'+supplierOrders.map(o=>{
+        const lines=Array.isArray(o.lines)?o.lines:[];
+        const lineText=lines.map(line=>esc(line.productName)+' · '+esc(line.receivedQuantity)+' / '+esc(line.quantity)).join('<br>');
+        let actions='';
+        if(o.status==='submitted')actions='<button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\\''+esc(o.id)+'\\',\\''+esc(o.storeId)+'\\',\\'supplier_accepted\\')">Acceptée</button> <button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\\''+esc(o.id)+'\\',\\''+esc(o.storeId)+'\\',\\'supplier_refused\\')">Refusée</button>';
+        else if(o.status==='supplier_refused')actions='<button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\\''+esc(o.id)+'\\',\\''+esc(o.storeId)+'\\',\\'submitted\\')">Renvoyer</button>';
+        else if(['supplier_accepted','partially_received'].includes(o.status))actions='<button class="soft" type="button" onclick="comptivaReceiveSupplierOrder(\\''+esc(o.id)+'\\',\\''+esc(o.storeId)+'\\')">Enregistrer une réception</button>';
+        return '<tr><td><b>'+esc(o.supplierName||'Fournisseur')+'</b><div class="footer">'+esc(o.id)+'</div>'+lineText+'</td><td>'+esc((stores.find(v=>v.id===o.storeId)||{}).name||o.storeId)+'</td><td>'+lines.length+' ligne(s)</td><td>'+esc(o.status)+'</td><td>'+actions+'</td></tr>';
+      }).join('')+'</tbody></table>':'<div class="empty">Aucune commande fournisseur enregistrée.</div>';
+      if(payload.result?.supplierOrdersTruncated&&supplierNode)supplierNode.insertAdjacentHTML('afterbegin','<div class="notice">Au moins 100 commandes fournisseurs : la liste peut être incomplète.</div>');
     }catch(error){if(statusNode)statusNode.textContent='Tableau de bord non activé : '+(error.message||error);}
   };
 
@@ -412,21 +425,23 @@
     }catch(error){const node=$('multiStoreSupplierStatus');if(node)node.textContent='Commande non confirmée : '+(error.message||error);}
     finally{if(button)button.disabled=false;}
   };
-  window.comptivaTransitionSupplierOrder=async function(orderId,nextStatus){
+  window.comptivaTransitionSupplierOrder=async function(orderId,storeId,nextStatus){
     if(!ready()||!owner())return;
     let reason='';
     if(nextStatus==='supplier_refused'){reason=window.prompt('Motif du refus du fournisseur (obligatoire) :')||'';if(reason.trim().length<3)return;}
     const transitionId='supplier_evt_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
     const idempotencyKey='supplier_transition_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
     try{
-      await callComptivaTaskFunction('transitionSupplierOrder',{orgId:organization.id,storeId:$('multiStoreSupplierStore')?.value||'',orderId,transitionId,idempotencyKey,status:nextStatus,reason});
+      await callComptivaTaskFunction('transitionSupplierOrder',{orgId:organization.id,storeId,orderId,transitionId,idempotencyKey,status:nextStatus,reason});
       await window.comptivaLoadPatronDashboard();
     }catch(error){const node=$('multiStoreSupplierStatus');if(node)node.textContent='Réponse fournisseur non enregistrée : '+(error.message||error);}
   };
-  window.comptivaReceiveSupplierOrder=async function(orderId,storeId,lines){
+  window.comptivaReceiveSupplierOrder=async function(orderId,storeId){
     if(!ready()||!owner())return;
+    const order=(window.comptivaSupplierOrders||[]).find(item=>item.id===orderId);
+    if(!order)return;
     const receivedLines=[];
-    for(const line of lines){
+    for(const line of (order.lines||[])){
       const remaining=Number(line.quantity)-Number(line.receivedQuantity||0);
       if(remaining<=0)continue;
       const answer=window.prompt('Quantité reçue pour '+line.productName+' (reste '+remaining+') :',''+remaining);
