@@ -849,6 +849,19 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     );
   });
 
+  it('blocks the patron dashboard when the organization is inactive even if the subscription is active', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid',
+      paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    await adminDb.collection('organizations').doc(orgId).update({ status: 'suspended' });
+    await login(ownerUid);
+    await assert.rejects(
+      callable('getPatronDashboard')({ orgId }),
+      error => error.code === 'functions/permission-denied'
+    );
+  });
+
   it('consolidates active stores only and excludes archived store figures', async () => {
     await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({ uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000) });
     const org = adminDb.collection('organizations').doc(orgId);
