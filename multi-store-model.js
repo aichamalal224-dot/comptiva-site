@@ -95,6 +95,19 @@ function nonEmptyString(value) {
 
 // Date.parse normalizes impossible calendar dates (for example February 30).
 // Persisted receipt timestamps must be real ISO-8601 calendar timestamps.
+function timestampMillis(value) {
+  if (typeof value === 'string') return isValidIsoTimestamp(value) ? Date.parse(value) : NaN;
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : NaN;
+  // Firestore Admin/Client Timestamp objects expose toDate(); accept only a real Date result.
+  if (isRecord(value) && typeof value.toDate === 'function') {
+    try {
+      const date = value.toDate();
+      return date instanceof Date && Number.isFinite(date.getTime()) ? date.getTime() : NaN;
+    } catch (_) { return NaN; }
+  }
+  return NaN;
+}
+
 function isValidIsoTimestamp(value) {
   if (typeof value !== 'string') return false;
   const match = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.(\d{1,3}))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
@@ -1687,11 +1700,11 @@ function validateSaleCancellation(bundle, actorUid, persistedSale, cancellation,
   if (priorReturns.length > 0) {
     return { valid: false, reason: 'sale_has_returns_requires_return_reversal_workflow' };
   }
-  const nowMs = Date.parse(now);
-  const saleCreatedMs = Date.parse(persistedSale.createdAt);
-  const cancellationCreatedMs = Date.parse(cancellation.createdAt);
-  if (!isValidIsoTimestamp(now) || !isValidIsoTimestamp(persistedSale.createdAt) ||
-      !isValidIsoTimestamp(cancellation.createdAt) ||
+  const nowMs = timestampMillis(now);
+  const saleCreatedMs = timestampMillis(persistedSale.createdAt);
+  const cancellationCreatedMs = timestampMillis(cancellation.createdAt);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
+      !Number.isFinite(cancellationCreatedMs) ||
       !Number.isFinite(nowMs) || !Number.isFinite(saleCreatedMs) ||
       !Number.isFinite(cancellationCreatedMs) ||
       saleCreatedMs > nowMs || cancellationCreatedMs < saleCreatedMs ||
