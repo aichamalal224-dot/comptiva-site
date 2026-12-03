@@ -23,6 +23,11 @@ const runtime = vm.runInNewContext([
 
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
+const reminderRuntime = vm.runInNewContext([
+  section('function krediSubscriptionReminderMessage(', 'function renderSubscriptionReminder('),
+  ';({ krediSubscriptionReminderMessage })'
+].join('\\n'));
+
 describe('COMPTIVA backup, restore and multi-device merge protections', function () {
   it('merges independent additions from two devices without losing either', function () {
     const base = runtime.krediEmptyDB();
@@ -56,6 +61,17 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     const remote = { ...runtime.krediEmptyDB(), products: [{ id: 'product-1', quantity: 4 }] };
     const result = runtime.krediThreeWayMergeDatabases(base, local, remote);
     assert.deepEqual(plain(result.conflicts), [{ table: 'products', id: 'product-1' }]);
+  });
+
+
+  it('shows automatic in-app reminders three days before, one day before and after expiry', function () {
+    const now = Date.parse('2026-12-03T00:00:00.000Z');
+    const reminder = reminderRuntime.krediSubscriptionReminderMessage;
+    assert.match(reminder('trial', '2026-12-06T00:00:00.000Z', null, now), /expire dans 3 jour/);
+    assert.match(reminder('active', null, '2026-12-04T00:00:00.000Z', now), /expire dans 1 jour/);
+    assert.match(reminder('expired', null, null, now), /est expiré/);
+    assert.match(reminder('suspended', null, null, now), /suspendu/);
+    assert.equal(reminder('active', null, '2026-12-13T00:00:00.000Z', now), '');
   });
 
   it('exports account-bound, validated backups with bounded size and recovery copies', function () {
