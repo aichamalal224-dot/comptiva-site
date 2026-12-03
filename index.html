@@ -1608,8 +1608,15 @@ function krediThreeWayMergeDatabases(baseData,localData,remoteData){
       const chosen=localChanged?l:r;
       if(chosen!==undefined)out.push(chosen);
     }
-    const anonymous=(...groups)=>{const seen=new Set();for(const rows of groups)for(const row of rows){if(!row||typeof row!=='object'||Array.isArray(row)||typeof row.id==='string'&&row.id)continue;const key=krediStableStringify(row);if(!seen.has(key)){seen.add(key);out.push(row)}}};
-    anonymous(localRows,remoteRows);
+    // Une ligne sans identifiant stable ne peut pas être rapprochée entre appareils.
+    // Ne jamais l'ajouter silencieusement : une suppression ou une modification
+    // concurrente serait impossible à distinguer. Le conflit bloque toute écriture.
+    const unidentified=[...localRows,...remoteRows].filter(row=>
+      row&&typeof row==='object'&&!Array.isArray(row)&&!(typeof row.id==='string'&&row.id.trim())
+    );
+    if(unidentified.length){
+      conflicts.push({table,id:null,reason:'missing-stable-id',count:unidentified.length});
+    }
     merged[table]=out;
   }
   const b=baseSource.profile&&typeof baseSource.profile==='object'?baseSource.profile:null;
