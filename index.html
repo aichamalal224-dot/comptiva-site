@@ -1713,7 +1713,7 @@ async function krediInitFirebase(){try{
     const authGeneration=++krediAuthGeneration;
     krediUser=activeUser;krediCloudReady=false;krediServerReady=false;
     let pendingMarker=null,pendingMarkerReadFailed=false;if(activeUser){try{pendingMarker=localStorage.getItem('comptiva_pending_'+activeUser.uid)}catch(storageError){pendingMarkerReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur de synchronisation impossible ; priorité aux données locales.',storageError)}}krediLocalDirty=!!(activeUser&&(pendingMarker==='1'||pendingMarkerReadFailed));if(pendingMarkerReadFailed)krediStatus('Stockage local inaccessible pour le marqueur de synchronisation. Les données locales sont protégées et aucune fusion risquée ne sera forcée.');
-    if(krediUnsubscribe){krediUnsubscribe();krediUnsubscribe=null}
+    if(krediUnsubscribe){krediUnsubscribe();krediUnsubscribe=null};if(window.krediNotificationsUnsubscribe){window.krediNotificationsUnsubscribe();window.krediNotificationsUnsubscribe=null}
     if(!activeUser){STORE='comptiva_guest_v1';SUB_STORE='comptiva_guest_subscription_v1';db=krediEmptyDB();subscription=loadSubscription();krediShowLogin();krediStatus('Connexion sécurisée prête.');return}
     krediUseAccountStore(activeUser.uid);krediShowApp(activeUser);renderAll();
     // La session Auth est déjà active. La synchronisation attend Firestore en arrière-plan.
@@ -1736,6 +1736,28 @@ async function krediInitFirebase(){try{
     if(!krediStore){
       krediStatus('Compte connecté. Firestore est indisponible : vos données restent sur cet appareil et ne sont pas encore synchronisées.');
       return;
+    }
+    // Afficher les rappels créés par la tâche planifiée côté serveur.
+    // La lecture reste possible même après expiration ; seul le serveur écrit ces documents.
+    const reminderBanner=document.getElementById('subscriptionReminderBanner');
+    if(reminderBanner){
+      reminderBanner.classList.add('hidden');
+      window.krediNotificationsUnsubscribe=krediStore.collection('users').doc(activeUser.uid)
+        .collection('notifications').limit(30).onSnapshot(snapshot=>{
+          if(!krediUser||krediUser.uid!==activeUser.uid)return;
+          const reminders=snapshot.docs.map(doc=>doc.data()||{})
+            .filter(item=>item.type==='subscription'&&item.status==='unread')
+            .sort((a,b)=>{
+              const ta=a.createdAt&&a.createdAt.toMillis?a.createdAt.toMillis():0;
+              const tb=b.createdAt&&b.createdAt.toMillis?b.createdAt.toMillis():0;
+              return tb-ta;
+            });
+          if(!reminders.length){reminderBanner.textContent='';reminderBanner.classList.add('hidden');return}
+          reminderBanner.textContent=reminders[0].title+' — '+reminders[0].message;
+          reminderBanner.classList.remove('hidden');
+        },error=>{
+          console.warn('[COMPTIVA] Lecture des rappels d’abonnement indisponible.',error);
+        });
     }
     if(krediIsCreator()){loadCreatorDirectory();loadCreatorPublicAds()}else{krediTrackMerchant(activeUser);krediLoadMerchantSubscription();}if(window.comptivaMultiStoreRefresh)window.comptivaMultiStoreRefresh();
     krediStatus('Compte connecté. Vérification des données en ligne…');
