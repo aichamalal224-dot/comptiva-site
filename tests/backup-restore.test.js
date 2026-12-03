@@ -1,0 +1,80 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+
+function section(start, end) {
+  const from = html.indexOf(start);
+  assert.notEqual(from, -1, 'Missing source declaration: ' + start);
+  const to = html.indexOf(end, from);
+  assert.notEqual(to, -1, 'Missing end declaration: ' + end);
+  return html.slice(from, to);
+}
+
+const runtime = vm.runInNewContext([
+  section('const krediEmptyDB=', 'function krediStatus('),
+  section('function krediStableStringify(', 'function krediThreeWayMergeDatabases('),
+  section('function krediThreeWayMergeDatabases(', 'function krediMergeDatabases('),
+  ';({ krediEmptyDB, krediStableStringify, krediThreeWayMergeDatabases })'
+].join('\n'));
+
+function plain(value) { return JSON.parse(JSON.stringify(value)); }
+
+describe('COMPTIVA backup, restore and multi-device merge protections', function () {
+  it('merges independent additions from two devices without losing either', function () {
+    const base = runtime.krediEmptyDB();
+    const local = { ...base, clients: [{ id: 'local-client', name: 'Local' }] };
+    const remote = { ...base, clients: [{ id: 'remote-client', name: 'Remote' }] };
+    const result = runtime.krediThreeWayMergeDatabases(base, local, remote);
+    assert.deepEqual(plain(result.conflicts), []);
+    assert.deepEqual(plain(result.data.clients.map(x => x.id).sort()), ['local-client', 'remote-client']);
+  });
+
+  it('preserves a local deletion when the remote record has not changed', function () {
+    const base = { ...runtime.krediEmptyDB(), clients: [{ id: 'client-1', name: 'Initial' }] };
+    const local = runtime.krediEmptyDB();
+    const remote = { ...runtime.krediEmptyDB(), clients: [{ id: 'client-1', name: 'Initial' }] };
+    const result = runtime.krediThreeWayMergeDatabases(base, local, remote);
+    assert.deepEqual(plain(result.conflicts), []);
+    assert.deepEqual(plain(result.data.clients), []);
+  });
+
+  it('blocks conflicting edits to the same record instead of silently overwriting', function () {
+    const base = { ...runtime.krediEmptyDB(), clients: [{ id: 'client-1', name: 'Initial' }] };
+    const local = { ...runtime.krediEmptyDB(), clients: [{ id: 'client-1', name: 'Local edit' }] };
+    const remote = { ...runtime.krediEmptyDB(), clients: [{ id: 'client-1', name: 'Remote edit' }] };
+    const result = runtime.krediThreeWayMergeDatabases(base, local, remote);
+    assert.deepEqual(plain(result.conflicts), [{ table: 'clients', id: 'client-1' }]);
+  });
+
+  it('blocks a remote edit racing with a local deletion', function () {
+    const base = { ...runtime.krediEmptyDB(), products: [{ id: 'product-1', quantity: 5 }] };
+    const local = runtime.krediEmptyDB();
+    const remote = { ...runtime.krediEmptyDB(), products: [{ id: 'product-1', quantity: 4 }] };
+    const result = runtime.krediThreeWayMergeDatabases(base, local, remote);
+    assert.deepEqual(plain(result.conflicts), [{ table: 'products', id: 'product-1' }]);
+  });
+
+  it('exports account-bound, validated backups with bounded size and recovery copies', function () {
+    const backup = section('function backupData()', 'function restoreSaleTypeValid(');
+    assert.match(backup, /krediRemoteDBIsStructurallyValid\(db\)/);
+    assert.match(backup, /krediRemoteDBIsFinanciallyValid\(db\)/);
+    assert.match(backup, /backupUid=krediUser\?\.uid/);
+    assert.match(backup, /recoveryCopies/);
+    assert.match(backup, /25\*1024\*1024/);
+  });
+
+  it('validates restore ownership and financial references before changing stored data', function () {
+    const restore = section('function restoreData(event)', 'function exportCSV(');
+    assert.match(restore, /parsed\.uid!==restoreUid/);
+    assert.match(restore, /duplicate-id/);
+    assert.match(restore, /invalid-sales-ledger/);
+    assert.match(restore, /payment-total-exceeded/);
+    assert.match(restore, /preRestoreArchive/);
+    assert.match(restore, /krediRestoreInProgress=true/);
+    assert.ok(restore.indexOf('if(!saveDB())') < restore.indexOf('krediQueueCloudSave()'));
+    assert.match(restore, /krediRestoreInProgress=false;krediQueueCloudSave\(\)/);
+  });
+});
