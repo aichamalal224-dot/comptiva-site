@@ -74,6 +74,18 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.equal(reminder('active', null, '2026-12-13T00:00:00.000Z', now), '');
   });
 
+
+  it('keeps local stores and cloud writes isolated by authenticated account UID', function () {
+    const accountStore = section('function krediUseAccountStore(uid)', 'function krediRemoteDBIsStructurallyValid(');
+    assert.match(accountStore, /STORE='comptiva_user_v1_'+uid/);
+    assert.match(accountStore, /SUB_STORE='comptiva_subscription_v1_'+uid/);
+    const cloudQueue = section('function krediQueueCloudSave()', 'function krediHandleLoginClick(');
+    assert.match(cloudQueue, /const uid=krediUser\.uid/);
+    assert.match(cloudQueue, /collection\('users'\)\.doc\(uid\)/);
+    assert.match(cloudQueue, /if\(!krediUser\|\|krediUser\.uid!==uid\)return/);
+    assert.match(cloudQueue, /comptiva_pending_\'+uid/);
+  });
+
   it('exports account-bound, validated backups with bounded size and recovery copies', function () {
     const backup = section('function backupData()', 'function restoreSaleTypeValid(');
     assert.match(backup, /krediRemoteDBIsStructurallyValid\(db\)/);
