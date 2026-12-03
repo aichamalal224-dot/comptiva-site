@@ -32,6 +32,17 @@ jobs:
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
 
+      - name: Vérifier le compte Google réellement utilisé
+        shell: bash
+        run: |
+          ACTIVE_ACCOUNT="$(gcloud auth list --filter=status:ACTIVE --format='value(account)')"
+          echo "Compte Google authentifié : ${ACTIVE_ACCOUNT:-aucun}"
+          if [ "$ACTIVE_ACCOUNT" != "comptiva-firebase-test-deploy@comptiva-test.iam.gserviceaccount.com" ]; then
+            echo "::error::Le secret FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST n'utilise pas le compte de service attendu."
+            exit 1
+          fi
+          gcloud config set project comptiva-test
+
       - name: Déployer uniquement les règles Firestore et les Cloud Functions sur TEST
         run: |
           npx --yes firebase-tools deploy \
