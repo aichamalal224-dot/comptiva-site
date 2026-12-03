@@ -309,6 +309,27 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.ok(audit.docs.every(doc => doc.data().actorUid === creatorUid));
   });
 
+  it('updates seller presence only through the trusted server function', async () => {
+    await login(sellerAUid);
+    const setPresence = callable('setSellerPresence');
+    const online = await setPresence({ orgId, online: true });
+    assert.equal(online.data.ok, true);
+    assert.equal(online.data.online, true);
+    const memberRef = adminDb.doc('organizations/' + orgId + '/members/' + sellerAUid);
+    const active = await memberRef.get();
+    assert.equal(active.data().online, true);
+    assert.ok(active.data().lastSeenAt && typeof active.data().lastSeenAt.toMillis === 'function');
+
+    const offline = await setPresence({ orgId, online: false });
+    assert.equal(offline.data.online, false);
+    assert.equal((await memberRef.get()).data().online, false);
+
+    await adminDb.doc('organizations/' + orgId + '/members/' + sellerAUid).update({ status: 'suspended' });
+    await assert.rejects(setPresence({ orgId, online: true }),
+      error => error.code === 'functions/permission-denied');
+    await adminDb.doc('organizations/' + orgId + '/members/' + sellerAUid).update({ status: 'active' });
+  });
+
   it('creates, assigns, isolates, transitions and idempotently rejects duplicate task actions', async () => {
     await login(ownerUid);
     const create = callable('createPatronTask');
