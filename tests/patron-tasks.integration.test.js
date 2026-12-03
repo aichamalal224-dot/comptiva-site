@@ -1448,8 +1448,34 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       'le tableau patron renvoie la commande fournisseur et son statut');
     assert.equal(dashboard.data.supplierOrders.find(o=>o.id===orderPayload.orderId).status,'received');
 
+    const refusedOrderId='supplier-order-refused-001';
+    await callable('createSupplierOrder')({
+      orgId,storeId:'store-a',orderId:refusedOrderId,idempotencyKey:'supplier-order-refused-create-key',
+      supplierName:'Fournisseur refus test',
+      lines:[{productId:'supplier-oil',quantity:1,unitCost:70000}]
+    });
+    const refused = await callable('transitionSupplierOrder')({
+      orgId,storeId:'store-a',orderId:refusedOrderId,
+      transitionId:'supplier-refused-event',idempotencyKey:'supplier-refused-key',
+      status:'supplier_refused',reason:'Délai de livraison impossible'
+    });
+    assert.equal(refused.data.status,'supplier_refused');
+    const resubmitted = await callable('transitionSupplierOrder')({
+      orgId,storeId:'store-a',orderId:refusedOrderId,
+      transitionId:'supplier-resubmitted-event',idempotencyKey:'supplier-resubmitted-key',
+      status:'submitted'
+    });
+    assert.equal(resubmitted.data.status,'submitted');
+
     await Promise.all([
       productRef.delete(), oilRef.delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+refusedOrderId+'/transitions/created').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+refusedOrderId+'/transitions/supplier-refused-event').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+refusedOrderId+'/transitions/supplier-resubmitted-event').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+refusedOrderId).delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderIdempotency/supplier-order-refused-create-key').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderTransitionIdempotency/supplier-refused-key').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderTransitionIdempotency/supplier-resubmitted-key').delete(),
       store.collection('purchases').doc('supplier_supplier-receipt-it-001_supplier-rice').delete(),
       store.collection('purchases').doc('supplier_supplier-receipt-it-002_supplier-rice').delete(),
       store.collection('purchases').doc('supplier_supplier-receipt-it-003_supplier-oil').delete(),
