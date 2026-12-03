@@ -1290,5 +1290,59 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal((await legacyRef.get()).data().db.clients[0].name, 'Source modifiée');
   });
 
+  it('stores merchant payment requests centrally and never activates a subscription from a reference', async () => {
+    await login(ownerUid);
+    const submit = callable('submitMerchantPaymentRequest');
+    const payload = {
+      business: 'Boutique test', phone: '+224600000000',
+      reference: 'OM-TEST-2026-001', method: 'Orange Money'
+    };
+    const first = await submit(payload);
+    assert.equal(first.data.ok, true);
+    assert.equal(first.data.duplicate, false);
+    assert.equal(first.data.status, 'pending_manual_verification');
+    assert.equal(first.data.paymentConfirmed, false);
+
+    const duplicate = await submit(payload);
+    assert.equal(duplicate.data.duplicate, true);
+    assert.equal(duplicate.data.requestId, first.data.requestId);
+
+    const ownList = await callable('getMerchantPaymentRequests')({});
+    assert.equal(ownList.data.requests.length, 1);
+    assert.equal(ownList.data.requests[0].merchantUid, ownerUid);
+    assert.equal(ownList.data.requests[0].amount, 75000);
+    assert.equal(ownList.data.requests[0].paymentConfirmed, false);
+
+    await login(sellerAUid);
+    await assert.rejects(
+      callable('getMerchantPaymentRequests')({}),
+      error => error.code === 'functions/failed-precondition'
+    );
+    await assert.rejects(
+      callable('reviewMerchantPaymentRequest')({
+        requestId: first.data.requestId, decision: 'verify_with_provider', note: ''
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(creatorUid);
+    const creatorList = await callable('getMerchantPaymentRequests')({});
+    assert.equal(creatorList.data.requests.some(item => item.id === first.data.requestId), true);
+    const review = await callable('reviewMerchantPaymentRequest')({
+      requestId: first.data.requestId, decision: 'verify_with_provider',
+      note: 'À confirmer auprès du prestataire.'
+    });
+    assert.equal(review.data.status, 'awaiting_provider_confirmation');
+    assert.equal(review.data.paymentConfirmed, false);
+    assert.equal(review.data.subscriptionActivated, false);
+
+    const requestDoc = await adminDb.collection('merchantPaymentRequests').doc(first.data.requestId).get();
+    assert.equal(requestDoc.data().status, 'awaiting_provider_confirmation');
+    assert.equal(requestDoc.data().paymentConfirmed, false);
+    const subscription = await adminDb.collection('merchantSubscriptions').doc(ownerUid).get();
+    assert.equal(subscription.data().status, 'paid');
+    assert.equal(subscription.data().paymentRequestId, undefined);
+  });
+
 
 });
