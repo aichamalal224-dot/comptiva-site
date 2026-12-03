@@ -247,6 +247,33 @@ describe('COMPTIVA Firestore security rules', function () {
       createdAt: serverTimestamp(), updatedAt: serverTimestamp()
     }));
   });
+  it('denies all direct client access to centrally stored merchant payment requests', async () => {
+    const merchantDb = testEnv.authenticatedContext('merchant-payment-a').firestore();
+    const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
+    const requestPath = 'merchantPaymentRequests/payment-request-a';
+    const referencePath = 'merchantPaymentRequestRefs/merchant-payment-a/references/hash-a';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), requestPath), {
+        merchantUid: 'merchant-payment-a', reference: 'OM-TEST', amount: 75000,
+        status: 'pending_manual_verification', paymentConfirmed: false
+      });
+      await setDoc(doc(context.firestore(), referencePath), { requestId: 'payment-request-a' });
+    });
+    for (const client of [merchantDb, creatorDb]) {
+      await assertFails(getDoc(doc(client, requestPath)));
+      await assertFails(getDocs(collection(client, 'merchantPaymentRequests')));
+      await assertFails(setDoc(doc(client, 'merchantPaymentRequests/client-created'), {
+        merchantUid: 'merchant-payment-a', reference: 'FAKE', amount: 75000
+      }));
+      await assertFails(updateDoc(doc(client, requestPath), { paymentConfirmed: true }));
+      await assertFails(getDoc(doc(client, referencePath)));
+      await assertFails(setDoc(doc(client, 'merchantPaymentRequestRefs/merchant-payment-a/references/client-hash'), {
+        requestId: 'client-created'
+      }));
+    }
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), requestPath)));
+  });
+
   it('restricts merchantDirectory updates to the owner and keeps reads for the Creator', async () => {
     const merchantDb = testEnv.authenticatedContext('merchant-a').firestore();
     const otherDb = testEnv.authenticatedContext('merchant-b').firestore();
