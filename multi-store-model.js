@@ -1279,49 +1279,58 @@ function validateSaleSettlement(sale) {
       total <= 0 || paid < 0 || credit < 0 || paid + credit !== total) {
     return { valid: false, reason: 'invalid_sale_settlement_totals' };
   }
-  if (sale.saleType === 'credit') {
-    if (paid !== 0 || credit !== total || !nonEmptyString(sale.clientId)) {
-      return { valid: false, reason: 'invalid_credit_sale_settlement' };
-    }
-  } else if (sale.saleType === 'paid') {
-    if (credit !== 0 || paid !== total) {
-      return { valid: false, reason: 'invalid_paid_sale_settlement' };
-    }
-  } else {
-    return { valid: false, reason: 'unknown_sale_type' };
+
+  // The trusted multi-store sale function records the debt remainder separately.
+  // Derive the effective type for older rows, but reject contradictory explicit types.
+  const effectiveType = credit > 0 ? 'credit' : 'paid';
+  if (sale.saleType !== undefined && sale.saleType !== effectiveType) {
+    return { valid: false, reason: 'invalid_sale_type' };
   }
-  // Older persisted sales may omit method; the UI historically displays them
-  // as cash (or customer credit). Preserve that legacy interpretation only
-  // when the field is absent, while rejecting explicit unknown/empty values.
+  if (credit > 0 && !nonEmptyString(sale.clientId)) {
+    return { valid: false, reason: 'invalid_credit_sale_settlement' };
+  }
+
   const effectiveMethod = sale.method === undefined
-    ? (sale.saleType === 'credit' ? 'Crédit client' : 'Espèces')
+    ? (effectiveType === 'credit' && paid === 0 ? 'Crédit client' : 'Espèces')
     : sale.method;
-  const allowedMethods = sale.saleType === 'credit'
-    ? ['Crédit client']
-    : ['Espèces', 'Orange Money', 'Mobile Money', 'Paiement mixte'];
-  if (!allowedMethods.includes(effectiveMethod)) {
+  const mixedMethods = ['Paiement mixte', 'Mixte'];
+  const isMixed = mixedMethods.includes(effectiveMethod);
+  const allowedMethods = effectiveType === 'credit'
+    ? ['Crédit client', ...mixedMethods]
+    : ['Espèces', 'Orange Money', 'Mobile Money', ...mixedMethods];
+  if (!allowedMethods.includes(effectiveMethod) ||
+      (effectiveMethod === 'Crédit client' && paid !== 0) ||
+      (effectiveType === 'credit' && paid > 0 && !isMixed)) {
     return { valid: false, reason: 'invalid_sale_payment_method' };
   }
-  if (effectiveMethod === 'Paiement mixte') {
-    if (![sale.cashPart, sale.mobilePart].every(Number.isSafeInteger) ||
-        sale.cashPart < 0 || sale.mobilePart < 0 ||
-        sale.cashPart + sale.mobilePart !== paid || paid <= 0) {
+
+  // Accept both the older model names (cashPart/mobilePart) and the
+  // server's original names (cashAmount/mobileAmount) while keeping values equal.
+  const cash = sale.cashPart !== undefined ? sale.cashPart : sale.cashAmount;
+  const mobile = sale.mobilePart !== undefined ? sale.mobilePart : sale.mobileAmount;
+  if (sale.cashPart !== undefined && sale.cashAmount !== undefined &&
+      sale.cashPart !== sale.cashAmount) {
+    return { valid: false, reason: 'invalid_payment_components' };
+  }
+  if (sale.mobilePart !== undefined && sale.mobileAmount !== undefined &&
+      sale.mobilePart !== sale.mobileAmount) {
+    return { valid: false, reason: 'invalid_payment_components' };
+  }
+  if (isMixed) {
+    if (![cash, mobile].every(Number.isSafeInteger) ||
+        cash < 0 || mobile < 0 || cash + mobile !== paid || paid <= 0) {
       return { valid: false, reason: 'invalid_mixed_payment_split' };
     }
-  } else if (sale.cashPart !== undefined || sale.mobilePart !== undefined) {
-    if (![sale.cashPart, sale.mobilePart].every(Number.isSafeInteger) ||
-        sale.cashPart < 0 || sale.mobilePart < 0) {
+  } else if (cash !== undefined || mobile !== undefined) {
+    if (![cash, mobile].every(Number.isSafeInteger) || cash < 0 || mobile < 0) {
       return { valid: false, reason: 'invalid_payment_components' };
     }
-    // The current COMPTIVA form persists zero placeholders for non-mixed
-    // methods. Accept that legacy shape, but validate any populated split
-    // against the selected tender so cash/mobile reports cannot be inverted.
-    const emptyPlaceholders = sale.cashPart === 0 && sale.mobilePart === 0;
+    const emptyPlaceholders = cash === 0 && mobile === 0;
     const matchesSelectedMethod =
-      (effectiveMethod === 'Espèces' && sale.cashPart === paid && sale.mobilePart === 0) ||
+      (effectiveMethod === 'Espèces' && cash === paid && mobile === 0) ||
       ((effectiveMethod === 'Orange Money' || effectiveMethod === 'Mobile Money') &&
-        sale.cashPart === 0 && sale.mobilePart === paid) ||
-      (sale.saleType === 'credit' && sale.cashPart === 0 && sale.mobilePart === 0);
+        cash === 0 && mobile === paid) ||
+      (effectiveMethod === 'Crédit client' && cash === 0 && mobile === 0);
     if (!emptyPlaceholders && !matchesSelectedMethod) {
       return { valid: false, reason: 'invalid_payment_components' };
     }
