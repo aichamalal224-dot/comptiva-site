@@ -368,9 +368,9 @@
         const lines=Array.isArray(o.lines)?o.lines:[];
         const lineText=lines.map(line=>esc(line.productName)+' · '+esc(line.receivedQuantity)+' / '+esc(line.quantity)).join('<br>');
         let actions='';
-        if(o.status==='submitted')actions='<button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\\''+esc(o.id)+'\\',\\''+esc(o.storeId)+'\\',\\'supplier_accepted\\')">Acceptée</button> <button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\\''+esc(o.id)+'\\',\\''+esc(o.storeId)+'\\',\\'supplier_refused\\')">Refusée</button>';
-        else if(o.status==='supplier_refused')actions='<button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\\''+esc(o.id)+'\\',\\''+esc(o.storeId)+'\\',\\'submitted\\')">Renvoyer</button>';
-        else if(['supplier_accepted','partially_received'].includes(o.status))actions='<button class="soft" type="button" onclick="comptivaReceiveSupplierOrder(\\''+esc(o.id)+'\\',\\''+esc(o.storeId)+'\\')">Enregistrer une réception</button>';
+        if(o.status==='submitted')actions='<button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\''+esc(o.id)+'\',\''+esc(o.storeId)+'\',\'supplier_accepted\')">Acceptée</button> <button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\''+esc(o.id)+'\',\''+esc(o.storeId)+'\',\'supplier_refused\')">Refusée</button>';
+        else if(o.status==='supplier_refused')actions='<button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\''+esc(o.id)+'\',\''+esc(o.storeId)+'\',\'submitted\')">Renvoyer</button>';
+        else if(['supplier_accepted','partially_received'].includes(o.status))actions='<button class="soft" type="button" onclick="comptivaReceiveSupplierOrder(\''+esc(o.id)+'\',\''+esc(o.storeId)+'\')">Enregistrer une réception</button>';
         return '<tr><td><b>'+esc(o.supplierName||'Fournisseur')+'</b><div class="footer">'+esc(o.id)+'</div>'+lineText+'</td><td>'+esc((stores.find(v=>v.id===o.storeId)||{}).name||o.storeId)+'</td><td>'+lines.length+' ligne(s)</td><td>'+esc(o.status)+'</td><td>'+actions+'</td></tr>';
       }).join('')+'</tbody></table>':'<div class="empty">Aucune commande fournisseur enregistrée.</div>';
       if(payload.result?.supplierOrdersTruncated&&supplierNode)supplierNode.insertAdjacentHTML('afterbegin','<div class="notice">Au moins 100 commandes fournisseurs : la liste peut être incomplète.</div>');
