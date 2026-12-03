@@ -24,7 +24,7 @@
     const taskStore=$('multiStoreTaskStore');if(taskStore)taskStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');
     const migrationTarget=$('multiStoreMigrationTarget');if(migrationTarget){const previous=migrationTarget.value;migrationTarget.innerHTML='<option value="">Choisir le magasin cible</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===previous&&s.status==='active'))migrationTarget.value=previous;else if(stores.filter(s=>s.status==='active').length===1)migrationTarget.value=stores.find(s=>s.status==='active').id;}
     refreshTaskSellerChoices();
-    ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
+    ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore','multiStoreSupplierStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
   }
   function refreshTaskSellerChoices(){
     const node=$('multiStoreTaskSeller');if(!node)return;
@@ -362,6 +362,88 @@
       const sellerNames=new Map((payload.result?.sellers||[]).map(v=>[v.uid,[v.firstName,v.lastName].filter(Boolean).join(' ')]));
       if(taskNode)taskNode.innerHTML=tasks.length?'<table><thead><tr><th>Commande et historique</th><th>Magasin</th><th>Vendeur</th><th>Statut</th><th>Mise à jour / action</th></tr></thead><tbody>'+tasks.map(o=>{const history=Array.isArray(o.history)?o.history:[];const historyHtml=history.length?'<details><summary>Historique ('+history.length+')</summary>'+history.map(e=>'<div class="footer">'+esc(e.fromStatus||'Création')+' → '+esc(e.toStatus)+' · '+esc(e.createdAt?new Date(e.createdAt).toLocaleString('fr-FR'):'date inconnue')+(e.reason?' · Motif : '+esc(e.reason):'')+'</div>').join('')+'</details>':'<div class="footer">Aucune transition enregistrée.</div>';const canCancel=['assigned','accepted','refused','in_progress'].includes(o.status);const cancel=canCancel?'<button class="soft" type="button" onclick="comptivaCancelPatronTask(\''+esc(o.id)+'\')">Annuler</button>':'';return '<tr><td>'+esc(o.title||o.id)+'<div class="footer">'+esc(o.description||'')+'</div>'+historyHtml+'</td><td>'+esc((stores.find(v=>v.id===o.storeId)||{}).name||o.storeId)+'</td><td>'+esc(sellerNames.get(o.assignedSellerUid)||o.assignedSellerUid)+'</td><td>'+esc(o.status)+(o.cancellationReason?'<div class="footer">Motif : '+esc(o.cancellationReason)+'</div>':'')+'</td><td>'+esc(o.updatedAt?new Date(o.updatedAt).toLocaleString('fr-FR'):'—')+'<div class="formactions">'+cancel+'</div></td></tr>';}).join('')+'</tbody></table>':'<div class="empty">Aucune commande patron-vendeur enregistrée.</div>';
     }catch(error){if(statusNode)statusNode.textContent='Tableau de bord non activé : '+(error.message||error);}
+  };
+
+
+  let supplierProducts=[];
+  window.comptivaLoadSupplierProducts=async function(){
+    const storeId=$('multiStoreSupplierStore')?.value, node=$('multiStoreSupplierLines');
+    if(!node)return;
+    supplierProducts=[];
+    if(!storeId){node.innerHTML='<div class="empty">Choisissez un magasin pour charger ses produits.</div>';return;}
+    node.textContent='Chargement des produits…';
+    try{
+      const result=await callComptivaTaskFunction('getStoreTransferProducts',{orgId:organization.id,storeId});
+      supplierProducts=Array.isArray(result.products)?result.products:[];
+      node.innerHTML='';
+      window.comptivaAddSupplierLine();
+      if(!supplierProducts.length)node.innerHTML='<div class="empty">Aucun produit disponible dans ce magasin.</div>';
+    }catch(error){node.textContent='Catalogue indisponible : '+(error.message||error);}
+  };
+  window.comptivaAddSupplierLine=function(){
+    const node=$('multiStoreSupplierLines');if(!node)return;
+    if(node.querySelectorAll('[data-supplier-line]').length>=50)return status('Maximum de 50 lignes par commande.',true);
+    const row=document.createElement('div');row.dataset.supplierLine='1';row.className='formgrid';
+    const options='<option value="">Choisir un produit</option>'+supplierProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · stock '+esc(p.quantity)+'</option>').join('');
+    row.innerHTML='<div class="field"><label>Produit</label><select data-product>'+options+'</select></div><div class="field"><label>Quantité commandée</label><input data-quantity type="number" min="0.01" step="0.01" value="1"></div><div class="field"><label>Coût unitaire (GNF)</label><input data-cost type="number" min="1" step="1"></div><div class="field"><button class="soft" type="button" data-remove>Retirer</button></div>';
+    row.querySelector('[data-remove]').addEventListener('click',()=>row.remove());
+    node.appendChild(row);
+  };
+  window.comptivaCreateSupplierOrder=async function(){
+    if(!ready()||!owner())return status('Seul le patron connecté peut créer une commande fournisseur.',true);
+    const storeId=$('multiStoreSupplierStore')?.value,supplierName=$('multiStoreSupplierName')?.value.trim();
+    const supplierPhone=$('multiStoreSupplierPhone')?.value.trim()||'',notes=$('multiStoreSupplierNotes')?.value.trim()||'';
+    const rows=Array.from($('multiStoreSupplierLines')?.querySelectorAll('[data-supplier-line]')||[]);
+    const lines=rows.map(row=>({productId:row.querySelector('[data-product]')?.value,
+      quantity:Number(row.querySelector('[data-quantity]')?.value),unitCost:Number(row.querySelector('[data-cost]')?.value)}));
+    if(!storeId||!supplierName||!lines.length||lines.some(x=>!x.productId||!Number.isFinite(x.quantity)||x.quantity<=0||Math.round(x.quantity*100)!==x.quantity*100||!Number.isSafeInteger(x.unitCost)||x.unitCost<=0))
+      return status('Renseignez le magasin, le fournisseur et chaque produit, quantité et coût unitaire.',true);
+    const ids=lines.map(x=>x.productId);if(new Set(ids).size!==ids.length)return status('Chaque produit doit apparaître une seule fois dans la commande.',true);
+    const orderId='supplier_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    const idempotencyKey='supplier_create_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    const button=$('multiStoreSupplierCreateButton');if(button)button.disabled=true;
+    try{
+      await callComptivaTaskFunction('createSupplierOrder',{orgId:organization.id,storeId,orderId,idempotencyKey,supplierName,supplierPhone,notes,lines});
+      $('multiStoreSupplierName').value='';$('multiStoreSupplierPhone').value='';$('multiStoreSupplierNotes').value='';
+      if($('multiStoreSupplierLines'))$('multiStoreSupplierLines').innerHTML='';
+      window.comptivaAddSupplierLine();
+      const node=$('multiStoreSupplierStatus');if(node)node.textContent='Commande créée et enregistrée dans Firebase. Référence : '+orderId;
+      await window.comptivaLoadPatronDashboard();
+    }catch(error){const node=$('multiStoreSupplierStatus');if(node)node.textContent='Commande non confirmée : '+(error.message||error);}
+    finally{if(button)button.disabled=false;}
+  };
+  window.comptivaTransitionSupplierOrder=async function(orderId,nextStatus){
+    if(!ready()||!owner())return;
+    let reason='';
+    if(nextStatus==='supplier_refused'){reason=window.prompt('Motif du refus du fournisseur (obligatoire) :')||'';if(reason.trim().length<3)return;}
+    const transitionId='supplier_evt_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    const idempotencyKey='supplier_transition_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    try{
+      await callComptivaTaskFunction('transitionSupplierOrder',{orgId:organization.id,storeId:$('multiStoreSupplierStore')?.value||'',orderId,transitionId,idempotencyKey,status:nextStatus,reason});
+      await window.comptivaLoadPatronDashboard();
+    }catch(error){const node=$('multiStoreSupplierStatus');if(node)node.textContent='Réponse fournisseur non enregistrée : '+(error.message||error);}
+  };
+  window.comptivaReceiveSupplierOrder=async function(orderId,storeId,lines){
+    if(!ready()||!owner())return;
+    const receivedLines=[];
+    for(const line of lines){
+      const remaining=Number(line.quantity)-Number(line.receivedQuantity||0);
+      if(remaining<=0)continue;
+      const answer=window.prompt('Quantité reçue pour '+line.productName+' (reste '+remaining+') :',''+remaining);
+      if(answer===null)continue;
+      const qty=Number(answer);
+      if(!Number.isFinite(qty)||qty<=0||Math.round(qty*100)!==qty*100||qty>remaining)
+        return status('Quantité reçue invalide ou supérieure au restant.',true);
+      receivedLines.push({productId:line.productId,quantity:qty});
+    }
+    if(!receivedLines.length)return;
+    const receiptId='supplier_receipt_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    const idempotencyKey='supplier_receipt_key_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    try{
+      const result=await callComptivaTaskFunction('receiveSupplierOrder',{orgId:organization.id,storeId,orderId,receiptId,idempotencyKey,receivedLines});
+      const node=$('multiStoreSupplierStatus');if(node)node.textContent='Réception enregistrée. Stock actualisé par transaction Firebase · statut : '+result.status+'.';
+      await window.comptivaLoadPatronDashboard();
+    }catch(error){const node=$('multiStoreSupplierStatus');if(node)node.textContent='Réception non enregistrée : '+(error.message||error);}
   };
 
   let sellerSaleProducts = [];
