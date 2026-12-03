@@ -497,7 +497,23 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
           <div class="field" style="margin-top:12px"><label>Magasins autorisés</label><div id="multiStoreAssignments"></div></div>
           <div class="formactions"><button class="primary" type="button" onclick="comptivaInviteSeller()">Envoyer l’invitation</button></div>
         </div>
-        <div class="card" style="margin-top:14px"><h3>Vendeurs, affectations et présence</h3><p class="footer">Présence en ligne si le vendeur a actualisé son activité au cours des 3 dernières minutes. Le statut devient hors ligne automatiquement après ce délai sans signal.</p><p id="multiStorePresenceSummary" class="footer">Chargement de la présence des vendeurs…</p><div id="multiStoreMembers"></div></div><div class="card" style="margin-top:14px"><h3>Attribuer une commande à un vendeur</h3><div class="field"><label for="multiStoreTaskTitle">Tâche à réaliser</label><input id="multiStoreTaskTitle" maxlength="120" placeholder="Ex. Préparer la commande client"></div><div class="field"><label for="multiStoreTaskDescription">Consignes</label><textarea id="multiStoreTaskDescription" maxlength="2000" rows="2" placeholder="Détails utiles pour le vendeur"></textarea></div><div class="formgrid"><div class="field"><label for="multiStoreTaskStore">Magasin</label><select id="multiStoreTaskStore"><option value="">Choisir un magasin</option></select></div><div class="field"><label for="multiStoreTaskSeller">Vendeur</label><select id="multiStoreTaskSeller"><option value="">Choisir un vendeur actif</option></select></div></div><div class="formactions"><button class="primary" type="button" onclick="comptivaCreatePatronTask()">Attribuer la commande</button></div></div>
+        <div class="card" style="margin-top:14px"><h3>Vendeurs, affectations et présence</h3><p class="footer">Présence en ligne si le vendeur a actualisé son activité au cours des 3 dernières minutes. Le statut devient hors ligne automatiquement après ce délai sans signal.</p><p id="multiStorePresenceSummary" class="footer">Chargement de la présence des vendeurs…</p><div id="multiStoreMembers"></div></div><div class="card" style="margin-top:14px" id="multiStoreSupplierOrdersCard">
+          <h3>Commandes fournisseurs</h3>
+          <p class="footer">Créez une commande, consignez la réponse du fournisseur, puis enregistrez chaque réception réelle. Le stock augmente uniquement à la réception confirmée.</p>
+          <div class="formgrid">
+            <div class="field"><label for="multiStoreSupplierStore">Magasin destinataire</label><select id="multiStoreSupplierStore" onchange="comptivaLoadSupplierProducts()"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreSupplierName">Nom du fournisseur</label><input id="multiStoreSupplierName" maxlength="120" placeholder="Nom du fournisseur"></div>
+            <div class="field"><label for="multiStoreSupplierPhone">Téléphone (facultatif)</label><input id="multiStoreSupplierPhone" maxlength="30" type="tel"></div>
+          </div>
+          <div id="multiStoreSupplierLines"></div>
+          <button class="soft" type="button" onclick="comptivaAddSupplierLine()">+ Ajouter un article</button>
+          <div class="field"><label for="multiStoreSupplierNotes">Notes (facultatif)</label><textarea id="multiStoreSupplierNotes" maxlength="1000" rows="2"></textarea></div>
+          <button class="primary" type="button" id="multiStoreSupplierCreateButton" onclick="comptivaCreateSupplierOrder()">Créer la commande fournisseur</button>
+          <p id="multiStoreSupplierStatus" role="status" aria-live="polite"></p>
+          <h4>Suivi des commandes fournisseurs</h4>
+          <div id="multiStoreSupplierOrders" class="table-wrap"><div class="empty">Les commandes apparaîtront après actualisation du tableau patron.</div></div>
+        </div>
+        <div class="card" style="margin-top:14px"><h3>Attribuer une commande à un vendeur</h3><div class="field"><label for="multiStoreTaskTitle">Tâche à réaliser</label><input id="multiStoreTaskTitle" maxlength="120" placeholder="Ex. Préparer la commande client"></div><div class="field"><label for="multiStoreTaskDescription">Consignes</label><textarea id="multiStoreTaskDescription" maxlength="2000" rows="2" placeholder="Détails utiles pour le vendeur"></textarea></div><div class="formgrid"><div class="field"><label for="multiStoreTaskStore">Magasin</label><select id="multiStoreTaskStore"><option value="">Choisir un magasin</option></select></div><div class="field"><label for="multiStoreTaskSeller">Vendeur</label><select id="multiStoreTaskSeller"><option value="">Choisir un vendeur actif</option></select></div></div><div class="formactions"><button class="primary" type="button" onclick="comptivaCreatePatronTask()">Attribuer la commande</button></div></div>
       </div>
       <div id="multiStoreSellerPanel" class="hidden">
 
