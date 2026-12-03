@@ -40,5 +40,7 @@ jobs:
       - name: Install Cloud Functions dependencies
         working-directory: functions
         run: npm install --no-audit --no-fund
+      - name: Run subscription reminder unit tests
+        run: npm test --prefix functions
       - name: Run patron and seller Firebase Emulator integration tests
         run: npm run test:patron-tasks-integration
