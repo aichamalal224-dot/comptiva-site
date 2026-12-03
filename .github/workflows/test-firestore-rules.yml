@@ -27,5 +27,7 @@ jobs:
         run: npm run test:syntax
       - name: Run multi-store authorization and workflow regression tests
         run: npm run test:multi-store-model
+      - name: Run backup, restore and multi-device merge regression tests
+        run: npm run test:backup-restore
       - name: Run Firestore Emulator security tests
         run: npm run test:firestore-rules
