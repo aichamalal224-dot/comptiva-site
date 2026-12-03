@@ -1311,6 +1311,19 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(duplicate.data.duplicate, true);
     assert.equal(duplicate.data.requestId, first.data.requestId);
 
+    // Les références sont normalisées : une variation de casse ne crée pas
+    // une deuxième demande pour le même commerçant.
+    const caseVariant = await submit({ ...payload, reference: 'om-test-2026-001' });
+    assert.equal(caseVariant.data.duplicate, true);
+    assert.equal(caseVariant.data.requestId, first.data.requestId);
+
+    // Le montant fourni par le navigateur ne peut pas modifier le forfait,
+    // et un moyen de paiement inconnu est rejeté côté serveur.
+    await assert.rejects(
+      submit({ ...payload, reference: 'INVALID-METHOD-001', method: 'Crypto' }),
+      error => error.code === 'functions/invalid-argument'
+    );
+
     const ownList = await callable('getMerchantPaymentRequests')({});
     assert.equal(ownList.data.requests.length, 1);
     assert.equal(ownList.data.requests[0].merchantUid, trialUid);
