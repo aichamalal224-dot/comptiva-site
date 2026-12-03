@@ -291,6 +291,187 @@ exports.getStoreIncomingTransfers = onCall({ region: REGION }, async function(re
   return { transfers, truncated: snapshot.size === 100 };
 });
 
+
+// Commandes fournisseurs : documents dédiés, journal append-only et réception transactionnelle.
+// Le fournisseur est externe : seul le patron consigne sa réponse (aucun faux compte fournisseur).
+exports.createSupplierOrder = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(orderId) || !safeId(idempotencyKey) ||
+      typeof supplierName !== 'string' || !supplierName.trim() || supplierName.trim().length > 120 ||
+      typeof supplierPhone !== 'string' || supplierPhone.length > 30 ||
+      typeof notes !== 'string' || notes.length > 1000 ||
+      !Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
+    fail('invalid-argument', 'Informations de commande fournisseur invalides.');
+  }
+  const normalized = [];
+  const seen = new Set();
+  for (const line of lines) {
+    if (!line || !safeId(line.productId) || !nonNegativeQty(line.quantity) || line.quantity <= 0 ||
+        !positiveInt(line.unitCost) || seen.has(line.productId)) {
+      fail('invalid-argument', 'Chaque ligne doit avoir un produit unique, une quantité positive et un coût unitaire entier.');
+    }
+    seen.add(line.productId);
+    normalized.push({ productId: line.productId, quantity: line.quantity, unitCost: line.unitCost });
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut créer une commande fournisseur.');
+  const orderRef = actor.orgRef.collection('orders').doc(orderId);
+  const idemRef = actor.orgRef.collection('supplierOrderIdempotency').doc(idempotencyKey);
+  const productRefs = normalized.map(line => actor.storeRef.collection('products').doc(line.productId));
+  await db.runTransaction(async tx => {
+    const [orderSnap, idemSnap, ...productSnaps] = await Promise.all([
+      tx.get(orderRef), tx.get(idemRef), ...productRefs.map(ref => tx.get(ref))
+    ]);
+    if (orderSnap.exists || idemSnap.exists) fail('already-exists', 'Cette commande ou sa clé existe déjà.');
+    const safeLines = normalized.map((line, index) => {
+      const snap = productSnaps[index];
+      if (!snap.exists) fail('not-found', 'Un produit de la commande est introuvable.');
+      const product = snap.data() || {};
+      if (product.organizationId !== orgId || product.storeId !== storeId ||
+          (product.productId && product.productId !== line.productId) || !nonNegativeQty(product.quantity)) {
+        fail('failed-precondition', 'Une fiche produit ne correspond pas au magasin choisi.');
+      }
+      return { ...line, productName: typeof product.name === 'string' ? product.name : line.productId,
+        receivedQuantity: 0 };
+    });
+    tx.create(orderRef, {
+      id: orderId, workflowType: 'supplier_order', organizationId: orgId, storeId,
+      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(),
+      lines: safeLines, status: 'submitted', createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(idemRef, { orderId, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    const eventRef = orderRef.collection('transitions').doc('created');
+    tx.create(eventRef, { transitionId: 'created', fromStatus: 'draft', toStatus: 'submitted',
+      updatedBy: actor.uid, reason: '', createdAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, orderId, status: 'submitted' };
+});
+
+exports.transitionSupplierOrder = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, orderId, transitionId, idempotencyKey, status, reason='' } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(orderId) || !safeId(transitionId) ||
+      !safeId(idempotencyKey) || !['supplier_accepted', 'supplier_refused', 'submitted'].includes(status) ||
+      typeof reason !== 'string' || reason.length > 500 ||
+      (status === 'supplier_refused' && reason.trim().length < 3)) {
+    fail('invalid-argument', 'Transition fournisseur invalide ou motif de refus manquant.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut enregistrer la réponse du fournisseur.');
+  const orderRef = actor.orgRef.collection('orders').doc(orderId);
+  const idemRef = actor.orgRef.collection('supplierOrderTransitionIdempotency').doc(idempotencyKey);
+  const eventRef = orderRef.collection('transitions').doc(transitionId);
+  await db.runTransaction(async tx => {
+    const [orderSnap, idemSnap, eventSnap] = await Promise.all([tx.get(orderRef), tx.get(idemRef), tx.get(eventRef)]);
+    if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
+    if (idemSnap.exists || eventSnap.exists) fail('already-exists', 'Cette transition a déjà été enregistrée.');
+    const order = orderSnap.data() || {};
+    if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId) {
+      fail('permission-denied', 'Commande hors de cette organisation ou de ce magasin.');
+    }
+    const allowed = (order.status === 'submitted' && ['supplier_accepted','supplier_refused'].includes(status)) ||
+      (order.status === 'supplier_refused' && status === 'submitted');
+    if (!allowed) fail('failed-precondition', 'Cette transition n’est pas autorisée depuis le statut actuel.');
+    tx.update(orderRef, { status, updatedAt: FieldValue.serverTimestamp(),
+      lastTransitionBy: actor.uid, lastTransitionAt: FieldValue.serverTimestamp() });
+    tx.create(eventRef, { transitionId, fromStatus: order.status, toStatus: status,
+      reason: reason.trim(), updatedBy: actor.uid, idempotencyKey,
+      createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { orderId, transitionId, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, status };
+});
+
+exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, orderId, receiptId, idempotencyKey, receivedLines, method='Crédit fournisseur' } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(orderId) || !safeId(receiptId) ||
+      !safeId(idempotencyKey) || !Array.isArray(receivedLines) || receivedLines.length < 1 ||
+      receivedLines.length > 50 || !['Espèces','Orange Money','Mobile Money','Crédit fournisseur','Autre'].includes(method)) {
+    fail('invalid-argument', 'Données de réception fournisseur invalides.');
+  }
+  const incoming = new Map();
+  for (const line of receivedLines) {
+    if (!line || !safeId(line.productId) || !nonNegativeQty(line.quantity) || line.quantity <= 0 ||
+        incoming.has(line.productId)) fail('invalid-argument', 'Quantités reçues invalides ou dupliquées.');
+    incoming.set(line.productId, line.quantity);
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut confirmer une réception fournisseur.');
+  const orderRef = actor.orgRef.collection('orders').doc(orderId);
+  const receiptRef = actor.orgRef.collection('supplierOrderReceipts').doc(receiptId);
+  const idemRef = actor.orgRef.collection('supplierOrderReceiptIdempotency').doc(idempotencyKey);
+  const movementRefs = [...incoming.keys()].map(productId =>
+    actor.orgRef.collection('stockMovements').doc('supplier_receipt_' + receiptId + '_' + productId));
+  const purchaseRefs = [...incoming.keys()].map(productId =>
+    actor.storeRef.collection('purchases').doc('supplier_' + receiptId + '_' + productId));
+  let resultingStatus = '';
+  await db.runTransaction(async tx => {
+    const orderSnap = await tx.get(orderRef);
+    const [receiptSnap, idemSnap, ...productSnaps] = await Promise.all([
+      tx.get(receiptRef), tx.get(idemRef),
+      ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId)))
+    ]);
+    if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
+    if (receiptSnap.exists || idemSnap.exists) fail('already-exists', 'Cette réception a déjà été appliquée.');
+    const order = orderSnap.data() || {};
+    if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId ||
+        !['supplier_accepted','partially_received'].includes(order.status) || !Array.isArray(order.lines)) {
+      fail('failed-precondition', 'La commande doit être acceptée avant toute réception.');
+    }
+    const linesByProduct = new Map(order.lines.map((line, index) => [line.productId, { line, index }]));
+    if (incoming.size !== receivedLines.length) fail('invalid-argument', 'Lignes de réception invalides.');
+    const nextLines = order.lines.map(line => ({ ...line }));
+    const applied = [];
+    let complete = true;
+    for (let i = 0; i < [...incoming.keys()].length; i++) {
+      const productId = [...incoming.keys()][i], receivedQty = incoming.get(productId);
+      const entry = linesByProduct.get(productId), productSnap = productSnaps[i];
+      if (!entry || !productSnap.exists) fail('failed-precondition', 'Produit absent de la commande ou du magasin.');
+      const line = entry.line, product = productSnap.data() || {};
+      if (product.organizationId !== orgId || product.storeId !== storeId ||
+          (product.productId && product.productId !== productId) || !nonNegativeQty(product.quantity) ||
+          !nonNegativeQty(line.quantity) || !nonNegativeQty(line.receivedQuantity || 0) ||
+          quantity(line.receivedQuantity || 0) + quantity(receivedQty) > quantity(line.quantity)) {
+        fail('failed-precondition', 'Quantité reçue supérieure au restant ou fiche produit invalide.');
+      }
+      const updatedReceived = fromUnits(quantity(line.receivedQuantity || 0) + quantity(receivedQty));
+      nextLines[entry.index].receivedQuantity = updatedReceived;
+      if (updatedReceived < line.quantity) complete = false;
+      const amount = Math.round(receivedQty * line.unitCost);
+      if (!positiveInt(amount)) fail('failed-precondition', 'Montant de réception invalide.');
+      applied.push({ productId, receivedQty, product, amount, line });
+    }
+    // Toutes les lectures sont terminées avant les écritures de la transaction.
+    for (let i = 0; i < applied.length; i++) {
+      const item = applied[i], productRef = actor.storeRef.collection('products').doc(item.productId);
+      tx.update(productRef, { quantity: fromUnits(quantity(item.product.quantity) + quantity(item.receivedQty)),
+        updatedAt: FieldValue.serverTimestamp() });
+      tx.create(movementRefs[i], { id: movementRefs[i].id, organizationId: orgId, storeId, productId: item.productId,
+        movementType: 'supplier_receipt', operationId: receiptId, quantityDelta: item.receivedQty,
+        idempotencyKey: 'supplier_receipt_' + idempotencyKey, createdBy: actor.uid,
+        createdAt: FieldValue.serverTimestamp() });
+      tx.create(purchaseRefs[i], { id: purchaseRefs[i].id, organizationId: orgId, storeId,
+        item: item.line.productName || item.product.name || item.productId, supplier: order.supplierName,
+        productId: item.productId, quantity: item.receivedQty, unitPrice: item.line.unitCost,
+        amount: item.amount, method, date: new Date().toISOString().slice(0,10),
+        supplierOrderId: orderId, supplierReceiptId: receiptId, createdBy: actor.uid,
+        createdAt: FieldValue.serverTimestamp() });
+    }
+    resultingStatus = complete ? 'received' : 'partially_received';
+    tx.update(orderRef, { lines: nextLines, status: resultingStatus,
+      updatedAt: FieldValue.serverTimestamp(), lastReceiptId: receiptId });
+    tx.create(receiptRef, { id: receiptId, orderId, organizationId: orgId, storeId,
+      receivedLines: [...incoming.entries()].map(([productId, quantity]) => ({ productId, quantity })),
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { receiptId, orderId, createdAt: FieldValue.serverTimestamp() });
+    const eventRef = orderRef.collection('transitions').doc('receipt_' + receiptId);
+    tx.create(eventRef, { transitionId: 'receipt_' + receiptId, fromStatus: order.status,
+      toStatus: resultingStatus, reason: 'Réception fournisseur enregistrée',
+      updatedBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, status: resultingStatus, receiptId };
+});
+
 exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId } = request.data || {};
   const actor = await actorFor.call(request, orgId, storeId, 'debts:read');
