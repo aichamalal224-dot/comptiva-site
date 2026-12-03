@@ -1,0 +1,33 @@
+name: Test COMPTIVA multi-store model
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "multi-store-model.js"
+      - "multi-store-model.test.js"
+      - ".github/workflows/test-multi-store.yml"
+  pull_request:
+    paths:
+      - "multi-store-model.js"
+      - "multi-store-model.test.js"
+      - ".github/workflows/test-multi-store.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  multi-store-model:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Exécuter les tests du modèle multi-boutiques
+        run: node multi-store-model.test.js

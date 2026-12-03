@@ -95,6 +95,38 @@ async function ensureVideoRenderTable(env) {
   `).run();
 }
 
+async function readJsonLimited(request, maxBytes) {
+  if (!request.body) return { ok: false, tooLarge: false };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, tooLarge: true };
+      }
+      chunks.push(part.value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const value = JSON.parse(new TextDecoder().decode(bytes));
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return { ok: false, tooLarge: false };
+    }
+    return { ok: true, value };
+  } catch (_) {
+    return { ok: false, tooLarge: false };
+  }
+}
+
 function clean(value, max) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
@@ -123,12 +155,10 @@ export default {
     }
 
     if (url.pathname === "/api/public-ads" && request.method === "POST") {
-      const length = Number(request.headers.get("Content-Length") || 0);
-      if (length > 12000) return json({ error: "Demande trop volumineuse." }, 413, origin);
-      let body;
-      try { body = await request.json(); } catch (_) {
-        return json({ error: "Format de demande invalide." }, 400, origin);
-      }
+      const parsed = await readJsonLimited(request, 12000);
+      if (parsed.tooLarge) return json({ error: "Demande trop volumineuse." }, 413, origin);
+      if (!parsed.ok) return json({ error: "Format de demande invalide." }, 400, origin);
+      const body = parsed.value;
       const merchantName = clean(body.merchantName, 100);
       const businessName = clean(body.businessName, 120);
       const phone = clean(body.phone, 40);
@@ -179,8 +209,10 @@ export default {
       } catch (_) {
         return json({ error: "Le stockage du suivi vidéo est indisponible. Aucune nouvelle vidéo n'a été lancée." }, 503, origin);
       }
-      let body;
-      try { body = await request.json(); } catch (_) { return json({ error: "Scénario invalide." }, 400, origin); }
+      const parsed = await readJsonLimited(request, 16000);
+      if (parsed.tooLarge) return json({ error: "Scénario trop volumineux." }, 413, origin);
+      if (!parsed.ok) return json({ error: "Scénario invalide." }, 400, origin);
+      const body = parsed.value;
       const script = clean(body.script, 12000);
       const scenePattern = /SCÈNE\s+\d+\s*[—-]\s*([^\n]+)\nVisuel\s*:\s*([^\n]+)\nVoix\s*:\s*[«"]([^»"]+)[»"]/g;
       const scenes = [...script.matchAll(scenePattern)].map(match => ({
@@ -252,10 +284,10 @@ export default {
     const match = url.pathname.match(/^\/api\/admin\/public-ads\/([a-f0-9-]{36})$/i);
     if (match && request.method === "PUT") {
       if (!(await verifyCreator(request))) return json({ error: "Accès Créateur refusé." }, 401, origin);
-      let body;
-      try { body = await request.json(); } catch (_) {
-        return json({ error: "Modification invalide." }, 400, origin);
-      }
+      const parsed = await readJsonLimited(request, 16000);
+      if (parsed.tooLarge) return json({ error: "Modification trop volumineuse." }, 413, origin);
+      if (!parsed.ok) return json({ error: "Modification invalide." }, 400, origin);
+      const body = parsed.value;
       const status = clean(body.status, 20);
       const adminNote = clean(body.adminNote, 500);
       const hasCampaignFields = ["durationDays", "agreedPriceGnf", "quoteStatus", "paymentStatus", "startDate", "endDate"].some(key => Object.prototype.hasOwnProperty.call(body, key));
@@ -265,7 +297,7 @@ export default {
       const paymentStatus = clean(body.paymentStatus, 20) || "pending";
       const startDate = clean(body.startDate, 10);
       const endDate = clean(body.endDate, 10);
-      const validDate = value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value);
+      const validDate = value => { if (!value) return true; if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const date = new Date(value + "T00:00:00.000Z"); return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value; };
       if (!["new", "in_progress", "done", "refused"].includes(status)) {
         return json({ error: "Statut non autorisé." }, 400, origin);
       }
@@ -274,7 +306,7 @@ export default {
           (agreedPrice !== null && (!Number.isSafeInteger(agreedPrice) || agreedPrice < 0)) ||
           !["draft", "sent", "accepted", "refused"].includes(quoteStatus) ||
           !["pending", "received"].includes(paymentStatus) ||
-          !validDate(startDate) || !validDate(endDate))) {
+          !validDate(startDate) || !validDate(endDate) || (startDate && endDate && endDate < startDate))) {
         return json({ error: "Informations de campagne invalides." }, 400, origin);
       }
       try {

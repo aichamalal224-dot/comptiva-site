@@ -1,0 +1,1502 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { initializeApp: initializeClientApp, deleteApp } = require('firebase/app');
+const { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut } = require('firebase/auth');
+const { getFunctions, connectFunctionsEmulator, httpsCallable } = require('firebase/functions');
+const { createRequire } = require('node:module');
+const functionsRequire = createRequire(require.resolve('../functions/package.json'));
+const { initializeApp: initializeAdminApp, deleteApp: deleteAdminApp } = functionsRequire('firebase-admin/app');
+const { getFirestore, Timestamp } = functionsRequire('firebase-admin/firestore');
+const { getAuth: getAdminAuth } = functionsRequire('firebase-admin/auth');
+
+const projectId = 'demo-comptiva-patron-tasks';
+const region = 'europe-west9';
+const ownerUid = 'it-owner';
+const sellerAUid = 'it-seller-a';
+const sellerBUid = 'it-seller-b';
+const trialUid = 'it-trial-merchant';
+const unregisteredUid = 'it-unregistered-merchant';
+const creatorUid = 'ELopCSbMMrSTDEMCzNhchqonGci2';
+const orgId = 'it-org';
+let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
+
+async function login(uid) {
+  const email = uid + '@comptiva.test';
+  await signOut(clientAuth).catch(() => {});
+  await signInWithEmailAndPassword(clientAuth, email, 'TestPass123!');
+}
+
+function callable(name) {
+  return httpsCallable(functions, name);
+}
+
+describe('COMPTIVA patron/seller task Firebase integration', function () {
+  it('routes the patron primary sale entry to the secure store transaction form', function () {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'multi-store-app.js'), 'utf8');
+    assert.match(html, /kind==='sale'&&window\.comptivaOwnerStoreMode/);
+    assert.match(html, /window\.comptivaSellerStoreMode\|\|window\.comptivaOwnerStoreMode/);
+    assert.match(html, /id="multiStoreOwnerSalesStore"/);
+    assert.match(app, /callComptivaTaskFunction\('recordStoreSale'/);
+    assert.match(app, /callComptivaTaskFunction\('getStoreSaleCatalog'/);
+    assert.match(app, /window\.comptivaOwnerStoreMode=!!organization/);
+    assert.match(html, /id="multiStoreSupplierOrders"/);
+    assert.match(app, /callComptivaTaskFunction\('createSupplierOrder'/);
+    assert.match(app, /callComptivaTaskFunction\('transitionSupplierOrder'/);
+    assert.match(app, /callComptivaTaskFunction\('receiveSupplierOrder'/);
+    assert.match(app, /window\.comptivaSupplierOrders=supplierOrders/);
+  });
+
+  this.timeout(120000);
+
+  before(async () => {
+    adminApp = initializeAdminApp({ projectId }, 'comptiva-integration-admin');
+    adminDb = getFirestore(adminApp);
+    adminAuth = getAdminAuth(adminApp);
+    for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid, trialUid, unregisteredUid]) {
+      try {
+        await adminAuth.createUser({
+          uid, email: uid + '@comptiva.test', password: 'TestPass123!'
+        });
+      } catch (error) {
+        if (error.code !== 'auth/uid-already-exists' && error.code !== 'auth/email-already-exists') throw error;
+      }
+    }
+
+    clientApp = initializeClientApp({ projectId, apiKey: 'fake-api-key', appId: '1:123:web:comptiva-test' },
+      'comptiva-integration-client');
+    clientAuth = getAuth(clientApp);
+    connectAuthEmulator(clientAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    functions = getFunctions(clientApp, region);
+    connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+
+    await adminDb.collection('merchantDirectory').doc(ownerUid).set({ uid: ownerUid, email: ownerUid + '@comptiva.test' });
+    await adminDb.collection('merchantDirectory').doc(trialUid).set({ uid: trialUid, email: trialUid + '@comptiva.test' });
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.set({ ownerUid, name: 'Organisation test', status: 'active', storeCount: 1 });
+    await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
+    await org.collection('members').doc(sellerAUid).set({
+      uid: sellerAUid, organizationId: orgId, role: 'seller', status: 'active',
+      storeIds: ['store-a', 'store-b'], permissions: ['store:read', 'payments:create', 'transfers:receive', 'products:read', 'sales:create', 'debts:create', 'debts:read']
+    });
+    await org.collection('members').doc(sellerBUid).set({
+      uid: sellerBUid, organizationId: orgId, role: 'seller', status: 'active',
+      storeIds: ['store-a'], permissions: ['store:read']
+    });
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid', multiStoreEnabled: true,
+      paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+  });
+
+  after(async () => {
+    if (clientAuth) await signOut(clientAuth).catch(() => {});
+    if (clientApp) await deleteApp(clientApp);
+    if (adminApp) await deleteAdminApp(adminApp);
+  });
+
+
+  it('records a seller store sale, optional client debt and stock movement atomically and idempotently', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    await store.collection('products').doc('sale-product').set({
+      organizationId:orgId, storeId:'store-a', productId:'sale-product',
+      name:'Riz 5 kg', quantity:5, salePrice:1000, purchasePrice:700
+    });
+    await login(sellerAUid);
+    const catalog = await callable('getStoreSaleCatalog')({orgId,storeId:'store-a'});
+    assert.equal(catalog.data.products.some(p=>p.productId==='sale-product'),true);
+    const payload = {
+      orgId, storeId:'store-a', saleId:'sale-credit-001', idempotencyKey:'sale-credit-key-001',
+      productId:'sale-product', quantity:2, method:'Crédit client',
+      cashAmount:0, mobileAmount:0, clientName:'Client test', clientPhone:'+224600000000'
+    };
+    const first = await callable('recordStoreSale')(payload);
+    assert.equal(first.data.ok,true);
+    assert.equal(first.data.total,2000);
+    assert.ok(first.data.debtId);
+    const productAfter = (await store.collection('products').doc('sale-product').get()).data();
+    assert.equal(productAfter.quantity,3);
+    const sale = (await store.collection('sales').doc(payload.saleId).get()).data();
+    assert.equal(sale.total,2000);
+    assert.equal(sale.creditAmount,2000);
+    assert.equal(sale.saleType,'credit');
+    assert.equal(sale.cashPart,0);
+    assert.equal(sale.mobilePart,0);
+    const debt = (await store.collection('debts').doc(first.data.debtId).get()).data();
+    assert.equal(debt.amount,2000);
+    assert.equal(debt.remaining,2000);
+    const movement = await adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+payload.saleId).get();
+    assert.equal(movement.data().quantityDelta,-2);
+    const retry = await callable('recordStoreSale')(payload);
+    assert.equal(retry.data.alreadyApplied,true);
+    assert.equal((await store.collection('products').doc('sale-product').get()).data().quantity,3);
+    assert.equal((await store.collection('sales').get()).size,1);
+
+    await assert.rejects(callable('recordStoreSale')({
+      ...payload, saleId:'sale-insufficient-001', idempotencyKey:'sale-insufficient-key',
+      quantity:4, method:'Espèces', clientName:''
+    }), error=>error.code==='functions/failed-precondition');
+
+    await login(sellerBUid);
+    await assert.rejects(callable('recordStoreSale')({
+      ...payload, saleId:'sale-forbidden-001', idempotencyKey:'sale-forbidden-key'
+    }), error=>error.code==='functions/permission-denied');
+    const storedSale=(await store.collection('sales').doc(payload.saleId).get()).data();
+    await Promise.all([
+      store.collection('sales').doc(payload.saleId).delete(),
+      store.collection('debts').doc(first.data.debtId).delete(),
+      store.collection('clients').doc(storedSale.clientId).delete(),
+      store.collection('products').doc('sale-product').delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+payload.saleId).delete(),
+      adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+payload.idempotencyKey).delete()
+    ]);
+  });
+
+  it('serializes simultaneous sales so two sellers cannot oversell the last stock units', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const productRef = store.collection('products').doc('sale-race-product');
+    await productRef.set({
+      organizationId:orgId, storeId:'store-a', productId:'sale-race-product',
+      name:'Huile 1 L', quantity:3, salePrice:25000, purchasePrice:20000
+    });
+    const base = {
+      orgId, storeId:'store-a', productId:'sale-race-product',
+      quantity:2, method:'Espèces', cashAmount:0, mobileAmount:0, clientName:'', clientPhone:''
+    };
+    await login(sellerAUid);
+    const attempts = await Promise.allSettled([
+      callable('recordStoreSale')({...base, saleId:'sale-race-a', idempotencyKey:'sale-race-key-a'}),
+      callable('recordStoreSale')({...base, saleId:'sale-race-b', idempotencyKey:'sale-race-key-b'})
+    ]);
+    const succeeded = attempts.filter(x=>x.status==='fulfilled');
+    const rejected = attempts.filter(x=>x.status==='rejected');
+    assert.equal(succeeded.length,1,'une seule vente doit consommer les trois unités disponibles');
+    assert.equal(rejected.length,1,'la seconde vente doit être refusée après relecture transactionnelle du stock');
+    assert.equal(rejected[0].reason.code,'functions/failed-precondition');
+    assert.equal((await productRef.get()).data().quantity,1);
+    const sales = await store.collection('sales').where('productId','==','sale-race-product').get();
+    assert.equal(sales.size,1);
+    const movements = await adminDb.collection('organizations').doc(orgId)
+      .collection('stockMovements').where('productId','==','sale-race-product').get();
+    assert.equal(movements.size,1);
+    const winnerId = succeeded[0].value.data.saleId;
+    await Promise.all([
+      store.collection('sales').doc(winnerId).delete(),
+      productRef.delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+winnerId).delete(),
+      adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+(winnerId==='sale-race-a'?'sale-race-key-a':'sale-race-key-b')).delete()
+    ]);
+  });
+
+  it('rechecks active seller status and assigned-store boundary on every server sale call', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+
+    // Même avec la permission sales:create, un vendeur ne peut pas agir
+    // dans un magasin qui ne figure pas dans son affectation.
+    await org.collection('members').doc(sellerBUid).update({
+      permissions: ['store:read', 'products:read', 'sales:create']
+    });
+    await login(sellerBUid);
+    await assert.rejects(callable('recordStoreSale')({
+      orgId, storeId: 'store-b', saleId: 'boundary-sale',
+      idempotencyKey: 'boundary-sale-key', productId: 'missing-product',
+      quantity: 1, method: 'Espèces', cashAmount: 0, mobileAmount: 0
+    }), error => error.code === 'functions/permission-denied');
+
+    // Une suspension doit être appliquée côté serveur sans dépendre de l'interface.
+    await org.collection('members').doc(sellerAUid).update({ status: 'suspended' });
+    try {
+      await login(sellerAUid);
+      await assert.rejects(callable('recordStoreSale')({
+        orgId, storeId: 'store-a', saleId: 'suspended-sale',
+        idempotencyKey: 'suspended-sale-key', productId: 'missing-product',
+        quantity: 1, method: 'Espèces', cashAmount: 0, mobileAmount: 0
+      }), error => error.code === 'functions/permission-denied');
+    } finally {
+      await org.collection('members').doc(sellerAUid).update({ status: 'active' });
+    }
+  });
+
+  it('creates a single 14-day merchant trial using server timestamps and never restarts it', async () => {
+    await login(trialUid);
+    const start = callable('startMerchantTrial');
+    const first = await start({ uid: ownerUid }); // A forged target UID must be ignored.
+    assert.equal(first.data.created, true);
+    assert.equal(first.data.uid, trialUid);
+    assert.equal(first.data.status, 'trial');
+    const stored = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
+    assert.equal(stored.exists, true);
+    const data = stored.data();
+    assert.equal(data.uid, trialUid);
+    assert.equal(data.status, 'trial');
+    assert.ok(data.trialStart instanceof Timestamp);
+    assert.ok(data.trialEnd instanceof Timestamp);
+    const duration = data.trialEnd.toMillis() - data.trialStart.toMillis();
+    assert.ok(Math.abs(duration - 14 * 24 * 60 * 60 * 1000) < 5000);
+    const originalEnd = data.trialEnd.toMillis();
+    const second = await start({});
+    assert.equal(second.data.created, false);
+    const after = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
+    assert.equal(after.data().trialEnd.toMillis(), originalEnd);
+
+    await login(ownerUid);
+    const paidBefore = (await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data();
+    const paidAttempt = await callable('startMerchantTrial')({});
+    assert.equal(paidAttempt.data.created, false);
+    assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().status, paidBefore.status);
+  });
+
+  it('rejects unauthenticated, Creator, and unregistered accounts from starting a merchant trial', async () => {
+    await signOut(clientAuth).catch(() => {});
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/unauthenticated'
+    );
+
+    await login(creatorUid);
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(unregisteredUid);
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/failed-precondition'
+    );
+  });
+
+  it('rejects a merchant directory record whose UID does not match the authenticated account', async () => {
+    await adminDb.collection('merchantDirectory').doc(unregisteredUid).set({
+      uid: ownerUid, email: unregisteredUid + '@comptiva.test'
+    });
+    await login(unregisteredUid);
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/failed-precondition'
+    );
+    await adminDb.collection('merchantDirectory').doc(unregisteredUid).delete();
+  });
+
+  it('allows only the fixed creator to grant and revoke multi-store entitlement with an audit trail', async () => {
+    await login(ownerUid);
+    await assert.rejects(
+      callable('setMerchantMultiStoreEntitlement')({ merchantUid: ownerUid, enabled: true }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await login(sellerAUid);
+    await assert.rejects(
+      callable('setMerchantMultiStoreEntitlement')({ merchantUid: ownerUid, enabled: true }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await login(creatorUid);
+    const change = callable('setMerchantMultiStoreEntitlement');
+    await assert.rejects(
+      change({ merchantUid: ownerUid, enabled: 'true' }),
+      error => error.code === 'functions/invalid-argument'
+    );
+    await assert.rejects(
+      change({ merchantUid: 'unknown-merchant', enabled: true }),
+      error => error.code === 'functions/not-found'
+    );
+    const enabled = await change({ merchantUid: ownerUid, enabled: true });
+    assert.equal(enabled.data.multiStoreEnabled, true);
+    assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().multiStoreEnabled, true);
+    const disabled = await change({ merchantUid: ownerUid, enabled: false });
+    assert.equal(disabled.data.multiStoreEnabled, false);
+    assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().multiStoreEnabled, false);
+    const audit = await adminDb.collection('creatorAuditLog')
+      .where('merchantUid', '==', ownerUid).get();
+    assert.equal(audit.size, 2);
+    assert.deepEqual(audit.docs.map(doc => doc.data().newValue).sort(), [false, true]);
+    assert.ok(audit.docs.every(doc => doc.data().actorUid === creatorUid));
+  });
+
+  it('updates seller presence only through the trusted server function', async () => {
+    await login(sellerAUid);
+    const setPresence = callable('setSellerPresence');
+    const online = await setPresence({ orgId, online: true });
+    assert.equal(online.data.ok, true);
+    assert.equal(online.data.online, true);
+    const memberRef = adminDb.doc('organizations/' + orgId + '/members/' + sellerAUid);
+    const active = await memberRef.get();
+    assert.equal(active.data().online, true);
+    assert.ok(active.data().lastSeenAt && typeof active.data().lastSeenAt.toMillis === 'function');
+
+    const offline = await setPresence({ orgId, online: false });
+    assert.equal(offline.data.online, false);
+    assert.equal((await memberRef.get()).data().online, false);
+
+    await adminDb.doc('organizations/' + orgId + '/members/' + sellerAUid).update({ status: 'suspended' });
+    await assert.rejects(setPresence({ orgId, online: true }),
+      error => error.code === 'functions/permission-denied');
+    await adminDb.doc('organizations/' + orgId + '/members/' + sellerAUid).update({ status: 'active' });
+  });
+
+  it('creates, assigns, isolates, transitions and idempotently rejects duplicate task actions', async () => {
+    await login(ownerUid);
+    const create = callable('createPatronTask');
+    const created = await create({
+      orgId, storeId: 'store-a', orderId: 'order-1', idempotencyKey: 'create-key-1',
+      assignedSellerUid: sellerAUid, title: 'Préparer la commande', description: 'Client au comptoir'
+    });
+    assert.equal(created.data.ok, true);
+    assert.equal(created.data.status, 'assigned');
+
+    await assert.rejects(
+      create({
+        orgId, storeId: 'store-a', orderId: 'order-2', idempotencyKey: 'create-key-2',
+        assignedSellerUid: 'seller-unknown', title: 'Vendeur inconnu'
+      }),
+      error => error.code === 'functions/failed-precondition' || error.code === 'functions/not-found'
+    );
+
+    await login(sellerBUid);
+    const sellerBInbox = await callable('getSellerPatronTasks')({ orgId });
+    assert.equal(sellerBInbox.data.orders.some(order => order.id === 'order-1'), false);
+    await assert.rejects(
+      callable('transitionPatronTask')({
+        orgId, orderId: 'order-1', transitionId: 'seller-b-event',
+        idempotencyKey: 'seller-b-key', status: 'accepted'
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(sellerAUid);
+    const inbox = await callable('getSellerPatronTasks')({ orgId });
+    assert.equal(inbox.data.orders.some(order => order.id === 'order-1'), true);
+
+    await assert.rejects(
+      callable('transitionPatronTask')({
+        orgId, orderId: 'order-1', transitionId: 'refuse-no-reason',
+        idempotencyKey: 'refuse-no-reason-key', status: 'refused', reason: ' '
+      }),
+      error => error.code === 'functions/invalid-argument'
+    );
+
+    const accept = {
+      orgId, orderId: 'order-1', transitionId: 'accept-event',
+      idempotencyKey: 'accept-key', status: 'accepted'
+    };
+    const accepted = await callable('transitionPatronTask')(accept);
+    assert.equal(accepted.data.status, 'accepted');
+    await assert.rejects(
+      callable('transitionPatronTask')(accept),
+      error => error.code === 'functions/already-exists'
+    );
+
+    await callable('transitionPatronTask')({
+      orgId, orderId: 'order-1', transitionId: 'progress-event',
+      idempotencyKey: 'progress-key', status: 'in_progress'
+    });
+    await callable('transitionPatronTask')({
+      orgId, orderId: 'order-1', transitionId: 'complete-event',
+      idempotencyKey: 'complete-key', status: 'completed'
+    });
+
+    const finalOrder = await adminDb.doc('organizations/' + orgId + '/orders/order-1').get();
+    assert.equal(finalOrder.data().status, 'completed');
+    const events = await adminDb.collection('organizations').doc(orgId)
+      .collection('orders').doc('order-1').collection('transitions').get();
+    assert.equal(events.size, 3);
+
+    await login(ownerUid);
+    await assert.rejects(
+      callable('transitionPatronTask')({
+        orgId, orderId: 'order-1', transitionId: 'late-cancel',
+        idempotencyKey: 'late-cancel-key', status: 'cancelled'
+      }),
+      error => error.code === 'functions/failed-precondition' ||
+        error.code === 'functions/permission-denied'
+    );
+
+    const secondTask = await callable('createPatronTask')({
+      orgId, storeId: 'store-a', orderId: 'order-2', idempotencyKey: 'create-key-2',
+      assignedSellerUid: sellerAUid, title: 'Préparer un colis'
+    });
+    assert.equal(secondTask.data.status, 'assigned');
+    const cancelled = await callable('transitionPatronTask')({
+      orgId, orderId: 'order-2', transitionId: 'owner-cancel-event',
+      idempotencyKey: 'owner-cancel-key', status: 'cancelled', reason: 'Demande du client'
+    });
+    assert.equal(cancelled.data.status, 'cancelled');
+    const dashboard = await callable('getPatronDashboard')({ orgId });
+    const dashboardTask = dashboard.data.orders.find(order => order.id === 'order-2');
+    assert.equal(dashboardTask.status, 'cancelled');
+    assert.equal(dashboardTask.cancellationReason, 'Demande du client');
+    assert.equal(dashboardTask.history.length, 1);
+    assert.equal(dashboardTask.history[0].toStatus, 'cancelled');
+    assert.equal(dashboardTask.history[0].reason, 'Demande du client');
+
+  });
+
+  it('prevents a reused organization-wide idempotency key from creating a second stock transfer', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('product-1').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'product-1', quantity: 10
+    });
+    await login(ownerUid);
+    const createTransfer = callable('createStockTransfer');
+    const payload = {
+      orgId, transferId: 'transfer-idem-1', idempotencyKey: 'transfer-global-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'product-1', quantity: 5
+    };
+    const created = await createTransfer(payload);
+    assert.equal(created.data.ok, true);
+    assert.equal(created.data.status, 'pending_dispatch');
+    await assert.rejects(
+      createTransfer({ ...payload, transferId: 'transfer-idem-2' }),
+      error => error.code === 'functions/already-exists'
+    );
+    const transfers = await org.collection('transfers').get();
+    assert.equal(transfers.docs.filter(doc => doc.data().idempotencyKey === 'transfer-global-key').length, 1);
+    const idem = await org.collection('transferIdempotency').doc('transfer-global-key').get();
+    assert.equal(idem.exists, true);
+    assert.equal(idem.data().transferId, 'transfer-idem-1');
+  });
+
+  it('rejects transfers larger than available source stock without creating a pending transfer', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('limited-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'limited-product', quantity: 2
+    });
+    await login(ownerUid);
+    const create = callable('createStockTransfer');
+    await assert.rejects(
+      create({
+        orgId, transferId: 'transfer-over-stock', idempotencyKey: 'transfer-over-stock-key',
+        fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'limited-product', quantity: 3
+      }),
+      error => error.code === 'functions/failed-precondition'
+    );
+    assert.equal((await org.collection('transfers').doc('transfer-over-stock').get()).exists, false);
+    assert.equal((await org.collection('transferIdempotency').doc('transfer-over-stock-key').get()).exists, false);
+    const source = await org.collection('stores').doc('store-a').collection('products').doc('limited-product').get();
+    assert.equal(source.data().quantity, 2);
+  });
+
+  it('returns only the owner source-store transfer catalog fields', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-a').collection('products').doc('catalog-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'catalog-product',
+      name: 'Riz 5 kg', sku: 'RIZ-05', quantity: 12, purchasePrice: 9000, grossProfit: 3000
+    });
+    await login(ownerUid);
+    const list = callable('getStoreTransferProducts');
+    const result = await list({ orgId, storeId: 'store-a' });
+    const listed = result.data.products.find(product => product.productId === 'catalog-product');
+    assert.deepEqual(listed, {
+      productId: 'catalog-product', name: 'Riz 5 kg', sku: 'RIZ-05', quantity: 12
+    });
+    for (const product of result.data.products) {
+      assert.deepEqual(Object.keys(product).sort(), ['name', 'productId', 'quantity', 'sku']);
+    }
+    await login(sellerAUid);
+    await assert.rejects(
+      list({ orgId, storeId: 'store-a' }),
+      error => error.code === 'functions/permission-denied'
+    );
+  });
+
+  it('creates the destination product catalog entry on the first accepted stock receipt', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('new-store-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'new-store-product',
+      name: 'Savon liquide', sku: 'SAV-01', price: 25000, quantity: 8
+    });
+    await login(ownerUid);
+    const create = callable('createStockTransfer');
+    const dispatch = callable('dispatchStockTransfer');
+    const receive = callable('receiveStockTransfer');
+    await create({
+      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'new-store-product', quantity: 3
+    });
+    await dispatch({
+      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key'
+    });
+    await receive({
+      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'receipt-new-catalog',
+      acceptedQuantity: 2, refusedQuantity: 1, damagedQuantity: 0
+    });
+    const destinationProduct = await org.collection('stores').doc('store-b')
+      .collection('products').doc('new-store-product').get();
+    assert.equal(destinationProduct.exists, true);
+    assert.equal(destinationProduct.data().name, 'Savon liquide');
+    assert.equal(destinationProduct.data().sku, 'SAV-01');
+    assert.equal(destinationProduct.data().price, 25000);
+    assert.equal(destinationProduct.data().quantity, 2);
+    assert.equal(destinationProduct.data().storeId, 'store-b');
+  });
+
+  it('dispatches stock once and reconciles multiple partial receipts without stock drift', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('transfer-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'transfer-product', quantity: 20
+    });
+    await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').set({
+      organizationId: orgId, storeId: 'store-b', productId: 'transfer-product', quantity: 4
+    });
+    await login(ownerUid);
+    const create = callable('createStockTransfer');
+    const dispatch = callable('dispatchStockTransfer');
+    const receive = callable('receiveStockTransfer');
+    const transfer = {
+      orgId, transferId: 'transfer-partial-1', idempotencyKey: 'transfer-partial-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'transfer-product', quantity: 5
+    };
+    await create(transfer);
+    const sent = await dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
+    assert.equal(sent.data.status, 'in_transit');
+    const dispatchRetry = await dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
+    assert.equal(dispatchRetry.data.status, 'in_transit');
+    assert.equal(dispatchRetry.data.alreadyApplied, true);
+    let source = await org.collection('stores').doc('store-a').collection('products').doc('transfer-product').get();
+    assert.equal(source.data().quantity, 15);
+
+    const first = await receive({
+      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+      acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
+    });
+    assert.equal(first.data.ok, true);
+    let transferDoc = await org.collection('transfers').doc(transfer.transferId).get();
+    assert.equal(transferDoc.data().status, 'partially_received');
+    assert.equal(transferDoc.data().accountedQuantity, 2);
+    let destination = await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').get();
+    assert.equal(destination.data().quantity, 6);
+    const receiptRetry = await receive({
+      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+      acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
+    });
+    assert.equal(receiptRetry.data.ok, true);
+    await assert.rejects(
+      receive({
+        orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+        acceptedQuantity: 1, refusedQuantity: 0, damagedQuantity: 0
+      }),
+      error => error.code === 'functions/already-exists'
+    );
+
+    await receive({
+      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-2',
+      acceptedQuantity: 1, refusedQuantity: 1, damagedQuantity: 1
+    });
+    transferDoc = await org.collection('transfers').doc(transfer.transferId).get();
+    assert.equal(transferDoc.data().status, 'received_with_issues');
+    assert.equal(transferDoc.data().accountedQuantity, 5);
+    assert.equal(transferDoc.data().acceptedQuantity, 3);
+    assert.equal(transferDoc.data().refusedQuantity, 1);
+    assert.equal(transferDoc.data().damagedQuantity, 1);
+    destination = await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').get();
+    assert.equal(destination.data().quantity, 7);
+    await assert.rejects(
+      receive({
+        orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-overflow',
+        acceptedQuantity: 1, refusedQuantity: 0, damagedQuantity: 0
+      }),
+      error => error.code === 'functions/failed-precondition'
+    );
+    const receipts = await org.collection('transferReceipts').where('transferId', '==', transfer.transferId).get();
+    assert.equal(receipts.size, 2);
+    const movements = await org.collection('stockMovements').get();
+    assert.equal(movements.docs.filter(doc => doc.data().operationId === transfer.transferId || doc.id === 'receipt_receipt-part-1' || doc.id === 'receipt_receipt-part-2').length, 3);
+  });
+
+
+  it('lists only authorized incoming transfers and open debts with minimal fields', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('list-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'list-product',
+      name: 'Huile', quantity: 5
+    });
+    await org.collection('stores').doc('store-a').collection('debts').doc('list-debt').set({
+      id: 'list-debt', organizationId: orgId, storeId: 'store-a',
+      clientId: 'client-list-1', amount: 9000, paidAmount: 2000, remaining: 7000,
+      status: 'partial'
+    });
+    await login(ownerUid);
+    await callable('createStockTransfer')({
+      orgId, transferId: 'list-transfer', idempotencyKey: 'list-transfer-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'list-product', quantity: 2
+    });
+    await callable('dispatchStockTransfer')({
+      orgId, transferId: 'list-transfer', idempotencyKey: 'list-transfer-key'
+    });
+
+    await login(sellerAUid);
+    const incoming = await callable('getStoreIncomingTransfers')({ orgId, storeId: 'store-b' });
+    const transfer = incoming.data.transfers.find(item => item.transferId === 'list-transfer');
+    assert.deepEqual(transfer, {
+      transferId: 'list-transfer', fromStoreId: 'store-a', productId: 'list-product',
+      productName: 'Huile', quantity: 2, accountedQuantity: 0, status: 'in_transit'
+    });
+    assert.deepEqual(Object.keys(transfer).sort(),
+      ['accountedQuantity', 'fromStoreId', 'productId', 'productName', 'quantity', 'status', 'transferId'].sort());
+
+    const debts = await callable('getStoreOpenDebts')({ orgId, storeId: 'store-a' });
+    assert.deepEqual(debts.data.debts.find(item => item.debtId === 'list-debt'), {
+      debtId: 'list-debt', clientId: 'client-list-1', amount: 9000,
+      paidAmount: 2000, remaining: 7000, status: 'partial'
+    });
+    await login(sellerBUid);
+    await assert.rejects(callable('getStoreIncomingTransfers')({ orgId, storeId: 'store-b' }),
+      error => error.code === 'functions/permission-denied');
+    await assert.rejects(callable('getStoreOpenDebts')({ orgId, storeId: 'store-a' }),
+      error => error.code === 'functions/permission-denied');
+  });
+
+  it('allows an assigned seller to list incoming transfers and collect a repayment for a debt in another assigned store', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('debts').doc('seller-cross-store-debt').set({
+      id: 'seller-cross-store-debt', organizationId: orgId, storeId: 'store-a',
+      clientId: 'seller-cross-store-client', amount: 7000, paidAmount: 0, remaining: 7000,
+      status: 'unpaid'
+    });
+    await org.collection('stores').doc('store-a').collection('products').doc('seller-cross-store-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'seller-cross-store-product',
+      name: 'Riz', quantity: 6
+    });
+    await login(ownerUid);
+    await callable('createStockTransfer')({
+      orgId, transferId: 'seller-cross-store-transfer',
+      idempotencyKey: 'seller-cross-store-transfer-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b',
+      productId: 'seller-cross-store-product', quantity: 3
+    });
+    await callable('dispatchStockTransfer')({
+      orgId, transferId: 'seller-cross-store-transfer',
+      idempotencyKey: 'seller-cross-store-transfer-key'
+    });
+
+    await login(sellerAUid);
+    const debts = await callable('getStoreOpenDebts')({ orgId, storeId: 'store-a' });
+    assert.ok(debts.data.debts.some(debt => debt.debtId === 'seller-cross-store-debt'));
+    const incoming = await callable('getStoreIncomingTransfers')({ orgId, storeId: 'store-b' });
+    assert.ok(incoming.data.transfers.some(transfer => transfer.transferId === 'seller-cross-store-transfer'));
+
+    const payment = await callable('recordSharedDebtPayment')({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a',
+      debtId: 'seller-cross-store-debt', paymentId: 'seller-cross-store-payment',
+      idempotencyKey: 'seller-cross-store-payment-key', amount: 2500, method: 'Espèces'
+    });
+    assert.equal(payment.data.ok, true);
+    const debt = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('seller-cross-store-debt').get();
+    assert.equal(debt.data().paidAmount, 2500);
+    assert.equal(debt.data().remaining, 4500);
+
+    const receipt = await callable('receiveStockTransfer')({
+      orgId, transferId: 'seller-cross-store-transfer',
+      idempotencyKey: 'seller-cross-store-receipt',
+      acceptedQuantity: 2, refusedQuantity: 1, damagedQuantity: 0
+    });
+    assert.equal(receipt.data.ok, true);
+    const destinationProduct = await org.collection('stores').doc('store-b')
+      .collection('products').doc('seller-cross-store-product').get();
+    assert.equal(destinationProduct.data().quantity, 2);
+  });
+
+  it('records shared debt repayments across stores, updates the source debt and rejects duplicate or excess payments', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('debts').doc('shared-debt-1').set({
+      id: 'shared-debt-1', organizationId: orgId, storeId: 'store-a',
+      clientId: 'client-shared-1', amount: 10000, paidAmount: 0, remaining: 10000,
+      status: 'unpaid'
+    });
+    await login(ownerUid);
+    const record = callable('recordSharedDebtPayment');
+    const first = await record({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-1', idempotencyKey: 'shared-payment-key-1',
+      amount: 4000, method: 'Espèces'
+    });
+    assert.equal(first.data.ok, true);
+    assert.equal(first.data.debtStoreId, 'store-a');
+    assert.equal(first.data.paymentStoreId, 'store-b');
+    const debtAfterFirst = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('shared-debt-1').get();
+    assert.equal(debtAfterFirst.data().paidAmount, 4000);
+    assert.equal(debtAfterFirst.data().remaining, 6000);
+
+    const retry = await record({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-1', idempotencyKey: 'shared-payment-key-1',
+      amount: 4000, method: 'Espèces'
+    });
+    assert.equal(retry.data.ok, true);
+    const debtAfterRetry = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('shared-debt-1').get();
+    assert.equal(debtAfterRetry.data().paidAmount, 4000);
+    assert.equal(debtAfterRetry.data().remaining, 6000);
+
+    await assert.rejects(record({
+      orgId, storeId: 'store-a', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-2', idempotencyKey: 'shared-payment-key-1',
+      amount: 1000, method: 'Espèces'
+    }), error => error.code === 'functions/already-exists');
+
+    await record({
+      orgId, storeId: 'store-a', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-2', idempotencyKey: 'shared-payment-key-2',
+      amount: 6000, method: 'Orange Money'
+    });
+    const finalDebt = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('shared-debt-1').get();
+    assert.equal(finalDebt.data().paidAmount, 10000);
+    assert.equal(finalDebt.data().remaining, 0);
+    assert.equal(finalDebt.data().status, 'paid');
+    await assert.rejects(record({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-3', idempotencyKey: 'shared-payment-key-3',
+      amount: 1, method: 'Espèces'
+    }), error => error.code === 'functions/failed-precondition');
+  });
+
+  it('enforces seller permissions in both stores for shared repayments and transfer receipts', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('seller-transfer-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'seller-transfer-product', quantity: 8
+    });
+    await org.collection('stores').doc('store-b').collection('products').doc('seller-transfer-product').set({
+      organizationId: orgId, storeId: 'store-b', productId: 'seller-transfer-product', quantity: 0
+    });
+    await org.collection('stores').doc('store-a').collection('debts').doc('seller-shared-debt').set({
+      id: 'seller-shared-debt', organizationId: orgId, storeId: 'store-a',
+      clientId: 'seller-shared-client', amount: 5000, paidAmount: 0, remaining: 5000, status: 'unpaid'
+    });
+    await login(ownerUid);
+    await callable('createStockTransfer')({
+      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'seller-transfer-product', quantity: 3
+    });
+    await callable('dispatchStockTransfer')({
+      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key'
+    });
+
+    await login(sellerBUid);
+    await assert.rejects(
+      callable('receiveStockTransfer')({
+        orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-denied',
+        acceptedQuantity: 3, refusedQuantity: 0, damagedQuantity: 0
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await assert.rejects(
+      callable('recordSharedDebtPayment')({
+        orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'seller-shared-debt',
+        paymentId: 'seller-payment-denied', idempotencyKey: 'seller-payment-denied-key',
+        amount: 1000, method: 'Espèces'
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(sellerAUid);
+    const received = await callable('receiveStockTransfer')({
+      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-authorized',
+      acceptedQuantity: 3, refusedQuantity: 0, damagedQuantity: 0
+    });
+    assert.equal(received.data.ok, true);
+    const payment = await callable('recordSharedDebtPayment')({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'seller-shared-debt',
+      paymentId: 'seller-payment-authorized', idempotencyKey: 'seller-payment-authorized-key',
+      amount: 1000, method: 'Espèces'
+    });
+    assert.equal(payment.data.ok, true);
+    const debt = await org.collection('stores').doc('store-a').collection('debts').doc('seller-shared-debt').get();
+    assert.equal(debt.data().paidAmount, 1000);
+    const product = await org.collection('stores').doc('store-b').collection('products').doc('seller-transfer-product').get();
+    assert.equal(product.data().quantity, 3);
+  });
+
+  it('creates stores through the trusted callable, reconciles the count and enforces the five-store cap', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    const stores = org.collection('stores');
+    const activeStores = await stores.where('status', '==', 'active').get();
+    await org.update({ storeCount: activeStores.size });
+
+    await login(ownerUid);
+    const createStore = callable('createOrganizationStore');
+    const subscriptionRef = adminDb.collection('merchantSubscriptions').doc(ownerUid);
+    await subscriptionRef.update({ multiStoreEnabled: false });
+    await assert.rejects(createStore({ orgId, name: 'Magasin sans droit' }),
+      error => error.code === 'functions/permission-denied');
+    assert.equal((await stores.where('status', '==', 'active').get()).size, activeStores.size);
+    await subscriptionRef.update({ multiStoreEnabled: true });
+    const created = await createStore({ orgId, name: 'Boutique supplémentaire' });
+    assert.equal(created.data.ok, true);
+    assert.equal(created.data.storeCount, activeStores.size + 1);
+    const createdDoc = await stores.doc(created.data.storeId).get();
+    assert.equal(createdDoc.data().name, 'Boutique supplémentaire');
+    assert.equal(createdDoc.data().status, 'active');
+
+    const current = await stores.where('status', '==', 'active').get();
+    await org.update({ storeCount: current.size });
+    for (let i = current.size; i < 5; i++) {
+      await stores.doc('cap-store-' + i).set({ name: 'Magasin ' + i, status: 'active' });
+    }
+    await org.update({ storeCount: 5 });
+    await assert.rejects(createStore({ orgId, name: 'Sixième magasin' }),
+      error => error.code === 'functions/resource-exhausted');
+    assert.equal((await stores.where('status', '==', 'active').get()).size, 5);
+
+    await login(sellerAUid);
+    await assert.rejects(createStore({ orgId, name: 'Magasin vendeur' }),
+      error => error.code === 'functions/permission-denied');
+    assert.equal((await stores.where('status', '==', 'active').get()).size, 5);
+  });
+
+  it('blocks task operations when the owner subscription is expired', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid',
+      paidUntil: Timestamp.fromMillis(Date.now() - 1000)
+    });
+    await login(ownerUid);
+    await assert.rejects(
+      callable('createPatronTask')({
+        orgId, storeId: 'store-a', orderId: 'expired-order',
+        idempotencyKey: 'expired-create-key', assignedSellerUid: sellerAUid,
+        title: 'Ne doit pas être créée'
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await assert.rejects(
+      callable('getPatronDashboard')({ orgId }),
+      error => error.code === 'functions/permission-denied'
+    );
+  });
+
+  it('blocks the patron dashboard when the organization is inactive even if the subscription is active', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid',
+      paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    await adminDb.collection('organizations').doc(orgId).update({ status: 'suspended' });
+    await login(ownerUid);
+    await assert.rejects(
+      callable('getPatronDashboard')({ orgId }),
+      error => error.code === 'functions/permission-denied'
+    );
+    // Restaurer l'organisation pour ne pas contaminer les tests d'intégration suivants.
+    await adminDb.collection('organizations').doc(orgId).update({ status: 'active' });
+  });
+
+  it('consolidates active stores only and excludes archived store figures', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({ uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000) });
+    const org = adminDb.collection('organizations').doc(orgId);
+    // Isoler ce scénario des magasins ajoutés par le test du plafond à cinq.
+    const existingStores = await org.collection('stores').get();
+    const cleanup = adminDb.batch();
+    for (const storeDoc of existingStores.docs) {
+      if (!['store-a', 'store-b'].includes(storeDoc.id)) cleanup.delete(storeDoc.ref);
+    }
+    await cleanup.commit();
+    const existingMembers = await org.collection('members').get();
+    const memberCleanup = adminDb.batch();
+    for (const memberDoc of existingMembers.docs) {
+      if (![sellerAUid, sellerBUid].includes(memberDoc.id)) memberCleanup.delete(memberDoc.ref);
+    }
+    await memberCleanup.commit();
+    // Nettoyer aussi les dettes laissées par les tests précédents dans les magasins conservés.
+    for (const storeId of ['store-a', 'store-b']) {
+      const oldDebts = await org.collection('stores').doc(storeId).collection('debts').get();
+      const debtCleanup = adminDb.batch();
+      for (const debtDoc of oldDebts.docs) debtCleanup.delete(debtDoc.ref);
+      await debtCleanup.commit();
+    }
+    await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-archived').set({ name: 'Ancien magasin', status: 'archived' });
+    await org.collection('stores').doc('store-a').collection('sales').doc('sale-a').set({ total: 12000 });
+    await org.collection('stores').doc('store-b').collection('sales').doc('sale-b').set({ total: 8000 });
+    await org.collection('stores').doc('store-archived').collection('sales').doc('sale-old').set({ total: 99000 });
+    await org.collection('stores').doc('store-a').collection('debts').doc('debt-open').set({ remaining: 3000, status: 'partial' });
+    await org.collection('stores').doc('store-a').collection('debts').doc('debt-cancelled').set({ remaining: 8000, status: 'cancelled', cancelledAt: Timestamp.fromMillis(Date.now()) });
+    await org.collection('members').doc(sellerAUid).set({
+      role: 'seller', status: 'active', firstName: 'Aïssatou', lastName: 'Bah',
+      storeIds: ['store-a'], online: true, lastSeenAt: Timestamp.fromMillis(Date.now())
+    });
+    await org.collection('members').doc(sellerBUid).set({
+      role: 'seller', status: 'active', firstName: 'Mamadou', lastName: 'Camara',
+      storeIds: ['store-b'], online: true, lastSeenAt: Timestamp.fromMillis(Date.now() - 240000)
+    });
+    await login(ownerUid);
+    const dashboard = await callable('getPatronDashboard')({ orgId });
+    assert.deepEqual(dashboard.data.stores.map(store => store.storeId).sort(), ['store-a', 'store-b']);
+    assert.equal(dashboard.data.totals.salesCount, 2);
+    assert.equal(dashboard.data.totals.salesTotal, 20000);
+    assert.equal(dashboard.data.totals.debtCount, 1);
+    assert.equal(dashboard.data.totals.debtRemaining, 3000);
+    assert.equal(dashboard.data.sellerTotals.total, 2);
+    assert.equal(dashboard.data.sellerTotals.active, 2);
+    assert.equal(dashboard.data.sellerTotals.online, 1);
+    const onlineSeller = dashboard.data.sellers.find(seller => seller.uid === sellerAUid);
+    const offlineSeller = dashboard.data.sellers.find(seller => seller.uid === sellerBUid);
+    assert.equal(onlineSeller.firstName, 'Aïssatou');
+    assert.equal(onlineSeller.lastName, 'Bah');
+    assert.equal(onlineSeller.online, true);
+    assert.deepEqual(onlineSeller.storeIds, ['store-a']);
+    assert.equal(offlineSeller.online, false);
+    assert.deepEqual(offlineSeller.storeIds, ['store-b']);
+  });
+
+
+  it('previews legacy migration without changing source or destination data', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({ uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000) });
+    const org = adminDb.collection('organizations').doc(orgId);
+    const legacyRef = adminDb.collection('users').doc(ownerUid).collection('comptivaData').doc('main');
+    await legacyRef.set({ db: {
+      clients: [{ id: 'legacy-client', name: 'Client historique' }],
+      sales: [], debts: [], payments: [], purchases: [], expenses: [],
+      products: [{ id: 'legacy-product', name: 'Produit historique' }]
+    } });
+    await login(ownerUid);
+    const preview = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(preview.data.status, 'preview_ready');
+    assert.equal(preview.data.writable, false);
+    assert.equal(preview.data.tables.clients.count, 1);
+    assert.equal(preview.data.tables.products.count, 1);
+    assert.equal((await legacyRef.get()).data().db.clients.length, 1);
+    assert.equal((await org.collection('stores').doc('store-a').collection('clients').doc('legacy-client').get()).exists, false);
+    await org.collection('stores').doc('store-a').collection('clients').doc('legacy-client').set({ id: 'legacy-client' });
+    const blocked = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(blocked.data.status, 'blocked');
+    assert.ok(blocked.data.blockers.includes('clients:destination_id_collisions'));
+
+    // Les tableaux facultatifs absents sont valides dans le schéma historique.
+    await org.collection('stores').doc('store-a').collection('clients').doc('legacy-client').delete();
+    await legacyRef.set({ db: {
+      clients: [{ id: 'legacy-client-2', name: 'Client historique 2' }],
+      sales: [], debts: []
+    } });
+    const minimal = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(minimal.data.status, 'preview_ready');
+    for (const table of ['payments', 'purchases', 'expenses', 'products']) {
+      assert.equal(minimal.data.tables[table].count, 0);
+      assert.equal(minimal.data.tables[table].invalidRows, 0);
+    }
+
+    // Le profil doit respecter le même contrat que le validateur de restauration.
+    await legacyRef.set({ db: {
+      clients: [{ id: 'profile-client' }], sales: [], debts: [], profile: []
+    } });
+    const invalidProfile = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(invalidProfile.data.status, 'blocked');
+    assert.ok(invalidProfile.data.blockers.includes('profile:invalid_shape'));
+
+    // Un profil déjà présent dans le magasin cible doit bloquer la migration.
+    await legacyRef.set({ db: {
+      clients: [{ id: 'profile-collision-client' }], sales: [], debts: [],
+      profile: { name: 'Boutique historique' }
+    } });
+    const storeRef = org.collection('stores').doc('store-a');
+    await storeRef.collection('settings').doc('profile').set({ name: 'Profil déjà configuré' });
+    const profileCollision = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(profileCollision.data.status, 'blocked');
+    assert.ok(profileCollision.data.blockers.includes('profile:destination_collision'));
+    assert.equal((await legacyRef.get()).data().db.profile.name, 'Boutique historique');
+    await storeRef.collection('settings').doc('profile').delete();
+
+    // Un historique financier complet et cohérent doit rester éligible à la prévisualisation.
+    // La vérification ne doit jamais copier les lignes dans le magasin cible.
+    await legacyRef.set({ db: {
+      clients: [{ id: 'valid-client', name: 'Client valide' }],
+      products: [{ id: 'valid-product', name: 'Produit valide', quantity: 8, purchasePrice: 40, salePrice: 60, alertAt: 2 }],
+      sales: [
+        { id: 'valid-credit-sale', saleType: 'credit', clientId: 'valid-client',
+          stockProductId: 'valid-product', total: 100, quantity: 2, unitPrice: 50,
+          paidAmount: 0, creditAmount: 100, date: '2026-12-01' },
+        // Ancien enregistrement sans saleType : le reliquat payé doit être calculé depuis creditAmount.
+        { id: 'legacy-partial-credit-sale', clientId: 'valid-client', stockProductId: 'valid-product',
+          total: 100, quantity: 2, unitPrice: 50, creditAmount: 40, date: '2026-12-01' }
+      ],
+      debts: [{ id: 'valid-debt', clientId: 'valid-client', saleId: 'valid-credit-sale',
+        amount: 100, date: '2026-12-01', due: '2026-12-15' }],
+      payments: [{ id: 'valid-payment', debtId: 'valid-debt', amount: 25,
+        date: '2026-12-02', method: 'Orange Money' }],
+      purchases: [{ id: 'valid-purchase', productId: 'valid-product', quantity: 2,
+        amount: 80, date: '2026-12-01', method: 'Espèces' }],
+      expenses: [{ id: 'valid-expense', amount: 15, date: '2026-12-02', method: 'Mobile Money' }]
+    } });
+    const validPreview = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+    assert.equal(validPreview.data.status, 'preview_ready');
+    assert.deepEqual(validPreview.data.blockers, []);
+    assert.equal(validPreview.data.writable, false);
+    for (const table of ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products']) {
+      assert.equal(validPreview.data.tables[table].count, table === 'sales' ? 2 : 1, table);
+      assert.equal(validPreview.data.tables[table].invalidRows, 0, table);
+      assert.equal(validPreview.data.tables[table].collisions, 0, table);
+    }
+    assert.equal((await legacyRef.get()).data().db.sales.length, 2);
+    assert.equal((await org.collection('stores').doc('store-a').collection('sales').doc('valid-credit-sale').get()).exists, false);
+    assert.equal((await org.collection('stores').doc('store-a').collection('sales').doc('legacy-partial-credit-sale').get()).exists, false);
+
+    // Les liens financiers cassés doivent bloquer la migration avant toute écriture.
+    const invalidCases = [
+      {
+        db: { clients: [{ id: 'client-ok' }], sales: [{ id: 'sale-x', saleType: 'credit', clientId: 'missing-client', total: 100, creditAmount: 100 }], debts: [] },
+        blocker: 'financial:credit_sale_client_required'
+      },
+      {
+        db: { clients: [{ id: 'client-ok' }], sales: [], debts: [{ id: 'debt-x', clientId: 'missing-client', amount: 100, date: '2026-12-01' }] },
+        blocker: 'financial:debt_client_reference_invalid'
+      },
+      {
+        db: { clients: [{ id: 'client-ok' }], sales: [], debts: [], payments: [{ id: 'payment-x', debtId: 'missing-debt', amount: 20, date: '2026-12-01' }] },
+        blocker: 'financial:payment_debt_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }],
+          sales: [{ id: 'sale-client-type', saleType: 'paid', clientId: 0,
+            total: 100, quantity: 2, unitPrice: 50, date: '2026-12-01' }],
+          debts: []
+        },
+        blocker: 'financial:sale_client_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], products: [],
+          sales: [{ id: 'sale-product-type', saleType: 'paid', clientId: 'client-ok',
+            stockProductId: 0, total: 100, quantity: 2, unitPrice: 50, date: '2026-12-01' }],
+          debts: []
+        },
+        blocker: 'financial:sale_product_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [],
+          debts: [{ id: 'debt-sale-type', clientId: 'client-ok', saleId: 0,
+            amount: 100, date: '2026-12-01' }]
+        },
+        blocker: 'financial:debt_sale_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          purchases: [{ id: 'purchase-product-type', productId: 0,
+            amount: 100, date: '2026-12-01' }]
+        },
+        blocker: 'financial:purchase_product_reference_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }],
+          sales: [{ id: 'sale-x', saleType: 'credit', clientId: 'client-ok', total: 100, creditAmount: 100 }],
+          debts: [{ id: 'debt-x', clientId: 'client-ok', saleId: 'sale-x', amount: 90, date: '2026-12-01' }]
+        },
+        blocker: 'financial:debt_sale_reference_invalid'
+      }
+    ];
+    for (const scenario of invalidCases) {
+      await legacyRef.set({ db: { sales: [], debts: [], ...scenario.db } });
+      const invalid = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+      assert.equal(invalid.data.status, 'blocked');
+      assert.ok(invalid.data.blockers.includes(scenario.blocker), scenario.blocker);
+      assert.equal(invalid.data.writable, false);
+    }
+    assert.equal((await org.collection('stores').doc('store-a').collection('clients').doc('client-ok').get()).exists, false);
+
+    // Les contrôles renforcés doivent également bloquer les incohérences de calcul,
+    // les remboursements cumulés excessifs et les lignes financières invalides.
+    const extendedInvalidCases = [
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [{
+            id: 'sale-string-total', saleType: 'paid', clientId: 'client-ok',
+            total: '100', quantity: 2, unitPrice: 50, date: '2026-12-01'
+          }], debts: []
+        },
+        blocker: 'financial:sale_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [{
+            id: 'sale-string-paid', saleType: 'paid', clientId: 'client-ok',
+            total: 100, quantity: 2, unitPrice: 50, paidAmount: '100',
+            creditAmount: 0, date: '2026-12-01'
+          }], debts: []
+        },
+        blocker: 'financial:sale_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [],
+          debts: [{ id: 'debt-ok', clientId: 'client-ok', amount: 100, date: '2026-11-30' }],
+          payments: [{ id: 'payment-string-amount', debtId: 'debt-ok',
+            amount: '20', date: '2026-12-01', method: 'Espèces' }]
+        },
+        blocker: 'financial:payment_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }],
+          sales: [{ id: 'sale-math', saleType: 'paid', clientId: 'client-ok',
+            total: 200, quantity: 2, unitPrice: 90, date: '2026-12-01' }],
+          debts: []
+        },
+        blocker: 'financial:sale_amounts_inconsistent'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [],
+          debts: [{ id: 'debt-overpaid', clientId: 'client-ok', amount: 100, date: '2026-11-30' }],
+          payments: [
+            { id: 'payment-over-1', debtId: 'debt-overpaid', amount: 60, date: '2026-12-01', method: 'Espèces' },
+            { id: 'payment-over-2', debtId: 'debt-overpaid', amount: 60, date: '2026-12-02', method: 'Orange Money' }
+          ]
+        },
+        blocker: 'financial:payments_exceed_debt'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          purchases: [{ id: 'purchase-zero', amount: 0, date: '2026-12-01', method: 'Espèces' }]
+        },
+        blocker: 'financial:purchase_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          expenses: [{ id: 'expense-method', amount: 500, date: '2026-12-01', method: 'Crypto' }]
+        },
+        blocker: 'financial:expense_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [],
+          debts: [{ id: 'debt-invalid-due', clientId: 'client-ok',
+            amount: 100, date: '2026-12-02', due: '2026-12-01' }]
+        },
+        blocker: 'financial:debt_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [],
+          debts: [{ id: 'debt-ok', clientId: 'client-ok', amount: 100, date: '2026-12-01' }],
+          payments: [{ id: 'payment-invalid-method', debtId: 'debt-ok',
+            amount: 20, date: '2026-12-02', method: 'Crypto' }]
+        },
+        blocker: 'financial:payment_method_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          purchases: [{ id: 'purchase-invalid-quantity', amount: 100,
+            quantity: 0.001, date: '2026-12-01', method: 'Espèces' }]
+        },
+        blocker: 'financial:purchase_amount_or_date_invalid'
+      },
+      {
+        db: {
+          clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          products: [{ id: 'product-negative-stock', quantity: -2, purchasePrice: 100, salePrice: 150 }]
+        },
+        blocker: 'financial:product_numeric_field_invalid'
+      }
+    ];
+    for (const scenario of extendedInvalidCases) {
+      await legacyRef.set({ db: { sales: [], debts: [], ...scenario.db } });
+      const invalid = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
+      assert.equal(invalid.data.status, 'blocked');
+      assert.ok(invalid.data.blockers.includes(scenario.blocker), scenario.blocker);
+      assert.equal(invalid.data.writable, false);
+    }
+    assert.equal((await legacyRef.get()).exists, true);
+    assert.equal((await org.collection('stores').doc('store-a').collection('clients').doc('client-ok').get()).exists, false);
+  });
+
+
+  it('copies legacy records in resumable chunks only after explicit confirmation and preserves the source', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('migration-store').set({ name: 'Magasin migration', status: 'active' });
+    const legacyRef = adminDb.collection('users').doc(ownerUid).collection('comptivaData').doc('main');
+    const clients = Array.from({ length: 205 }, (_, i) => ({
+      id: 'migration-client-' + String(i).padStart(3, '0'), name: 'Client ' + i
+    }));
+    await legacyRef.set({ db: { clients, sales: [], debts: [], profile: { name: 'Boutique historique', phone: '+224620000000', address: 'Conakry', updatedAt: '2026-12-01T10:00:00.000Z' } } });
+    await login(ownerUid);
+    const migrate = callable('migrateLegacyData');
+    await assert.rejects(
+      migrate({ orgId, storeId: 'migration-store' }),
+      error => error.code === 'functions/invalid-argument'
+    );
+    const first = await migrate({ orgId, storeId: 'migration-store', confirm: true });
+    assert.equal(first.data.status, 'in_progress');
+    assert.equal(first.data.migrated, 200);
+    assert.equal(first.data.remaining, 6);
+    const target = org.collection('stores').doc('migration-store');
+    assert.equal((await target.collection('clients').get()).size, 200);
+    assert.equal((await target.collection('migrationJobs').doc('legacy-main-v1').get()).data().cursor, 200);
+    assert.equal((await legacyRef.get()).data().db.clients.length, 205);
+
+    const second = await migrate({ orgId, storeId: 'migration-store', confirm: true });
+    assert.equal(second.data.status, 'completed');
+    assert.equal(second.data.migrated, 206);
+    assert.equal((await target.collection('clients').get()).size, 205);
+    const copied = await target.collection('clients').doc('migration-client-204').get();
+    assert.equal(copied.data().name, 'Client 204');
+    assert.equal(copied.data().organizationId, orgId);
+    assert.equal(copied.data().storeId, 'migration-store');
+    assert.equal(copied.data().legacyMigrationId, 'legacy-main-v1');
+    const migratedProfile = await target.collection('settings').doc('profile').get();
+    assert.equal(migratedProfile.exists, true);
+    assert.equal(migratedProfile.data().name, 'Boutique historique');
+    assert.equal(migratedProfile.data().phone, '+224620000000');
+    assert.equal((await legacyRef.get()).data().db.clients.length, 205);
+
+    const replay = await migrate({ orgId, storeId: 'migration-store', confirm: true });
+    assert.equal(replay.data.status, 'completed');
+    assert.equal(replay.data.alreadyCompleted, true);
+    assert.equal((await target.collection('clients').get()).size, 205);
+  });
+
+  it('refuses to resume when the legacy source changes after a committed chunk', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid', paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    const org = adminDb.collection('organizations').doc(orgId);
+    const storeId = 'migration-source-change';
+    await org.collection('stores').doc(storeId).set({ name: 'Magasin source modifiée', status: 'active' });
+    const legacyRef = adminDb.collection('users').doc(ownerUid).collection('comptivaData').doc('main');
+    const clients = Array.from({ length: 205 }, (_, i) => ({
+      id: 'changed-source-client-' + String(i).padStart(3, '0'), name: 'Client ' + i
+    }));
+    await legacyRef.set({ db: { clients, sales: [], debts: [] } });
+    await login(ownerUid);
+    const migrate = callable('migrateLegacyData');
+    const first = await migrate({ orgId, storeId, confirm: true });
+    assert.equal(first.data.status, 'in_progress');
+    assert.equal(first.data.migrated, 200);
+
+    await legacyRef.set({ db: {
+      clients: clients.map((client, index) => index === 0 ? { ...client, name: 'Source modifiée' } : client),
+      sales: [], debts: []
+    } });
+    await assert.rejects(
+      migrate({ orgId, storeId, confirm: true }),
+      error => error.code === 'functions/failed-precondition'
+    );
+    const target = org.collection('stores').doc(storeId);
+    assert.equal((await target.collection('clients').get()).size, 200);
+    assert.equal((await target.collection('migrationJobs').doc('legacy-main-v1').get()).data().cursor, 200);
+    assert.equal((await legacyRef.get()).data().db.clients[0].name, 'Source modifiée');
+  });
+
+  it('stores merchant payment requests centrally and never activates a subscription from a reference', async () => {
+    await adminDb.collection('merchantSubscriptions').doc(trialUid).set({
+      uid: trialUid, status: 'trial', trialStart: Timestamp.fromMillis(Date.now()),
+      trialEnd: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000)
+    });
+    await login(trialUid);
+    const submit = callable('submitMerchantPaymentRequest');
+    const payload = {
+      business: 'Boutique test', phone: '+224600000000',
+      reference: 'OM-TEST-2026-001', method: 'Orange Money', amount: 1
+    };
+    const first = await submit(payload);
+    assert.equal(first.data.ok, true);
+    assert.equal(first.data.duplicate, false);
+    assert.equal(first.data.status, 'pending_manual_verification');
+    assert.equal(first.data.paymentConfirmed, false);
+
+    const duplicate = await submit(payload);
+    assert.equal(duplicate.data.duplicate, true);
+    assert.equal(duplicate.data.requestId, first.data.requestId);
+
+    // Les références sont normalisées : une variation de casse ne crée pas
+    // une deuxième demande pour le même commerçant.
+    const caseVariant = await submit({ ...payload, reference: 'om-test-2026-001' });
+    assert.equal(caseVariant.data.duplicate, true);
+    assert.equal(caseVariant.data.requestId, first.data.requestId);
+
+    // Le montant fourni par le navigateur ne peut pas modifier le forfait,
+    // et un moyen de paiement inconnu est rejeté côté serveur.
+    await assert.rejects(
+      submit({ ...payload, reference: 'INVALID-METHOD-001', method: 'Crypto' }),
+      error => error.code === 'functions/invalid-argument'
+    );
+
+    const ownList = await callable('getMerchantPaymentRequests')({});
+    assert.equal(ownList.data.requests.length, 1);
+    assert.equal(ownList.data.requests[0].merchantUid, trialUid);
+    assert.equal(ownList.data.requests[0].amount, 75000);
+    assert.equal(ownList.data.requests[0].paymentConfirmed, false);
+
+    await login(sellerAUid);
+    await assert.rejects(
+      callable('getMerchantPaymentRequests')({}),
+      error => error.code === 'functions/failed-precondition'
+    );
+    await assert.rejects(
+      callable('reviewMerchantPaymentRequest')({
+        requestId: first.data.requestId, decision: 'verify_with_provider', note: ''
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(creatorUid);
+    const creatorList = await callable('getMerchantPaymentRequests')({});
+    assert.equal(creatorList.data.requests.some(item => item.id === first.data.requestId), true);
+    const review = await callable('reviewMerchantPaymentRequest')({
+      requestId: first.data.requestId, decision: 'verify_with_provider',
+      note: 'À confirmer auprès du prestataire.'
+    });
+    assert.equal(review.data.status, 'awaiting_provider_confirmation');
+    assert.equal(review.data.paymentConfirmed, false);
+    assert.equal(review.data.subscriptionActivated, false);
+
+    const requestDoc = await adminDb.collection('merchantPaymentRequests').doc(first.data.requestId).get();
+    assert.equal(requestDoc.data().status, 'awaiting_provider_confirmation');
+    assert.equal(requestDoc.data().paymentConfirmed, false);
+    const subscription = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
+    assert.equal(subscription.data().status, 'trial');
+    assert.equal(subscription.data().paidUntil, undefined);
+    assert.equal(subscription.data().paymentRequestId, undefined);
+  });
+
+
+
+  it('creates supplier orders, records server-side decisions and applies partial receipts atomically to stock', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const productRef = store.collection('products').doc('supplier-rice');
+    const oilRef = store.collection('products').doc('supplier-oil');
+    await productRef.set({
+      organizationId:orgId, storeId:'store-a', productId:'supplier-rice',
+      name:'Riz 25 kg', quantity:4, salePrice:180000, purchasePrice:150000
+    });
+    await oilRef.set({
+      organizationId:orgId, storeId:'store-a', productId:'supplier-oil',
+      name:'Huile 5 L', quantity:1, salePrice:95000, purchasePrice:70000
+    });
+    await login(ownerUid);
+    const orderPayload = {
+      orgId, storeId:'store-a', orderId:'supplier-order-it-001',
+      idempotencyKey:'supplier-order-create-key-001', supplierName:'Fournisseur test',
+      supplierPhone:'+224600000001', notes:'Livraison en deux fois',
+      lines:[{productId:'supplier-rice',quantity:5,unitCost:140000},{productId:'supplier-oil',quantity:2,unitCost:70000}]
+    };
+    const created = await callable('createSupplierOrder')(orderPayload);
+    assert.equal(created.data.status,'submitted');
+    let product = (await productRef.get()).data();
+    assert.equal(product.quantity,4,'la création ne modifie pas le stock');
+    assert.equal((await oilRef.get()).data().quantity,1,'la création ne modifie aucun stock');
+    const accepted = await callable('transitionSupplierOrder')({
+      orgId,storeId:'store-a',orderId:orderPayload.orderId,
+      transitionId:'supplier-transition-accept-001',
+      idempotencyKey:'supplier-transition-key-accept-001',status:'supplier_accepted'
+    });
+    assert.equal(accepted.data.status,'supplier_accepted');
+
+    const firstReceipt = await callable('receiveSupplierOrder')({
+      orgId,storeId:'store-a',orderId:orderPayload.orderId,
+      receiptId:'supplier-receipt-it-001',idempotencyKey:'supplier-receipt-key-001',
+      receivedLines:[{productId:'supplier-rice',quantity:2}]
+    });
+    assert.equal(firstReceipt.data.status,'partially_received');
+    product = (await productRef.get()).data();
+    assert.equal(product.quantity,6,'la réception partielle ajoute uniquement les unités reçues');
+    let order = (await adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).get()).data();
+    assert.equal(order.lines[0].receivedQuantity,2);
+    assert.equal(order.status,'partially_received');
+
+    await assert.rejects(callable('receiveSupplierOrder')({
+      orgId,storeId:'store-a',orderId:orderPayload.orderId,
+      receiptId:'supplier-receipt-over-001',idempotencyKey:'supplier-receipt-over-key-001',
+      receivedLines:[{productId:'supplier-rice',quantity:4}]
+    }), error=>error.code==='functions/failed-precondition');
+
+    const finalReceipt = await callable('receiveSupplierOrder')({
+      orgId,storeId:'store-a',orderId:orderPayload.orderId,
+      receiptId:'supplier-receipt-it-002',idempotencyKey:'supplier-receipt-key-002',
+      receivedLines:[{productId:'supplier-rice',quantity:3}]
+    });
+    assert.equal(finalReceipt.data.status,'partially_received','la commande reste partielle tant que la seconde ligne n’est pas reçue');
+    product = (await productRef.get()).data();
+    assert.equal(product.quantity,9,'le solde reçu est ajouté une seule fois');
+    order = (await adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).get()).data();
+    assert.equal(order.lines[0].receivedQuantity,5);
+    assert.equal(order.lines[1].receivedQuantity,0);
+    assert.equal(order.status,'partially_received','une ligne non reçue empêche de clore la commande');
+    const lastReceipt = await callable('receiveSupplierOrder')({
+      orgId,storeId:'store-a',orderId:orderPayload.orderId,
+      receiptId:'supplier-receipt-it-003',idempotencyKey:'supplier-receipt-key-003',
+      receivedLines:[{productId:'supplier-oil',quantity:2}]
+    });
+    assert.equal(lastReceipt.data.status,'received');
+    assert.equal((await oilRef.get()).data().quantity,3);
+    order = (await adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).get()).data();
+    assert.equal(order.lines[1].receivedQuantity,2);
+    assert.equal(order.status,'received');
+    assert.equal((await store.collection('purchases').where('supplierOrderId','==',orderPayload.orderId).get()).size,3);
+    assert.equal((await adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-001_supplier-rice').get()).exists,true);
+
+    const dashboard = await callable('getPatronDashboard')({orgId});
+    assert.equal(dashboard.data.supplierOrders.some(o=>o.id===orderPayload.orderId),true,
+      'le tableau patron renvoie la commande fournisseur et son statut');
+    assert.equal(dashboard.data.supplierOrders.find(o=>o.id===orderPayload.orderId).status,'received');
+
+    const refusedOrderId='supplier-order-refused-001';
+    await callable('createSupplierOrder')({
+      orgId,storeId:'store-a',orderId:refusedOrderId,idempotencyKey:'supplier-order-refused-create-key',
+      supplierName:'Fournisseur refus test',
+      lines:[{productId:'supplier-oil',quantity:1,unitCost:70000}]
+    });
+    const refused = await callable('transitionSupplierOrder')({
+      orgId,storeId:'store-a',orderId:refusedOrderId,
+      transitionId:'supplier-refused-event',idempotencyKey:'supplier-refused-key',
+      status:'supplier_refused',reason:'Délai de livraison impossible'
+    });
+    assert.equal(refused.data.status,'supplier_refused');
+    const resubmitted = await callable('transitionSupplierOrder')({
+      orgId,storeId:'store-a',orderId:refusedOrderId,
+      transitionId:'supplier-resubmitted-event',idempotencyKey:'supplier-resubmitted-key',
+      status:'submitted'
+    });
+    assert.equal(resubmitted.data.status,'submitted');
+
+    await Promise.all([
+      productRef.delete(), oilRef.delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+refusedOrderId+'/transitions/created').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+refusedOrderId+'/transitions/supplier-refused-event').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+refusedOrderId+'/transitions/supplier-resubmitted-event').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+refusedOrderId).delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderIdempotency/supplier-order-refused-create-key').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderTransitionIdempotency/supplier-refused-key').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderTransitionIdempotency/supplier-resubmitted-key').delete(),
+      store.collection('purchases').doc('supplier_supplier-receipt-it-001_supplier-rice').delete(),
+      store.collection('purchases').doc('supplier_supplier-receipt-it-002_supplier-rice').delete(),
+      store.collection('purchases').doc('supplier_supplier-receipt-it-003_supplier-oil').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/created').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/supplier-transition-accept-001').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/receipt_supplier-receipt-it-001').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/receipt_supplier-receipt-it-002').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/receipt_supplier-receipt-it-003').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderIdempotency/supplier-order-create-key-001').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderTransitionIdempotency/supplier-transition-key-accept-001').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceiptIdempotency/supplier-receipt-key-001').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceiptIdempotency/supplier-receipt-key-002').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceiptIdempotency/supplier-receipt-key-003').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceipts/supplier-receipt-it-001').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceipts/supplier-receipt-it-002').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceipts/supplier-receipt-it-003').delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-001_supplier-rice').delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-002_supplier-rice').delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-003_supplier-oil').delete()
+    ]);
+  });
+
+});
