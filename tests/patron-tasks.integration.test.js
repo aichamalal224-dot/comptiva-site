@@ -1423,7 +1423,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       receiptId:'supplier-receipt-it-002',idempotencyKey:'supplier-receipt-key-002',
       receivedLines:[{productId:'supplier-rice',quantity:3}]
     });
-    assert.equal(finalReceipt.data.status,'received');
+    assert.equal(finalReceipt.data.status,'partially_received','la commande reste partielle tant que la seconde ligne n’est pas reçue');
     product = (await productRef.get()).data();
     assert.equal(product.quantity,9,'le solde reçu est ajouté une seule fois');
     order = (await adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).get()).data();
