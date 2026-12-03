@@ -41,6 +41,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.match(app, /callComptivaTaskFunction\('recordStoreSale'/);
     assert.match(app, /callComptivaTaskFunction\('getStoreSaleCatalog'/);
     assert.match(app, /window\.comptivaOwnerStoreMode=!!organization/);
+    assert.match(html, /id="multiStoreSupplierOrders"/);
+    assert.match(app, /callComptivaTaskFunction\('createSupplierOrder'/);
+    assert.match(app, /callComptivaTaskFunction\('transitionSupplierOrder'/);
+    assert.match(app, /callComptivaTaskFunction\('receiveSupplierOrder'/);
+    assert.match(app, /window\.comptivaSupplierOrders=supplierOrders/);
   });
 
   this.timeout(120000);
