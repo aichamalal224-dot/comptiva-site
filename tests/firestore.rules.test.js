@@ -960,15 +960,16 @@ describe('COMPTIVA sync deletion semantics', function () {
     assert.deepEqual(JSON.parse(JSON.stringify(result.data.clients)), []);
   });
 
-  it('keeps anonymous records from either device because they have no stable identity for safe deletion', () => {
+  it('blocks synchronization when an anonymous record has no stable identity for safe deletion', () => {
     const merge = productionMerge();
     const base = { clients: [] };
     const local = { clients: [] };
     const remote = { clients: [{ name: 'Legacy anonymous row' }] };
     const result = merge(base, local, remote);
-    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), []);
-    assert.equal(result.data.clients.length, 1);
-    assert.equal(result.data.clients[0].name, 'Legacy anonymous row');
+    assert.deepEqual(JSON.parse(JSON.stringify(result.conflicts)), [{
+      table: 'clients', id: null, reason: 'missing-stable-id', count: 1
+    }]);
+    assert.equal(result.data.clients.length, 0);
   });
 });
 
