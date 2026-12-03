@@ -1372,21 +1372,27 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   it('creates supplier orders, records server-side decisions and applies partial receipts atomically to stock', async () => {
     const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
     const productRef = store.collection('products').doc('supplier-rice');
+    const oilRef = store.collection('products').doc('supplier-oil');
     await productRef.set({
       organizationId:orgId, storeId:'store-a', productId:'supplier-rice',
       name:'Riz 25 kg', quantity:4, salePrice:180000, purchasePrice:150000
+    });
+    await oilRef.set({
+      organizationId:orgId, storeId:'store-a', productId:'supplier-oil',
+      name:'Huile 5 L', quantity:1, salePrice:95000, purchasePrice:70000
     });
     await login(ownerUid);
     const orderPayload = {
       orgId, storeId:'store-a', orderId:'supplier-order-it-001',
       idempotencyKey:'supplier-order-create-key-001', supplierName:'Fournisseur test',
       supplierPhone:'+224600000001', notes:'Livraison en deux fois',
-      lines:[{productId:'supplier-rice',quantity:5,unitCost:140000}]
+      lines:[{productId:'supplier-rice',quantity:5,unitCost:140000},{productId:'supplier-oil',quantity:2,unitCost:70000}]
     };
     const created = await callable('createSupplierOrder')(orderPayload);
     assert.equal(created.data.status,'submitted');
     let product = (await productRef.get()).data();
     assert.equal(product.quantity,4,'la création ne modifie pas le stock');
+    assert.equal((await oilRef.get()).data().quantity,1,'la création ne modifie aucun stock');
     const accepted = await callable('transitionSupplierOrder')({
       orgId,storeId:'store-a',orderId:orderPayload.orderId,
       transitionId:'supplier-transition-accept-001',
@@ -1422,8 +1428,19 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(product.quantity,9,'le solde reçu est ajouté une seule fois');
     order = (await adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).get()).data();
     assert.equal(order.lines[0].receivedQuantity,5);
+    assert.equal(order.lines[1].receivedQuantity,0);
+    assert.equal(order.status,'partially_received','une ligne non reçue empêche de clore la commande');
+    const lastReceipt = await callable('receiveSupplierOrder')({
+      orgId,storeId:'store-a',orderId:orderPayload.orderId,
+      receiptId:'supplier-receipt-it-003',idempotencyKey:'supplier-receipt-key-003',
+      receivedLines:[{productId:'supplier-oil',quantity:2}]
+    });
+    assert.equal(lastReceipt.data.status,'received');
+    assert.equal((await oilRef.get()).data().quantity,3);
+    order = (await adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).get()).data();
+    assert.equal(order.lines[1].receivedQuantity,2);
     assert.equal(order.status,'received');
-    assert.equal((await store.collection('purchases').where('supplierOrderId','==',orderPayload.orderId).get()).size,2);
+    assert.equal((await store.collection('purchases').where('supplierOrderId','==',orderPayload.orderId).get()).size,3);
     assert.equal((await adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-001_supplier-rice').get()).exists,true);
 
     const dashboard = await callable('getPatronDashboard')({orgId});
@@ -1432,22 +1449,27 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(dashboard.data.supplierOrders.find(o=>o.id===orderPayload.orderId).status,'received');
 
     await Promise.all([
-      productRef.delete(),
+      productRef.delete(), oilRef.delete(),
       store.collection('purchases').doc('supplier_supplier-receipt-it-001_supplier-rice').delete(),
       store.collection('purchases').doc('supplier_supplier-receipt-it-002_supplier-rice').delete(),
+      store.collection('purchases').doc('supplier_supplier-receipt-it-003_supplier-oil').delete(),
       adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/created').delete(),
       adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/supplier-transition-accept-001').delete(),
       adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/receipt_supplier-receipt-it-001').delete(),
       adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/receipt_supplier-receipt-it-002').delete(),
+      adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId+'/transitions/receipt_supplier-receipt-it-003').delete(),
       adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).delete(),
       adminDb.doc('organizations/'+orgId+'/supplierOrderIdempotency/supplier-order-create-key-001').delete(),
       adminDb.doc('organizations/'+orgId+'/supplierOrderTransitionIdempotency/supplier-transition-key-accept-001').delete(),
       adminDb.doc('organizations/'+orgId+'/supplierOrderReceiptIdempotency/supplier-receipt-key-001').delete(),
       adminDb.doc('organizations/'+orgId+'/supplierOrderReceiptIdempotency/supplier-receipt-key-002').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceiptIdempotency/supplier-receipt-key-003').delete(),
       adminDb.doc('organizations/'+orgId+'/supplierOrderReceipts/supplier-receipt-it-001').delete(),
       adminDb.doc('organizations/'+orgId+'/supplierOrderReceipts/supplier-receipt-it-002').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceipts/supplier-receipt-it-003').delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-001_supplier-rice').delete(),
-      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-002_supplier-rice').delete()
+      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-002_supplier-rice').delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-003_supplier-oil').delete()
     ]);
   });
 
