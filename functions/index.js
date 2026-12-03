@@ -270,12 +270,15 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
         createdAt:FieldValue.serverTimestamp(), updatedAt:FieldValue.serverTimestamp() });
     }
     tx.update(productRef, { quantity:fromUnits(availableUnits-qtyUnits), updatedAt:FieldValue.serverTimestamp() });
+    const recordedCashAmount = method==='Mixte'?cashAmount:(method==='Espèces'?total:0);
+    const recordedMobileAmount = method==='Mixte'?mobileAmount:(['Orange Money','Mobile Money'].includes(method)?total:0);
     tx.create(saleRef, { id:saleId, organizationId:orgId, storeId, productId,
       productName:product.name || productId, quantity:qty, unitPrice, total, method,
+      saleType:creditAmount>0?'credit':'paid',
       paidAmount, creditAmount, debtId:creditAmount>0?debtRef.id:null,
       clientId:creditAmount>0?clientRef.id:null, clientName:creditAmount>0?clientName.trim():null,
-      cashAmount:method==='Mixte'?cashAmount:(method==='Espèces'?total:0),
-      mobileAmount:method==='Mixte'?mobileAmount:(['Orange Money','Mobile Money'].includes(method)?total:0),
+      cashAmount:recordedCashAmount, mobileAmount:recordedMobileAmount,
+      cashPart:recordedCashAmount, mobilePart:recordedMobileAmount,
       createdBy:actor.uid, createdAt:FieldValue.serverTimestamp(), cancelledAt:null });
     tx.create(movementRef, { id:movementRef.id, organizationId:orgId, storeId, productId,
       movementType:'sale', operationId:saleId, quantityDelta:-qty,
