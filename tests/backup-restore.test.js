@@ -47,6 +47,16 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.deepEqual(plain(result.data.clients), []);
   });
 
+  it('blocks synchronization when a row has no stable ID instead of guessing its identity', function () {
+    const base = runtime.krediEmptyDB();
+    const local = { ...base, clients: [{ name: 'Client sans identifiant' }] };
+    const remote = { ...base, clients: [{ name: 'Client sans identifiant' }] };
+    const result = runtime.krediThreeWayMergeDatabases(base, local, remote);
+    assert.deepEqual(plain(result.conflicts), [
+      { table: 'clients', id: null, reason: 'missing-stable-id', count: 2 }
+    ]);
+  });
+
   it('blocks conflicting edits to the same record instead of silently overwriting', function () {
     const base = { ...runtime.krediEmptyDB(), clients: [{ id: 'client-1', name: 'Initial' }] };
     const local = { ...runtime.krediEmptyDB(), clients: [{ id: 'client-1', name: 'Local edit' }] };
