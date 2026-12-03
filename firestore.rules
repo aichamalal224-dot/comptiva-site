@@ -272,6 +272,15 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    // Demandes de paiement : lecture et écriture exclusivement via Cloud Functions.
+    // Une référence fournie par le commerçant ne constitue jamais une confirmation.
+    match /merchantPaymentRequests/{requestId} {
+      allow read, write: if false;
+    }
+    match /merchantPaymentRequestRefs/{merchantUid}/references/{referenceHash} {
+      allow read, write: if false;
+    }
+
     // Abonnements des commerçants.
     match /merchantSubscriptions/{merchantUid} {
       allow read, write: if isCreator();
