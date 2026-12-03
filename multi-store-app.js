@@ -118,9 +118,7 @@
   async function setSellerPresence(orgId,online){
     if(!ready()||!orgId)return;
     try{
-      await krediStore.collection('organizations').doc(orgId).collection('members').doc(krediUser.uid).update({
-        online:!!online,lastSeenAt:firebase.firestore.FieldValue.serverTimestamp()
-      });
+      await callComptivaTaskFunction('setSellerPresence',{orgId,online:!!online});
     }catch(error){
       if(online){stopSellerHeartbeat();status('Mise à jour de présence interrompue : '+(error.message||error),true);}
     }
