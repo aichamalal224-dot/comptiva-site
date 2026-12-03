@@ -49,7 +49,8 @@ service cloud.firestore {
     function organizationIsOperational(orgId) {
       return exists(organizationPath(orgId))
         && (isCreator()
-          || hasActiveSubscription(get(organizationPath(orgId)).data.ownerUid));
+          || (get(organizationPath(orgId)).data.status == 'active'
+            && hasActiveSubscription(get(organizationPath(orgId)).data.ownerUid)));
     }
     function hasActiveOrganizationMembership(orgId) {
       return signedIn() && organizationIsOperational(orgId)
@@ -65,9 +66,10 @@ service cloud.firestore {
         && get(memberPath(orgId, request.auth.uid)).data.uid == request.auth.uid;
     }
     function canAccessStore(orgId, storeId) {
-      return isOrganizationOwner(orgId)
-        || (hasActiveOrganizationMembership(orgId)
-          && storeId in get(memberPath(orgId, request.auth.uid)).data.storeIds);
+      return organizationIsOperational(orgId)
+        && (isOrganizationOwner(orgId)
+          || (hasActiveOrganizationMembership(orgId)
+            && storeId in get(memberPath(orgId, request.auth.uid)).data.storeIds));
     }
     function canManageOrganization(orgId) {
       return isOrganizationOwner(orgId)
