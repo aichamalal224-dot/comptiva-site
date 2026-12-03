@@ -1725,6 +1725,14 @@ assert.equal(validateSaleCancellation(bundle, 'owner-1', persistedSaleForCancel,
 const cancellationCheck = validateSaleCancellation(bundle, 'owner-1',
   persistedSaleForCancel, cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z');
 assert.equal(cancellationCheck.valid, true, 'owner can prevalidate a valid sale cancellation');
+assert.equal(validateSaleCancellation(bundle, 'owner-1',
+  { ...persistedSaleForCancel, createdAt: { toDate: () => new Date('2026-11-28T10:00:00.000Z') } },
+  cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').valid, true,
+  'sale cancellation accepts the Firestore Timestamp shape written by the server sale callable');
+assert.equal(validateSaleCancellation(bundle, 'owner-1',
+  { ...persistedSaleForCancel, createdAt: { toDate: () => 'not-a-date' } },
+  cancellationRecord, null, [], [], '2026-11-28T10:11:00.000Z').reason,
+  'invalid_sale_cancellation_timestamp', 'malformed Firestore Timestamp result is rejected');
 assert.equal(cancellationCheck.stockToRestore, 2, 'cancellation signals stock quantity to restore');
 assert.equal(validateSaleCancellation(bundle, 'owner-1',
   { ...persistedSaleForCancel, productId: 'product-rice', stockProductId: undefined },
