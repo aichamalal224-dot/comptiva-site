@@ -1,4 +1,12 @@
-const CACHE_NAME = 'comptiva-shell-v2';
+const CACHE_NAME = 'comptiva-shell-v3';
+const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebase/10.14.1/';
+const FIREBASE_SDK_FILES = [
+  'firebase-app-compat.js',
+  'firebase-auth-compat.js',
+  'firebase-functions-compat.js',
+  'firebase-firestore-compat.js'
+];
+const FIREBASE_SDK_URLS = FIREBASE_SDK_FILES.map(file => FIREBASE_SDK_BASE + file);
 const APP_SHELL = [
   './',
   './index.html',
@@ -11,7 +19,16 @@ const APP_SHELL = [
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
+      .then(async cache => {
+        await cache.addAll(APP_SHELL);
+        // Précharger les SDK Firebase sans faire échouer l'installation si le CDN
+        // est temporairement inaccessible. Ils seront aussi mis en cache à leur
+        // première réponse réseau réussie.
+        await Promise.allSettled(FIREBASE_SDK_URLS.map(async url => {
+          const response = await fetch(url, { mode: 'cors', credentials: 'omit' });
+          if (response.ok && response.type !== 'opaque') await cache.put(url, response);
+        }));
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -31,6 +48,25 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  const isFirebaseSdk = url.origin === 'https://www.gstatic.com' &&
+    url.pathname.startsWith('/firebase/10.14.1/') &&
+    FIREBASE_SDK_FILES.includes(url.pathname.split('/').pop());
+
+  if (isFirebaseSdk) {
+    event.respondWith(
+      caches.match(request).then(async cached => {
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok && response.type !== 'opaque') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        }
+        return response;
+      })
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
