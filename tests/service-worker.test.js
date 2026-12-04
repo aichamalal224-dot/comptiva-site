@@ -24,7 +24,7 @@ const caches = {
   async keys() { return [...cacheStore.keys()]; },
   async delete(name) { calls.deleted.push(name); return cacheStore.delete(name); },
   async match(key) {
-    for (const entries of cacheStore.values()) if (entries.has(key)) return entries.get(key);
+    for (const entries of cacheStore.values()) if (entries.has(normalize(key))) return entries.get(normalize(key));
     return null;
   }
 };
