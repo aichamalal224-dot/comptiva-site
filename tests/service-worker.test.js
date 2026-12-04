@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync('sw.js', 'utf8');
 const handlers = {};
 const cacheStore = new Map();
-const calls = { addAll: [], deleted: [], claimed: false, skipped: false };
+const calls = { addAll: [], deleted: [], claimed: false, skipped: false, firebaseFetches: [] };
 const normalize = key => new URL(typeof key === 'string' ? key : key.url, 'https://comptiva.example/').href;
 
 const caches = {
@@ -38,7 +38,7 @@ const self = {
 
 vm.runInNewContext(source, {
   self, caches, URL, Response, Promise,
-  fetch: async () => { throw new Error('offline'); },
+  fetch: async (url) => { calls.firebaseFetches.push(url); throw new Error('offline'); },
   console
 });
 
@@ -55,12 +55,20 @@ async function runEvent(name, event) {
     './manifest.webmanifest', './comptiva-icon.svg'
   ]);
   assert.equal(calls.skipped, true);
+  assert.deepEqual(calls.firebaseFetches, [
+    'https://www.gstatic.com/firebase/10.14.1/firebase-app-compat.js',
+    'https://www.gstatic.com/firebase/10.14.1/firebase-auth-compat.js',
+    'https://www.gstatic.com/firebase/10.14.1/firebase-functions-compat.js',
+    'https://www.gstatic.com/firebase/10.14.1/firebase-firestore-compat.js'
+  ]);
 
   const oldCache = 'comptiva-shell-v1';
+  const previousCache = 'comptiva-shell-v2';
   cacheStore.set(oldCache, new Map());
+  cacheStore.set(previousCache, new Map());
   const activate = { pending: [], waitUntil(p) { this.pending.push(p); } };
   await runEvent('activate', activate);
-  assert.deepEqual(calls.deleted, [oldCache]);
+  assert.deepEqual(calls.deleted.sort(), [oldCache, previousCache].sort());
   assert.equal(calls.claimed, true);
 
   let navigationResponse;
@@ -81,7 +89,19 @@ async function runEvent(name, event) {
   await asset.pending.then(response => { assetResponse = response; });
   assert.match(await assetResponse.text(), /^cached:/);
 
-  console.log('Service worker: cache shell, scripts essentiels, activation et lecture des ressources vérifiés.');
+  const sdkUrl = 'https://www.gstatic.com/firebase/10.14.1/firebase-app-compat.js';
+  const sdkCache = await caches.open('comptiva-shell-v3');
+  await sdkCache.put(sdkUrl, new Response('cached:firebase-sdk'));
+  let sdkResponse;
+  const sdkRequest = {
+    request: { method: 'GET', mode: 'cors', url: sdkUrl },
+    respondWith(p) { this.pending = p; }
+  };
+  handlers.fetch(sdkRequest);
+  await sdkRequest.pending.then(response => { sdkResponse = response; });
+  assert.equal(await sdkResponse.text(), 'cached:firebase-sdk');
+
+  console.log('Service worker: cache shell, scripts essentiels, SDK Firebase, activation et lecture hors ligne vérifiés.');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;
