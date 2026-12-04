@@ -17,6 +17,7 @@ const sellerAUid = 'it-seller-a';
 const sellerBUid = 'it-seller-b';
 const trialUid = 'it-trial-merchant';
 const unregisteredUid = 'it-unregistered-merchant';
+const otherOwnerUid = 'it-other-owner';
 const creatorUid = 'ELopCSbMMrSTDEMCzNhchqonGci2';
 const orgId = 'it-org';
 let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
@@ -54,7 +55,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     adminApp = initializeAdminApp({ projectId }, 'comptiva-integration-admin');
     adminDb = getFirestore(adminApp);
     adminAuth = getAdminAuth(adminApp);
-    for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid, trialUid, unregisteredUid]) {
+    for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid, trialUid, unregisteredUid, otherOwnerUid]) {
       try {
         await adminAuth.createUser({
           uid, email: uid + '@comptiva.test', password: 'TestPass123!'
@@ -100,12 +101,12 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   it('blocks owners and sellers from reading or operating another organization', async () => {
     const otherOrgId = 'it-other-org-isolation';
     const otherOrg = adminDb.collection('organizations').doc(otherOrgId);
-    await adminDb.collection('merchantSubscriptions').doc(trialUid).set({
-      uid: trialUid, status: 'paid',
+    await adminDb.collection('merchantSubscriptions').doc(otherOwnerUid).set({
+      uid: otherOwnerUid, status: 'paid',
       paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
     });
     await otherOrg.set({
-      ownerUid: trialUid, name: 'Autre organisation', status: 'active', storeCount: 1
+      ownerUid: otherOwnerUid, name: 'Autre organisation', status: 'active', storeCount: 1
     });
     await otherOrg.collection('stores').doc('other-store').set({
       name: 'Magasin privé', status: 'active'
