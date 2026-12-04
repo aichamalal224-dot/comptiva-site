@@ -693,7 +693,7 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
     const accounted=quantity(current.accountedQuantity||0)+total;
     const target=quantity(current.quantity);
     const status=accounted<target?'partially_received':
-      (acceptedTotal===0?'refused':(refusedTotal+damagedTotal>0?'received_with_issues':'received'));
+      (acceptedTotal===0&&damagedTotal===0?'refused':(refusedTotal+damagedTotal>0?'received_with_issues':'received'));
     tx.create(receiptRef,{id:idempotencyKey,idempotencyKey,organizationId:orgId,transferId,
       fromStoreId:current.fromStoreId,toStoreId:current.toStoreId,storeId:current.toStoreId,
       productId:current.productId,quantity:fromUnits(total),acceptedQuantity:fromUnits(a),
