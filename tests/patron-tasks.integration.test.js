@@ -766,6 +766,17 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(debtAfterRetry.data().paidAmount, 4000);
     assert.equal(debtAfterRetry.data().remaining, 6000);
 
+    // Rejouer les mêmes identifiants avec un montant différent doit être bloqué.
+    await assert.rejects(record({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-1', idempotencyKey: 'shared-payment-key-1',
+      amount: 5000, method: 'Espèces'
+    }), error => error.code === 'functions/already-exists');
+    const debtAfterMismatch = await org.collection('stores').doc('store-a')
+      .collection('debts').doc('shared-debt-1').get();
+    assert.equal(debtAfterMismatch.data().paidAmount, 4000);
+    assert.equal(debtAfterMismatch.data().remaining, 6000);
+
     await assert.rejects(record({
       orgId, storeId: 'store-a', debtStoreId: 'store-a', debtId: 'shared-debt-1',
       paymentId: 'shared-payment-2', idempotencyKey: 'shared-payment-key-1',
