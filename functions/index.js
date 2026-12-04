@@ -988,8 +988,9 @@ exports.transitionPatronTask = onCall({ region: REGION }, async function(request
   if (!safeId(orgId) || !safeId(orderId) || !safeId(transitionId) ||
       !safeId(idempotencyKey) ||
       !['accepted', 'refused', 'in_progress', 'completed', 'cancelled'].includes(status) ||
-      typeof reason !== 'string' || reason.length > 500) {
-    fail('invalid-argument', 'Transition de commande invalide.');
+      typeof reason !== 'string' || reason.length > 500 ||
+      (status === 'cancelled' && reason.trim().length < 3)) {
+    fail('invalid-argument', 'Transition de commande invalide ou motif d’annulation manquant.');
   }
   const orgRef = db.collection('organizations').doc(orgId);
   const orderRef = orgRef.collection('orders').doc(orderId);
