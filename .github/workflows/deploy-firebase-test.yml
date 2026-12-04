@@ -25,11 +25,10 @@ jobs:
 
       - name: Installer les dépendances Cloud Functions
         working-directory: functions
-        run: npm install --omit=dev
-      - name: Vérifier le projet Firebase TEST
-        run: |
-          gcloud config set project comptiva-test
-          gcloud config get-value project
+        run:       - name: Authentifier Google Cloud sur le projet de test
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
       - name: Déployer uniquement les règles Firestore et les Cloud Functions sur TEST
         run: |
           npx --yes firebase-tools deploy \
