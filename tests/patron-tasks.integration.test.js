@@ -97,6 +97,53 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   });
 
 
+  it('blocks owners and sellers from reading or operating another organization', async () => {
+    const otherOrgId = 'it-other-org-isolation';
+    const otherOrg = adminDb.collection('organizations').doc(otherOrgId);
+    await adminDb.collection('merchantSubscriptions').doc(trialUid).set({
+      uid: trialUid, status: 'paid',
+      paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    await otherOrg.set({
+      ownerUid: trialUid, name: 'Autre organisation', status: 'active', storeCount: 1
+    });
+    await otherOrg.collection('stores').doc('other-store').set({
+      name: 'Magasin privé', status: 'active'
+    });
+    await otherOrg.collection('stores').doc('other-store')
+      .collection('products').doc('private-product').set({
+        organizationId: otherOrgId, storeId: 'other-store',
+        productId: 'private-product', name: 'Produit privé', quantity: 5, salePrice: 1000
+      });
+
+    // Le patron de l'organisation A ne peut pas ouvrir le tableau de bord de B.
+    await login(ownerUid);
+    await assert.rejects(
+      callable('getPatronDashboard')({ orgId: otherOrgId }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    // Un vendeur de A ne peut ni lire le catalogue ni enregistrer une vente dans B.
+    await login(sellerAUid);
+    await assert.rejects(
+      callable('getStoreSaleCatalog')({ orgId: otherOrgId, storeId: 'other-store' }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await assert.rejects(
+      callable('recordStoreSale')({
+        orgId: otherOrgId, storeId: 'other-store',
+        saleId: 'cross-org-sale', idempotencyKey: 'cross-org-sale-key',
+        productId: 'private-product', quantity: 1, method: 'Espèces',
+        cashAmount: 1000, mobileAmount: 0, clientName: ''
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    const privateStore = otherOrg.collection('stores').doc('other-store');
+    assert.equal((await privateStore.collection('products').doc('private-product').get()).data().quantity, 5);
+    assert.equal((await privateStore.collection('sales').get()).size, 0);
+  });
+
   it('records a seller store sale, optional client debt and stock movement atomically and idempotently', async () => {
     const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
     await store.collection('products').doc('sale-product').set({
