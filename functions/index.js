@@ -405,6 +405,7 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
   const purchaseRefs = [...incoming.keys()].map(productId =>
     actor.storeRef.collection('purchases').doc('supplier_' + receiptId + '_' + productId));
   let resultingStatus = '';
+  let alreadyApplied = false;
   await db.runTransaction(async tx => {
     const orderSnap = await tx.get(orderRef);
     const [receiptSnap, idemSnap, ...productSnaps] = await Promise.all([
@@ -412,7 +413,28 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId)))
     ]);
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
-    if (receiptSnap.exists || idemSnap.exists) fail('already-exists', 'Cette réception a déjà été appliquée.');
+    if (receiptSnap.exists || idemSnap.exists) {
+      const priorReceipt = receiptSnap.exists ? receiptSnap.data() : null;
+      const priorIdem = idemSnap.exists ? idemSnap.data() : null;
+      const priorLines = priorReceipt && Array.isArray(priorReceipt.receivedLines)
+        ? priorReceipt.receivedLines.map(line => ({ productId: line.productId, quantity: line.quantity }))
+          .sort((a, b) => a.productId.localeCompare(b.productId))
+        : [];
+      const requestedLines = [...incoming.entries()]
+        .map(([productId, receivedQuantity]) => ({ productId, quantity: receivedQuantity }))
+        .sort((a, b) => a.productId.localeCompare(b.productId));
+      const sameLines = priorLines.length === requestedLines.length &&
+        priorLines.every((line, index) => line.productId === requestedLines[index].productId &&
+          line.quantity === requestedLines[index].quantity);
+      if (receiptSnap.exists && idemSnap.exists && priorReceipt.organizationId === orgId &&
+          priorReceipt.storeId === storeId && priorReceipt.orderId === orderId &&
+          priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
+        resultingStatus = orderSnap.data().status;
+        alreadyApplied = true;
+        return;
+      }
+      fail('already-exists', 'Cette référence ou cette clé de réception a déjà servi pour une autre opération.');
+    }
     const order = orderSnap.data() || {};
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId ||
         !['supplier_accepted','partially_received'].includes(order.status) || !Array.isArray(order.lines)) {
@@ -471,7 +493,7 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       toStatus: resultingStatus, reason: 'Réception fournisseur enregistrée',
       updatedBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
   });
-  return { ok: true, status: resultingStatus, receiptId };
+  return { ok: true, status: resultingStatus, receiptId, alreadyApplied };
 });
 
 exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
