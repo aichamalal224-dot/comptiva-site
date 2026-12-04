@@ -1439,6 +1439,18 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(order.lines[0].receivedQuantity,2);
     assert.equal(order.status,'partially_received');
 
+    // Si la réponse réseau initiale est perdue, rejouer exactement la même
+    // réception doit confirmer l'opération existante sans ajouter une seconde fois le stock.
+    const replayReceipt = await callable('receiveSupplierOrder')({
+      orgId,storeId:'store-a',orderId:orderPayload.orderId,
+      receiptId:'supplier-receipt-it-001',idempotencyKey:'supplier-receipt-key-001',
+      receivedLines:[{productId:'supplier-rice',quantity:2}]
+    });
+    assert.equal(replayReceipt.data.alreadyApplied,true);
+    assert.equal(replayReceipt.data.status,'partially_received');
+    assert.equal((await productRef.get()).data().quantity,6,'une répétition identique ne doit pas doubler le stock');
+    assert.equal((await store.collection('purchases').where('supplierReceiptId','==','supplier-receipt-it-001').get()).size,1);
+
     await assert.rejects(callable('receiveSupplierOrder')({
       orgId,storeId:'store-a',orderId:orderPayload.orderId,
       receiptId:'supplier-receipt-over-001',idempotencyKey:'supplier-receipt-over-key-001',
