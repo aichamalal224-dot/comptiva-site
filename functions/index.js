@@ -1426,7 +1426,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const [storesSnap,legacySnap,membersSnap,ordersSnap,supplierOrdersSnap]=await Promise.all([
     orgRef.collection('stores').get(),
     db.collection('users').doc(uid).collection('comptivaData').doc('main').get(),
-    orgRef.collection('members').get(),
+    orgRef.collection('members').limit(500).get(),
     orgRef.collection('orders').where('workflowType','==','patron_task').limit(100).get(),
     orgRef.collection('orders').where('workflowType','==','supplier_order').limit(100).get()
   ]);
@@ -1454,15 +1454,16 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const stores=await Promise.all(activeStoreDocs.map(async doc=>{
     const base=doc.ref;
     const [sales,debts,payments,products]=await Promise.all([
-      base.collection('sales').get(),base.collection('debts').get(),
-      base.collection('payments').get(),base.collection('products').get()
+      base.collection('sales').limit(1000).get(),base.collection('debts').limit(1000).get(),
+      base.collection('payments').limit(1000).get(),base.collection('products').limit(1000).get()
     ]);
     const sum=(rows,key)=>rows.docs.reduce((n,d)=>n+(Number.isSafeInteger(d.data()[key])?d.data()[key]:0),0);
     const activeDebts=debts.docs.filter(d=>{const debt=d.data()||{};return !debt.cancelledAt&&debt.status!=='cancelled';});
     const lowStock=products.docs.filter(d=>{const p=d.data();return nonNegativeQty(p.quantity)&&nonNegativeQty(p.alertAt)&&p.quantity<=p.alertAt;}).length;
     return {storeId:doc.id,name:doc.data().name||'Magasin',salesCount:sales.size,
       salesTotal:sum(sales,'total'),debtCount:activeDebts.length,debtRemaining:activeDebts.reduce((n,d)=>n+(Number.isSafeInteger(d.data().remaining)?d.data().remaining:0),0),
-      repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock};
+      repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock,
+      metricsTruncated:sales.size===1000||debts.size===1000||payments.size===1000||products.size===1000};
   }));
   const orders=(await Promise.all(ordersSnap.docs.map(async doc=>{const o=doc.data()||{};const historySnap=await doc.ref.collection('transitions').get();const history=historySnap.docs.map(eventDoc=>{const e=eventDoc.data()||{};return {id:eventDoc.id,fromStatus:e.fromStatus||'',toStatus:e.toStatus||'',reason:e.reason||'',updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'?new Date(e.createdAt.toMillis()).toISOString():null};}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));return {id:doc.id,storeId:o.storeId||'',assignedSellerUid:o.assignedSellerUid||'',title:o.title||'',description:o.description||'',status:o.status||'unknown',createdBy:o.createdBy||'',createdAt:o.createdAt&&typeof o.createdAt.toMillis==='function'?new Date(o.createdAt.toMillis()).toISOString():null,updatedAt:o.updatedAt&&typeof o.updatedAt.toMillis==='function'?new Date(o.updatedAt.toMillis()).toISOString():null,cancellationReason:o.cancellationReason||'',history};}))).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
   const supplierOrders=(await Promise.all(supplierOrdersSnap.docs.map(async doc=>{
@@ -1483,6 +1484,8 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   }))).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
   return {organizationId:orgId,generatedAt:nowIso(),stores,sellers,orders,supplierOrders,
     ordersTruncated:ordersSnap.size===100,supplierOrdersTruncated:supplierOrdersSnap.size===100,
+    sellersTruncated:membersSnap.size===500,
+    metricsTruncated:stores.some(store=>store.metricsTruncated),
     sellerTotals:{total:sellers.length,active:sellers.filter(s=>s.status==='active').length,
       online:sellers.filter(s=>s.online).length},
     migration:{status:legacyDataDetected?'legacy_data_pending':
