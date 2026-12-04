@@ -452,13 +452,23 @@
       receivedLines.push({productId:line.productId,quantity:qty});
     }
     if(!receivedLines.length)return;
-    const receiptId='supplier_receipt_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
-    const idempotencyKey='supplier_receipt_key_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    const signature=JSON.stringify({storeId,orderId,receivedLines});
+    const storageKey='comptiva_supplier_receipt_v1_'+organization.id+'_'+(krediUser&&krediUser.uid||'unknown')+'_'+orderId;
+    let saved=null;
+    try{const raw=window.localStorage.getItem(storageKey);if(raw)saved=JSON.parse(raw);}catch(error){}
+    if(saved&&saved.signature!==signature){
+      const node=$('multiStoreSupplierStatus');if(node)node.textContent='Une tentative de réception précédente reste en attente. Recommencez avec exactement les mêmes quantités pour confirmer sans doublon.';
+      return;
+    }
+    const receiptId=saved&&saved.receiptId?saved.receiptId:'supplier_receipt_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    const idempotencyKey=saved&&saved.idempotencyKey?saved.idempotencyKey:'supplier_receipt_key_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    if(!saved){try{window.localStorage.setItem(storageKey,JSON.stringify({signature,receiptId,idempotencyKey}));}catch(error){}}
     try{
       const result=await callComptivaTaskFunction('receiveSupplierOrder',{orgId:organization.id,storeId,orderId,receiptId,idempotencyKey,receivedLines});
-      const node=$('multiStoreSupplierStatus');if(node)node.textContent='Réception enregistrée. Stock actualisé par transaction Firebase · statut : '+result.status+'.';
+      try{window.localStorage.removeItem(storageKey);}catch(error){}
+      const node=$('multiStoreSupplierStatus');if(node)node.textContent=(result.alreadyApplied?'Réception déjà confirmée : aucune nouvelle quantité ajoutée.':'Réception enregistrée.')+' Stock actualisé par transaction Firebase · statut : '+result.status+'.';
       await window.comptivaLoadPatronDashboard();
-    }catch(error){const node=$('multiStoreSupplierStatus');if(node)node.textContent='Réception non enregistrée : '+(error.message||error);}
+    }catch(error){const node=$('multiStoreSupplierStatus');if(node)node.textContent='Réception non confirmée. Gardez les mêmes quantités et réessayez pour éviter un doublon : '+(error.message||error);}
   };
 
   let sellerSaleProducts = [];
