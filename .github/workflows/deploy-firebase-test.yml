@@ -48,9 +48,9 @@ jobs:
           console.log('Projet du compte de service :', credentials.project_id || '(project_id absent)');
           NODE
 
-      - name: Déployer uniquement les règles Firestore et les Cloud Functions sur TEST
+      - name: Déployer les règles, index Firestore et Cloud Functions sur TEST
         run: |
           npx --yes firebase-tools deploy \
-            --only firestore:rules,functions \
+            --only firestore:rules,firestore:indexes,functions \
             --project comptiva-test \
             --non-interactive
