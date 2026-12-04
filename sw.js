@@ -1,14 +1,28 @@
-const CACHE_NAME = 'comptiva-shell-v1';
-const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './comptiva-icon.svg'];
+const CACHE_NAME = 'comptiva-shell-v2';
+const APP_SHELL = [
+  './',
+  './index.html',
+  './multi-store-model.js',
+  './multi-store-app.js',
+  './manifest.webmanifest',
+  './comptiva-icon.svg'
+];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache => cache.addAll(APP_SHELL))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key.startsWith('comptiva-shell-') && key !== CACHE_NAME).map(key => caches.delete(key))))
+      .then(keys => Promise.all(
+        keys.filter(key => key.startsWith('comptiva-shell-') && key !== CACHE_NAME)
+          .map(key => caches.delete(key))
+      ))
       .then(() => self.clients.claim())
   );
 });
@@ -23,7 +37,10 @@ self.addEventListener('fetch', event => {
     event.respondWith(
       fetch(request)
         .then(response => {
-          if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put('./index.html', response.clone()));
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put('./index.html', copy));
+          }
           return response;
         })
         .catch(async () => (await caches.match('./index.html')) || Response.error())
@@ -31,12 +48,22 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  const isAppAsset = url.pathname.endsWith('/manifest.webmanifest') || url.pathname.endsWith('/comptiva-icon.svg');
+  const isAppAsset =
+    url.pathname.endsWith('/multi-store-model.js') ||
+    url.pathname.endsWith('/multi-store-app.js') ||
+    url.pathname.endsWith('/manifest.webmanifest') ||
+    url.pathname.endsWith('/comptiva-icon.svg');
+
   if (!isAppAsset) return;
   event.respondWith(
-    caches.match(request).then(cached => cached || fetch(request).then(response => {
-      if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
+    caches.match(request).then(async cached => {
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+      }
       return response;
-    }))
+    })
   );
 });
