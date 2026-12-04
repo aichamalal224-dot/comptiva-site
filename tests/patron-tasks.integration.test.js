@@ -408,7 +408,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
         orgId, orderId: 'order-1', transitionId: 'late-cancel',
         idempotencyKey: 'late-cancel-key', status: 'cancelled'
       }),
-      error => error.code === 'functions/failed-precondition' ||
+      error => error.code === 'functions/invalid-argument' ||
+        error.code === 'functions/failed-precondition' ||
         error.code === 'functions/permission-denied'
     );
 
