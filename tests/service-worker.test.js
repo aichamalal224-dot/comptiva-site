@@ -6,6 +6,7 @@ const source = fs.readFileSync('sw.js', 'utf8');
 const handlers = {};
 const cacheStore = new Map();
 const calls = { addAll: [], deleted: [], claimed: false, skipped: false };
+const normalize = key => new URL(typeof key === 'string' ? key : key.url, 'https://comptiva.example/').href;
 
 const caches = {
   async open(name) {
@@ -14,10 +15,10 @@ const caches = {
     return {
       async addAll(items) {
         calls.addAll.push({ name, items: [...items] });
-        for (const item of items) entries.set(item, new Response('cached:' + item));
+        for (const item of items) entries.set(normalize(item), new Response('cached:' + item));
       },
-      async put(key, response) { entries.set(key, response); },
-      async match(key) { return entries.get(key) || null; }
+      async put(key, response) { entries.set(normalize(key), response); },
+      async match(key) { return entries.get(normalize(key)) || null; }
     };
   },
   async keys() { return [...cacheStore.keys()]; },
@@ -37,7 +38,7 @@ const self = {
 
 vm.runInNewContext(source, {
   self, caches, URL, Response, Promise,
-  fetch: async request => new Response('network:' + (request.url || request)),
+  fetch: async () => { throw new Error('offline'); },
   console
 });
 
@@ -69,7 +70,7 @@ async function runEvent(name, event) {
   };
   handlers.fetch(navigation);
   await navigation.pending.then(response => { navigationResponse = response; });
-  assert.equal(await navigationResponse.text(), 'network:https://comptiva.example/app');
+  assert.equal(await navigationResponse.text(), 'cached:./index.html');
 
   let assetResponse;
   const asset = {
