@@ -417,6 +417,13 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       assignedSellerUid: sellerAUid, title: 'Préparer un colis'
     });
     assert.equal(secondTask.data.status, 'assigned');
+    await assert.rejects(
+      callable('transitionPatronTask')({
+        orgId, orderId: 'order-2', transitionId: 'owner-cancel-empty-reason',
+        idempotencyKey: 'owner-cancel-empty-reason-key', status: 'cancelled', reason: '  '
+      }),
+      error => error.code === 'functions/invalid-argument'
+    );
     const cancelled = await callable('transitionPatronTask')({
       orgId, orderId: 'order-2', transitionId: 'owner-cancel-event',
       idempotencyKey: 'owner-cancel-key', status: 'cancelled', reason: 'Demande du client'
