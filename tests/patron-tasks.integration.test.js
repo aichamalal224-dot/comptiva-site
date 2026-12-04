@@ -613,6 +613,26 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(receipts.size, 2);
     const movements = await org.collection('stockMovements').get();
     assert.equal(movements.docs.filter(doc => doc.data().operationId === transfer.transferId || doc.id === 'receipt_receipt-part-1' || doc.id === 'receipt_receipt-part-2').length, 3);
+
+    // Une réception composée uniquement d'unités endommagées ne doit pas être
+    // présentée comme un refus fournisseur/magasin : elle a bien été réceptionnée
+    // et comptabilisée comme un incident qualité.
+    const damagedTransfer = {
+      orgId, transferId: 'transfer-damaged-only', idempotencyKey: 'transfer-damaged-only-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'transfer-product', quantity: 2
+    };
+    await create(damagedTransfer);
+    await dispatch({ orgId, transferId: damagedTransfer.transferId, idempotencyKey: damagedTransfer.idempotencyKey });
+    const damagedReceipt = await receive({
+      orgId, transferId: damagedTransfer.transferId, idempotencyKey: 'receipt-damaged-only',
+      acceptedQuantity: 0, refusedQuantity: 0, damagedQuantity: 2
+    });
+    assert.equal(damagedReceipt.data.ok, true);
+    const damagedTransferDoc = await org.collection('transfers').doc(damagedTransfer.transferId).get();
+    assert.equal(damagedTransferDoc.data().status, 'received_with_issues');
+    assert.equal(damagedTransferDoc.data().damagedQuantity, 2);
+    destination = await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').get();
+    assert.equal(destination.data().quantity, 7, 'les unités endommagées ne doivent pas entrer dans le stock vendable');
   });
 
 
