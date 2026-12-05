@@ -7,6 +7,12 @@ const html = fs.readFileSync('index.html', 'utf8');
 if (html.includes('projectId:"comptiva-6c3cb"') || html.includes('authDomain:"comptiva-6c3cb.firebaseapp.com"')) {
   throw new Error('Production Firebase fallback must never be embedded in the TEST application.');
 }
+if (html.includes("'https://comptiva-public-api.aichamalal224.workers.dev'")) {
+  throw new Error('TEST application must never fall back to the production COMPTIVA PUB Worker.');
+}
+if (!html.includes("typeof COMPTIVA_ENV_CONFIG.publicApiUrl==='string'") || !html.includes('if(!COMPTIVA_PUBLIC_API)throw new Error')) {
+  throw new Error('COMPTIVA PUB API must be explicitly configured per environment and fail closed when absent.');
+}
 if (!html.includes("krediFirebaseConfig.projectId!=='comptiva-test'")) {
   throw new Error('Firebase initialization must fail closed unless the exact TEST project is configured.');
 }
