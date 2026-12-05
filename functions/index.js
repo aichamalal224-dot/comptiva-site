@@ -18,8 +18,9 @@ const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 
 const crypto = require('crypto');
 
-// Les références de paiement sont des déclarations du commerçant, jamais une preuve
-// de réception. Seule une future confirmation authentifiée du prestataire pourra payer.
+// Les références saisies par le commerçant ne prouvent jamais un paiement.
+// Au lancement, seul le compte Créateur peut confirmer manuellement un encaissement
+// réellement vérifié sur le compte Orange Money / MTN MoMo du bénéficiaire.
 exports.submitMerchantPaymentRequest = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
@@ -109,10 +110,14 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
   const requestId = data.requestId;
   const decision = data.decision;
   const note = typeof data.note === 'string' ? data.note.trim() : '';
-  if (!safeId(requestId) || !['reject', 'verify_with_provider'].includes(decision) || note.length > 500) {
+  if (!safeId(requestId) || !['reject', 'verify_with_provider', 'confirm_manual'].includes(decision) || note.length > 500) {
     fail('invalid-argument', 'Décision ou référence de demande invalide.');
   }
+  if (decision === 'confirm_manual' && !note) {
+    fail('invalid-argument', 'Ajoute une note confirmant que le paiement a été vérifié sur le compte bénéficiaire.');
+  }
   const requestRef = db.collection('merchantPaymentRequests').doc(requestId);
+  let resultStatus = '';
   await db.runTransaction(async tx => {
     const snap = await tx.get(requestRef);
     if (!snap.exists) fail('not-found', 'Demande de paiement introuvable.');
@@ -121,23 +126,97 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
         current.status !== 'awaiting_provider_confirmation') {
       fail('failed-precondition', 'Cette demande a déjà été traitée.');
     }
-    const status = decision === 'reject' ? 'rejected' : 'awaiting_provider_confirmation';
-    tx.update(requestRef, {
-      status, reviewNote: note,
-      reviewedBy: uid, reviewedAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-      paymentConfirmed: false
-    });
+
+    if (decision === 'confirm_manual') {
+      const merchantUid = current.merchantUid;
+      if (!safeId(merchantUid) || current.amount !== 75000 || current.currency !== 'GNF' ||
+          !['Orange Money', 'MTN MoMo'].includes(current.method)) {
+        fail('failed-precondition', 'Seuls les paiements Orange Money ou MTN MoMo de 75 000 GNF peuvent être activés.');
+      }
+      const directoryRef = db.collection('merchantDirectory').doc(merchantUid);
+      const subscriptionRef = db.collection('merchantSubscriptions').doc(merchantUid);
+      const [directorySnap, subscriptionSnap] = await Promise.all([
+        tx.get(directoryRef), tx.get(subscriptionRef)
+      ]);
+      if (!directorySnap.exists || (directorySnap.data() || {}).uid !== merchantUid) {
+        fail('failed-precondition', 'Le compte commerçant associé est introuvable.');
+      }
+      const subscription = subscriptionSnap.exists ? (subscriptionSnap.data() || {}) : {};
+      if (subscriptionSnap.exists && subscription.uid !== merchantUid) {
+        fail('failed-precondition', 'La fiche d’abonnement ne correspond pas au commerçant.');
+      }
+      const now = Date.now();
+      const existingPaidUntil = subscription.paidUntil &&
+        typeof subscription.paidUntil.toMillis === 'function'
+        ? subscription.paidUntil.toMillis() : 0;
+      const paidUntil = Timestamp.fromMillis(Math.max(now, existingPaidUntil) + 30 * 24 * 60 * 60 * 1000);
+
+      const subscriptionUpdate = {
+        uid: merchantUid,
+        status: 'paid',
+        paidUntil,
+        trialStart: FieldValue.delete(),
+        trialEnd: FieldValue.delete(),
+        lastPaymentMethod: current.method,
+        lastPaymentRequestId: requestId,
+        lastPaymentReference: current.reference || '',
+        lastPaymentAmount: current.amount,
+        lastPaymentCurrency: current.currency,
+        lastPaymentConfirmedAt: FieldValue.serverTimestamp(),
+        lastPaymentConfirmedBy: uid,
+        updatedAt: FieldValue.serverTimestamp()
+      };
+      if (subscriptionSnap.exists) {
+        tx.update(subscriptionRef, subscriptionUpdate);
+      } else {
+        tx.create(subscriptionRef, {
+          ...subscriptionUpdate,
+          createdAt: FieldValue.serverTimestamp()
+        });
+      }
+      tx.update(requestRef, {
+        status: 'paid',
+        paymentConfirmed: true,
+        confirmationMode: 'manual_creator',
+        reviewNote: note,
+        reviewedBy: uid,
+        reviewedAt: FieldValue.serverTimestamp(),
+        confirmedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      resultStatus = 'paid';
+    } else {
+      resultStatus = decision === 'reject' ? 'rejected' : 'awaiting_provider_confirmation';
+      tx.update(requestRef, {
+        status: resultStatus,
+        reviewNote: note,
+        reviewedBy: uid,
+        reviewedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+        paymentConfirmed: false
+      });
+    }
+
     const auditRef = db.collection('creatorAuditLog').doc();
     tx.create(auditRef, {
-      action: 'merchant_payment_request_reviewed',
-      requestId, merchantUid: current.merchantUid || '',
-      decision, resultingStatus: status, actorUid: uid,
+      action: decision === 'confirm_manual'
+        ? 'merchant_payment_manually_confirmed_and_subscription_activated'
+        : 'merchant_payment_request_reviewed',
+      requestId,
+      merchantUid: current.merchantUid || '',
+      decision,
+      resultingStatus: resultStatus,
+      actorUid: uid,
+      reviewNote: note,
       createdAt: FieldValue.serverTimestamp()
     });
   });
-  return { ok: true, status: decision === 'reject' ? 'rejected' : 'awaiting_provider_confirmation',
-    paymentConfirmed: false, subscriptionActivated: false };
+  return {
+    ok: true,
+    status: resultStatus,
+    paymentConfirmed: decision === 'confirm_manual',
+    subscriptionActivated: decision === 'confirm_manual'
+  };
 });
 
 // Création de l'essai marchand avec une échéance calculée exclusivement côté serveur.

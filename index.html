@@ -1077,7 +1077,7 @@ async function loadMyMerchantPaymentRequests(){
  try{
   const result=await firebase.functions('europe-west9').httpsCallable('getMerchantPaymentRequests')({});
   const rows=result.data&&Array.isArray(result.data.requests)?result.data.requests:[];
-  history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande enregistrée dans Firebase.</div>';
+  history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Demande refusée':x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande enregistrée dans Firebase.</div>';
  }catch(error){history.innerHTML='<div class="notice">Historique indisponible : '+esc(error&&error.code||error&&error.message||'erreur')+'</div>'}
 }
 async function loadCreatorPaymentRequests(){
@@ -1090,14 +1090,19 @@ async function loadCreatorPaymentRequests(){
   if(!krediIsCreator())return;
   const rows=result.data&&Array.isArray(result.data.requests)?result.data.requests:[];
   status.textContent=rows.length+' demande(s) chargée(s) depuis Firebase.';
-  list.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Commerçant</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th><th>Action Créateur</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.merchantEmail||x.merchantUid)+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status)+'</td><td>'+(x.status==='pending_manual_verification'||x.status==='awaiting_provider_confirmation'?'<button class="soft" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+',\'verify_with_provider\')">À confirmer prestataire</button> <button class="danger" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+',\'reject\')">Refuser</button>':'—')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande de paiement enregistrée.</div>';
+  list.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Commerçant</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th><th>Action Créateur</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.merchantEmail||x.merchantUid)+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Refusé':x.status)+'</td><td>'+(x.status==='pending_manual_verification'||x.status==='awaiting_provider_confirmation'?((['Orange Money','MTN MoMo'].includes(x.method)?'<button class="primary" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+',\'confirm_manual\')">Paiement reçu : activer 30 jours</button> ':'<span>Activation non disponible pour ce moyen</span> ')+'<button class="danger" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+',\'reject\')">Refuser</button>'):'—')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande de paiement enregistrée.</div>';
  }catch(error){status.textContent='Chargement impossible : '+(error&&error.code||error&&error.message||'erreur');list.innerHTML=''}
 }
 async function creatorReviewMerchantPaymentRequest(requestId,decision){
  if(!krediIsCreator()||!krediUser)return;
- const message=decision==='reject'?'Confirmer le refus de cette demande ?':'Marquer cette demande comme nécessitant une confirmation du prestataire ? Cela n’activera aucun abonnement.';
+ const message=decision==='reject'
+  ?'Confirmer le refus de cette demande ?'
+  :'ATTENTION : confirme uniquement si tu as vérifié que les 75 000 GNF sont réellement reçus sur ton compte bénéficiaire Orange Money ou MTN MoMo. COMPTIVA activera alors 30 jours d’abonnement. Continuer ?';
  if(!confirm(message))return;
- const note=prompt('Note du Créateur (facultatif, 500 caractères maximum) :')||'';
+ const note=decision==='confirm_manual'
+  ?(prompt('Indique où et comment tu as vérifié la réception réelle du paiement (500 caractères maximum) :')||'').trim()
+  :(prompt('Motif du refus (facultatif, 500 caractères maximum) :')||'').trim();
+ if(decision==='confirm_manual'&&!note){alert('Activation annulée : la vérification réelle du paiement doit être notée.');return}
  try{
   await firebase.functions('europe-west9').httpsCallable('reviewMerchantPaymentRequest')({requestId,decision,note});
   await loadCreatorPaymentRequests();
