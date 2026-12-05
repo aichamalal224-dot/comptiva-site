@@ -36,7 +36,7 @@ async function getJwks() {
   return jwksCache;
 }
 
-async function verifyCreator(request, firebaseProjectId = FIREBASE_PROJECT_ID) {
+async function verifyCreator(request, firebaseProjectId = FIREBASE_PROJECT_ID, creatorUid = CREATOR_UID) {
   const auth = request.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return false;
   const token = auth.slice(7);
@@ -49,7 +49,7 @@ async function verifyCreator(request, firebaseProjectId = FIREBASE_PROJECT_ID) {
     const now = Math.floor(Date.now() / 1000);
     if (claims.aud !== firebaseProjectId ||
         claims.iss !== "https://securetoken.google.com/" + firebaseProjectId ||
-        claims.sub !== CREATOR_UID || !claims.exp || claims.exp <= now ||
+        claims.sub !== creatorUid || !claims.exp || claims.exp <= now ||
         (claims.iat && claims.iat > now + 60)) return false;
     const keys = await getJwks();
     const jwk = keys.keys.find(key => key.kid === header.kid && key.kty === "RSA");
@@ -137,7 +137,8 @@ export default {
     const origin = request.headers.get("Origin") || "";
     const allowedOrigin = env.COMPTIVA_ALLOWED_ORIGIN || ALLOWED_ORIGIN;
     const firebaseProjectId = env.FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID;
-    if (!/^https:\/\//.test(allowedOrigin) || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(firebaseProjectId)) return new Response("Configuration Worker invalide.", { status: 500 });
+    const creatorUid = env.COMPTIVA_CREATOR_UID || CREATOR_UID;
+    if (!/^https:\/\//.test(allowedOrigin) || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(firebaseProjectId) || typeof creatorUid !== "string" || creatorUid.length < 10) return new Response("Configuration Worker invalide.", { status: 500 });
     const reply = (data, status = 200) => json(data, status, origin, allowedOrigin);
     if (origin && origin !== allowedOrigin) return reply({ error: "Origine non autorisée." }, 403);
     if (request.method === "OPTIONS") {
@@ -185,7 +186,7 @@ export default {
     }
 
     if (url.pathname === "/api/admin/public-ads" && request.method === "GET") {
-      if (!(await verifyCreator(request, firebaseProjectId))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
+      if (!(await verifyCreator(request, firebaseProjectId, creatorUid))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
       try {
         await ensureCampaignTable(env);
         await ensureVideoRenderTable(env);
@@ -200,7 +201,7 @@ export default {
 
     const videoMatch = url.pathname.match(/^\/api\/admin\/public-ads\/([a-f0-9-]{36})\/video$/i);
     if (videoMatch && request.method === "POST") {
-      if (!(await verifyCreator(request, firebaseProjectId))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
+      if (!(await verifyCreator(request, firebaseProjectId, creatorUid))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
       if (!env.CREATOMATE_API_KEY) return reply({ error: "La clé Creatomate n'est pas encore installée dans les secrets Cloudflare." }, 503, origin);
       try {
         await ensureVideoRenderTable(env);
@@ -269,7 +270,7 @@ export default {
 
     const renderMatch = url.pathname.match(/^\/api\/admin\/video-renders\/([a-f0-9-]{36})$/i);
     if (renderMatch && request.method === "GET") {
-      if (!(await verifyCreator(request, firebaseProjectId))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
+      if (!(await verifyCreator(request, firebaseProjectId, creatorUid))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
       if (!env.CREATOMATE_API_KEY) return reply({ error: "La clé Creatomate n'est pas encore installée dans les secrets Cloudflare." }, 503, origin);
       try {
         await ensureVideoRenderTable(env);
@@ -287,7 +288,7 @@ export default {
 
     const match = url.pathname.match(/^\/api\/admin\/public-ads\/([a-f0-9-]{36})$/i);
     if (match && request.method === "PUT") {
-      if (!(await verifyCreator(request, firebaseProjectId))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
+      if (!(await verifyCreator(request, firebaseProjectId, creatorUid))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
       const parsed = await readJsonLimited(request, 16000);
       if (parsed.tooLarge) return reply({ error: "Modification trop volumineuse." }, 413, origin);
       if (!parsed.ok) return reply({ error: "Modification invalide." }, 400, origin);
