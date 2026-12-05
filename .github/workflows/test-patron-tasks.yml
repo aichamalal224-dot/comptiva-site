@@ -1,0 +1,46 @@
+name: Test COMPTIVA patron seller Firebase tasks
+
+on:
+  push:
+    branches:
+      - "comptiva/**"
+    paths:
+      - "functions/**"
+      - "tests/patron-tasks.integration.test.js"
+      - "package.json"
+      - "firebase.json"
+      - ".github/workflows/test-patron-tasks.yml"
+  pull_request:
+    paths:
+      - "functions/**"
+      - "tests/patron-tasks.integration.test.js"
+      - "package.json"
+      - "firebase.json"
+      - ".github/workflows/test-patron-tasks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patron-seller-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install root test dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install Cloud Functions dependencies
+        working-directory: functions
+        run: npm install --no-audit --no-fund
+      - name: Run subscription reminder unit tests
+        run: npm test --prefix functions
+      - name: Run patron and seller Firebase Emulator integration tests
+        run: npm run test:patron-tasks-integration

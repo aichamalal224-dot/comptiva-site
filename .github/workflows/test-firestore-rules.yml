@@ -1,0 +1,39 @@
+name: Test COMPTIVA Firestore rules
+
+on:
+  push:
+    branches:
+      - "comptiva/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  firestore-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install test dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check inline application JavaScript syntax (validated script extraction)
+        run: npm run test:syntax
+      - name: Run multi-store authorization and workflow regression tests
+        run: npm run test:multi-store-model
+      - name: Run service worker offline shell tests
+        run: npm run test:service-worker
+      - name: Run Cloudflare Worker environment isolation tests
+        run: npm run test:cloudflare-worker
+      - name: Run backup, restore and multi-device merge regression tests
+        run: npm run test:backup-restore
+      - name: Run customer credit ledger regression tests
+        run: npm run test:customer-credits
+      - name: Run Firestore Emulator security tests
+        run: npm run test:firestore-rules

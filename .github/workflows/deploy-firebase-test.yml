@@ -1,3 +1,4 @@
+
 name: Déployer COMPTIVA sur Firebase TEST uniquement
 
 on:
@@ -32,9 +33,24 @@ jobs:
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
 
-      - name: Déployer uniquement les règles Firestore et les Cloud Functions sur TEST
+      - name: Vérifier sans secret l'identité Google authentifiée
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = process.env.GOOGLE_GHA_CREDS_PATH;
+          if (!path || !fs.existsSync(path)) {
+            console.error('Fichier ADC absent après authentification.');
+            process.exit(1);
+          }
+          const credentials = JSON.parse(fs.readFileSync(path, 'utf8'));
+          console.log('Identité Google authentifiée :', credentials.client_email || '(client_email absent)');
+          console.log('Projet du compte de service :', credentials.project_id || '(project_id absent)');
+          NODE
+
+      - name: Déployer les règles, index Firestore et Cloud Functions sur TEST
         run: |
           npx --yes firebase-tools deploy \
-            --only firestore:rules,functions \
+            --only firestore:rules,firestore:indexes,functions \
             --project comptiva-test \
             --non-interactive

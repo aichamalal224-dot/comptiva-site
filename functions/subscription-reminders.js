@@ -1,0 +1,45 @@
+'use strict';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function timestampMillis(value) {
+  if (!value) return null;
+  if (typeof value.toMillis === 'function') {
+    const millis = value.toMillis();
+    return Number.isFinite(millis) ? millis : null;
+  }
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  return null;
+}
+
+function buildSubscriptionReminderEvents(subscription, now = Date.now()) {
+  if (!subscription || typeof subscription !== 'object' || !Number.isFinite(now)) return [];
+  const isTrial = subscription.status === 'trial';
+  const isPaid = subscription.status === 'active' || subscription.status === 'paid';
+  if (!isTrial && !isPaid) return [];
+  const expiryMillis = timestampMillis(isTrial ? subscription.trialEnd : subscription.paidUntil);
+  if (!expiryMillis) return [];
+  const daysRemaining = Math.ceil((expiryMillis - now) / DAY_MS);
+  const expiryKey = String(expiryMillis);
+  if (expiryMillis <= now) {
+    return [{
+      id: 'subscription_expired_' + expiryKey,
+      type: 'expired',
+      expiryMillis,
+      title: 'Abonnement COMPTIVA expiré',
+      message: 'Votre abonnement a expiré. Les nouvelles opérations restent bloquées jusqu’au renouvellement.'
+    }];
+  }
+  if (![7, 3, 1].includes(daysRemaining)) return [];
+  const label = daysRemaining === 1 ? 'demain' : 'dans ' + daysRemaining + ' jours';
+  return [{
+    id: 'subscription_expiring_' + daysRemaining + '_' + expiryKey,
+    type: 'expiring',
+    expiryMillis,
+    title: 'Renouvellement de votre abonnement',
+    message: 'Votre abonnement COMPTIVA expire ' + label + '. Pensez à le renouveler à temps.'
+  }];
+}
+
+module.exports = { buildSubscriptionReminderEvents };

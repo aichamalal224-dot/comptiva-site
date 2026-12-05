@@ -1,0 +1,298 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isCreator() {
+      return signedIn()
+        && request.auth.uid == "ELopCSbMMrSTDEMCzNhchqonGci2";
+    }
+
+    // Vérifier si l'essai ou l'abonnement est encore valide.
+    function hasActiveSubscription(merchantUid) {
+      let sub = get(
+        /databases/$(database)/documents/merchantSubscriptions/$(merchantUid)
+      );
+
+      return exists(
+        /databases/$(database)/documents/merchantSubscriptions/$(merchantUid)
+      ) && (
+        (
+          sub.data.status == 'trial'
+          && sub.data.trialEnd is timestamp
+          && request.time < sub.data.trialEnd
+        )
+        ||
+        (
+          sub.data.status in ['active', 'paid']
+          && sub.data.paidUntil is timestamp
+          && request.time < sub.data.paidUntil
+        )
+      );
+    }
+
+    // Organisation multi-magasins : adhésion vérifiée depuis Firestore.
+    function organizationPath(orgId) {
+      return /databases/$(database)/documents/organizations/$(orgId);
+    }
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(uid);
+    }
+    function isOrganizationOwner(orgId) {
+      return signedIn() && exists(organizationPath(orgId))
+        && get(organizationPath(orgId)).data.ownerUid == request.auth.uid;
+    }
+    function organizationIsActive(orgId) {
+      return exists(organizationPath(orgId))
+        && get(organizationPath(orgId)).data.status == 'active';
+    }
+    function organizationIsOperational(orgId) {
+      return organizationIsActive(orgId)
+        && (isCreator()
+          || hasActiveSubscription(get(organizationPath(orgId)).data.ownerUid));
+    }
+    function hasActiveOrganizationMembership(orgId) {
+      return signedIn() && organizationIsOperational(orgId)
+        && exists(memberPath(orgId, request.auth.uid))
+        && get(memberPath(orgId, request.auth.uid)).data.status == 'active'
+        && get(memberPath(orgId, request.auth.uid)).data.role == 'seller';
+    }
+    function hasPendingOrganizationInvitation(orgId) {
+      return signedIn() && organizationIsOperational(orgId)
+        && exists(memberPath(orgId, request.auth.uid))
+        && get(memberPath(orgId, request.auth.uid)).data.status == 'invited'
+        && get(memberPath(orgId, request.auth.uid)).data.role == 'seller'
+        && get(memberPath(orgId, request.auth.uid)).data.uid == request.auth.uid;
+    }
+    function canAccessStore(orgId, storeId) {
+      return organizationIsActive(orgId)
+        && (isOrganizationOwner(orgId)
+          || (hasActiveOrganizationMembership(orgId)
+            && storeId in get(memberPath(orgId, request.auth.uid)).data.storeIds));
+    }
+    function canManageOrganization(orgId) {
+      return isOrganizationOwner(orgId)
+        && (isCreator() || hasActiveSubscription(request.auth.uid));
+    }
+    function validSellerMember(orgId, memberUid) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'uid', 'role', 'status', 'storeIds', 'permissions',
+          'firstName', 'lastName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['uid', 'role', 'status', 'storeIds'])
+        && data.uid == memberUid
+        && memberUid != get(organizationPath(orgId)).data.ownerUid
+        && data.role == 'seller'
+        && data.status in ['invited', 'active', 'suspended']
+        && data.storeIds is list
+        && data.storeIds.size() > 0
+        && data.storeIds.size() <= 5
+        && data.storeIds.toSet().size() == data.storeIds.size()
+        && (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 60))
+        && (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 60))
+        && (!('permissions' in data)
+          || (data.permissions is list
+            && data.permissions.hasOnly([
+              'store:read', 'clients:read', 'clients:create',
+              'products:read', 'stock:read', 'sales:read',
+              'sales:create', 'debts:read', 'debts:create',
+              'payments:read', 'payments:create',
+              'transfers:read', 'transfers:receive'
+            ])));
+    }
+
+    // Organisations et magasins : aucun accès vendeur n'est accordé à l'ancien document global.
+    match /organizations/{orgId} {
+      allow get: if (signedIn() && request.auth.uid == orgId)
+        || isOrganizationOwner(orgId)
+        || hasActiveOrganizationMembership(orgId)
+        || hasPendingOrganizationInvitation(orgId);
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['ownerUid', 'name', 'status', 'storeCount', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.storeCount == 1
+        && (isCreator() || hasActiveSubscription(request.auth.uid));
+      // Le compteur est maintenu uniquement par les Cloud Functions Admin SDK.
+      // Aucun client ne peut le modifier pour contourner le contrôle réel du nombre de magasins.
+      allow update: if false;
+      allow delete: if false;
+
+      match /members/{memberUid} {
+        allow get: if isOrganizationOwner(orgId)
+          || (signedIn() && request.auth.uid == memberUid
+            && organizationIsOperational(orgId)
+            && resource.data.uid == memberUid
+            && resource.data.role == 'seller'
+            && resource.data.status in ['invited', 'active']
+            && (resource.data.status == 'invited'
+              || hasActiveOrganizationMembership(orgId)));
+        allow list: if isOrganizationOwner(orgId) && organizationIsActive(orgId);
+        allow create: if canManageOrganization(orgId)
+          && validSellerMember(orgId, memberUid);
+        allow update: if (canManageOrganization(orgId)
+            && validSellerMember(orgId, memberUid))
+          || (signedIn() && request.auth.uid == memberUid
+            && resource.data.uid == memberUid
+            && resource.data.role == 'seller'
+            && resource.data.status == 'invited'
+            && organizationIsOperational(orgId)
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'acceptedAt', 'updatedAt'])
+            && request.resource.data.status == 'active'
+            && request.resource.data.acceptedAt == request.time
+            && request.resource.data.updatedAt == request.time)
+;
+        allow delete: if canManageOrganization(orgId);
+      }
+
+      // Journal de stock et clés de rejeu : opérations serveur uniquement.
+      match /stockMovements/{movementId} {
+        allow read, write: if false;
+      }
+      match /saleIdempotency/{idempotencyKey} {
+        allow read, write: if false;
+      }
+
+      // Les commandes et leur journal sont exclusivement gérés par les Cloud Functions.
+      // Les clients ne lisent/écrivent jamais ces documents directement : les callables
+      // appliquent les contrôles d'organisation, de magasin, de rôle et d'idempotence.
+      match /orders/{orderId} {
+        allow read, write: if false;
+
+        match /transitions/{transitionId} {
+          allow read, write: if false;
+        }
+      }
+
+      match /orderIdempotency/{idempotencyKey} {
+        allow read, write: if false;
+      }
+
+      match /stores/{storeId} {
+        allow get: if canAccessStore(orgId, storeId);
+        allow list: if isOrganizationOwner(orgId) && organizationIsOperational(orgId);
+        // Le client ne crée que le magasin principal lors de l'initialisation atomique.
+        // Les magasins supplémentaires passent exclusivement par createOrganizationStore.
+        allow create: if !exists(organizationPath(orgId))
+          && signedIn() && request.auth.uid == orgId
+          && getAfter(organizationPath(orgId)).data.ownerUid == request.auth.uid
+          && getAfter(organizationPath(orgId)).data.storeCount == 1
+          && (isCreator() || hasActiveSubscription(request.auth.uid));
+        allow update: if canManageOrganization(orgId);
+        allow delete: if false;
+
+        // Les ventes, dettes et clients des magasins sont écrits exclusivement
+        // par les Cloud Functions transactionnelles : aucun navigateur ne modifie
+        // directement les quantités ni ne crée une dette isolée.
+        match /sales/{saleId} {
+          allow read, write: if false;
+        }
+        match /debts/{debtId} {
+          allow read, write: if false;
+        }
+        match /clients/{clientId} {
+          allow read, write: if false;
+        }
+        match /products/{productId} {
+          // Les vendeurs ne reçoivent que les documents opérationnels par ID.
+          // Une requête de collection ne peut pas filtrer les champs sensibles via Rules.
+          allow get: if isOrganizationOwner(orgId)
+            || (canAccessStore(orgId, storeId)
+              && !resource.data.keys().hasAny([
+                'purchasePrice', 'purchaseCost', 'unitCost', 'costPrice',
+                'grossProfit', 'netProfit', 'margin', 'profitMargin',
+                'stockValue', 'financials'
+              ]));
+          allow list: if isOrganizationOwner(orgId);
+          allow create, update, delete: if canManageOrganization(orgId);
+        }
+        match /productFinance/{productId} {
+          allow read: if isOrganizationOwner(orgId);
+          allow write: if canManageOrganization(orgId);
+        }
+        match /purchases/{purchaseId} {
+          allow read: if isOrganizationOwner(orgId);
+          allow write: if canManageOrganization(orgId);
+        }
+        match /expenses/{expenseId} {
+          allow read: if isOrganizationOwner(orgId);
+          allow write: if canManageOrganization(orgId);
+        }
+      }
+    }
+
+    // Données privées de chaque commerçant.
+    match /users/{userId}/{document=**} {
+      allow read: if signedIn()
+        && request.auth.uid == userId;
+
+      allow write: if signedIn()
+        && request.auth.uid == userId
+        && (isCreator() || hasActiveSubscription(userId));
+    }
+
+    // Annuaire des commerçants.
+    match /merchantDirectory/{merchantUid} {
+      allow read, delete: if isCreator();
+
+      allow create: if signedIn()
+        && request.auth.uid == merchantUid
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'displayName',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'email', 'displayName', 'updatedAt'
+        ])
+        && request.resource.data.uid == merchantUid
+        && request.resource.data.email is string
+        && request.resource.data.displayName is string
+        && request.resource.data.updatedAt == request.time
+        && (
+          !('createdAt' in request.resource.data)
+          || request.resource.data.createdAt == request.time
+        );
+
+      allow update: if signedIn()
+        && request.auth.uid == merchantUid
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly([
+            'email', 'displayName', 'updatedAt'
+          ])
+        && request.resource.data.uid == merchantUid
+        && request.resource.data.email is string
+        && request.resource.data.displayName is string
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Demandes de paiement : lecture et écriture exclusivement via Cloud Functions.
+    // Une référence fournie par le commerçant ne constitue jamais une confirmation.
+    match /merchantPaymentRequests/{requestId} {
+      allow read, write: if false;
+    }
+    match /merchantPaymentRequestRefs/{merchantUid}/references/{referenceHash} {
+      allow read, write: if false;
+    }
+
+    // Abonnements des commerçants.
+    match /merchantSubscriptions/{merchantUid} {
+      allow read, write: if isCreator();
+
+      allow get: if signedIn()
+        && (request.auth.uid == merchantUid || isCreator());
+
+      // Les essais sont créés exclusivement par la callable serveur startMerchantTrial.
+      // Aucun client ne choisit ses propres dates ni ne crée directement son abonnement.
+      allow create: if false;
+
+      allow update, delete: if isCreator();
+    }
+  }
+}

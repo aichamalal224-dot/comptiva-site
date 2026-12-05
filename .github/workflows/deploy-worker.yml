@@ -1,13 +1,8 @@
 name: Deploy COMPTIVA public API
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "cloudflare-worker.js"
-      - "wrangler.toml"
-      - ".github/workflows/deploy-worker.yml"
+  # Déploiement volontaire uniquement : une fusion de code ne publie pas
+  # automatiquement le Worker de production.
   workflow_dispatch:
 
 permissions:
