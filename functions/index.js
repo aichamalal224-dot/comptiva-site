@@ -141,21 +141,23 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
       if (!directorySnap.exists || (directorySnap.data() || {}).uid !== merchantUid) {
         fail('failed-precondition', 'Le compte commerçant associé est introuvable.');
       }
-      if (!subscriptionSnap.exists) {
-        fail('failed-precondition', 'La fiche d’abonnement du commerçant n’existe pas encore.');
+      const subscription = subscriptionSnap.exists ? (subscriptionSnap.data() || {}) : {};
+      if (subscriptionSnap.exists && subscription.uid !== merchantUid) {
+        fail('failed-precondition', 'La fiche d’abonnement ne correspond pas au commerçant.');
       }
-      const subscription = subscriptionSnap.data() || {};
       const now = Date.now();
       const existingPaidUntil = subscription.paidUntil &&
         typeof subscription.paidUntil.toMillis === 'function'
         ? subscription.paidUntil.toMillis() : 0;
       const paidUntil = Timestamp.fromMillis(Math.max(now, existingPaidUntil) + 30 * 24 * 60 * 60 * 1000);
 
-      tx.update(subscriptionRef, {
+      const subscriptionUpdate = {
         uid: merchantUid,
         status: 'paid',
         paidUntil,
-        lastPaymentMethod: current.method || '',
+        trialStart: FieldValue.delete(),
+        trialEnd: FieldValue.delete(),
+        lastPaymentMethod: current.method,
         lastPaymentRequestId: requestId,
         lastPaymentReference: current.reference || '',
         lastPaymentAmount: current.amount,
@@ -163,7 +165,15 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
         lastPaymentConfirmedAt: FieldValue.serverTimestamp(),
         lastPaymentConfirmedBy: uid,
         updatedAt: FieldValue.serverTimestamp()
-      });
+      };
+      if (subscriptionSnap.exists) {
+        tx.update(subscriptionRef, subscriptionUpdate);
+      } else {
+        tx.create(subscriptionRef, {
+          ...subscriptionUpdate,
+          createdAt: FieldValue.serverTimestamp()
+        });
+      }
       tx.update(requestRef, {
         status: 'paid',
         paymentConfirmed: true,
