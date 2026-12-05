@@ -1240,7 +1240,14 @@ function printLatestPayment(){const item=(Array.isArray(db.payments)?db.payments
 
 // Firebase Auth + Firestore — nouvelle copie de travail COMPTIVA
 // COMPTIVA V15 : écouteur Auth enregistré sans attendre setPersistence ; préparation SESSION en arrière-plan. V12/V13/V14 restent inchangées.
-const krediFirebaseConfig={apiKey:"AIzaSyCaSdPxt35_zhkBbMOlY4s0-2kPtsvGMHw",authDomain:"comptiva-6c3cb.firebaseapp.com",projectId:"comptiva-6c3cb",storageBucket:"comptiva-6c3cb.firebasestorage.app",messagingSenderId:"273024333402",appId:"1:273024333402:web:b106b4a4630773006f4a63"};
+const COMPTIVA_ENV_CONFIG=window.COMPTIVA_ENV_CONFIG||null;
+const krediFirebaseConfig=COMPTIVA_ENV_CONFIG?COMPTIVA_ENV_CONFIG.firebase:{apiKey:"AIzaSyCaSdPxt35_zhkBbMOlY4s0-2kPtsvGMHw",authDomain:"comptiva-6c3cb.firebaseapp.com",projectId:"comptiva-6c3cb",storageBucket:"comptiva-6c3cb.firebasestorage.app",messagingSenderId:"273024333402",appId:"1:273024333402:web:b106b4a4630773006f4a63"};
+if(COMPTIVA_ENV_CONFIG){
+  const requiredFirebaseFields=['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId'];
+  if(!krediFirebaseConfig||requiredFirebaseFields.some(key=>typeof krediFirebaseConfig[key]!=='string'||!krediFirebaseConfig[key].trim())||!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(krediFirebaseConfig.projectId)){
+    throw new Error('Configuration Firebase COMPTIVA TEST invalide : démarrage cloud bloqué pour éviter une connexion au mauvais projet.');
+  }
+}
 let krediAuth=null,krediStore=null,krediUser=null,krediUnsubscribe=null,krediCloudReady=false,krediApplyingCloud=false,krediSaveTimer=null,krediServerReady=false,krediLocalDirty=false,krediLastWrite='',krediSaveInFlight=false,krediSnapshotDeferred=false,krediSnapshotHandler=null,krediRestoreInProgress=false;
 const krediEmptyDB=()=>({clients:[],debts:[],payments:[],customerCredits:[],sales:[],purchases:[],expenses:[],products:[]});
 function krediStatus(t){['cloudSyncStatus','authCloudStatus'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=t});const loginStatus=document.getElementById('authRuntimeStatus');if(loginStatus&&!document.body.classList.contains('auth-ready')){loginStatus.textContent=t||'';loginStatus.hidden=!t}}
@@ -1328,7 +1335,10 @@ async function creatorSetMultiStoreEntitlement(merchantUid,enabled){
   alert('Modification refusée : '+(error&&error.message?error.message:'erreur inconnue'));
  }
 }
-const COMPTIVA_PUBLIC_API='https://comptiva-public-api.aichamalal224.workers.dev';
+const COMPTIVA_PUBLIC_API=COMPTIVA_ENV_CONFIG?COMPTIVA_ENV_CONFIG.publicApiUrl:'https://comptiva-public-api.aichamalal224.workers.dev';
+if(COMPTIVA_ENV_CONFIG&&(!/^https:\/\//.test(COMPTIVA_PUBLIC_API)||typeof COMPTIVA_PUBLIC_API!=='string')){
+  throw new Error('Adresse de l’API COMPTIVA TEST invalide : accès API bloqué.');
+}
 async function loadCreatorPublicAds(){
  const list=document.getElementById('creatorPublicAdsList');
  const status=document.getElementById('creatorPublicAdsStatus');
