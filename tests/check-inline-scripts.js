@@ -2,6 +2,17 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
+
+// Firebase environment isolation: the TEST branch must never fall back to production.
+if (html.includes('projectId:"comptiva-6c3cb"') || html.includes('authDomain:"comptiva-6c3cb.firebaseapp.com"')) {
+  throw new Error('Production Firebase fallback must never be embedded in the TEST application.');
+}
+if (!html.includes("krediFirebaseConfig.projectId!=='comptiva-test'")) {
+  throw new Error('Firebase initialization must fail closed unless the exact TEST project is configured.');
+}
+if (!html.includes('Configuration Firebase TEST absente, incomplète ou incorrecte')) {
+  throw new Error('Missing or invalid TEST Firebase configuration must be clearly blocked.');
+}
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 let checked = 0;
 for (let i = 0; i < scripts.length; i++) {
