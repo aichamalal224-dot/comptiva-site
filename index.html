@@ -1245,13 +1245,8 @@ function printLatestPayment(){const item=(Array.isArray(db.payments)?db.payments
 // Firebase Auth + Firestore — nouvelle copie de travail COMPTIVA
 // COMPTIVA V15 : écouteur Auth enregistré sans attendre setPersistence ; préparation SESSION en arrière-plan. V12/V13/V14 restent inchangées.
 const COMPTIVA_ENV_CONFIG=window.COMPTIVA_ENV_CONFIG||null;
-const krediFirebaseConfig=COMPTIVA_ENV_CONFIG?COMPTIVA_ENV_CONFIG.firebase:{apiKey:"AIzaSyCaSdPxt35_zhkBbMOlY4s0-2kPtsvGMHw",authDomain:"comptiva-6c3cb.firebaseapp.com",projectId:"comptiva-6c3cb",storageBucket:"comptiva-6c3cb.firebasestorage.app",messagingSenderId:"273024333402",appId:"1:273024333402:web:b106b4a4630773006f4a63"};
-if(COMPTIVA_ENV_CONFIG){
-  const requiredFirebaseFields=['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId'];
-  if(!krediFirebaseConfig||requiredFirebaseFields.some(key=>typeof krediFirebaseConfig[key]!=='string'||!krediFirebaseConfig[key].trim())||!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(krediFirebaseConfig.projectId)){
-    throw new Error('Configuration Firebase COMPTIVA TEST invalide : démarrage cloud bloqué pour éviter une connexion au mauvais projet.');
-  }
-}
+const krediFirebaseConfig=COMPTIVA_ENV_CONFIG&&COMPTIVA_ENV_CONFIG.firebase&&typeof COMPTIVA_ENV_CONFIG.firebase==='object'?COMPTIVA_ENV_CONFIG.firebase:null;
+const KREDI_FIREBASE_REQUIRED_FIELDS=['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId'];
 let krediAuth=null,krediStore=null,krediUser=null,krediUnsubscribe=null,krediCloudReady=false,krediApplyingCloud=false,krediSaveTimer=null,krediServerReady=false,krediLocalDirty=false,krediLastWrite='',krediSaveInFlight=false,krediSnapshotDeferred=false,krediSnapshotHandler=null,krediRestoreInProgress=false;
 const krediEmptyDB=()=>({clients:[],debts:[],payments:[],customerCredits:[],sales:[],purchases:[],expenses:[],products:[]});
 function krediStatus(t){['cloudSyncStatus','authCloudStatus'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=t});const loginStatus=document.getElementById('authRuntimeStatus');if(loginStatus&&!document.body.classList.contains('auth-ready')){loginStatus.textContent=t||'';loginStatus.hidden=!t}}
@@ -1677,6 +1672,12 @@ function krediMergeDatabases(localData,remoteData,preferLocal){
   return out;
 }
 async function krediInitFirebase(){try{
+  // Séparation stricte TEST/PRODUCTION : aucune configuration de secours vers le projet principal.
+  // Le cloud reste désactivé tant que la configuration web du projet comptiva-test n’est pas fournie.
+  if(!krediFirebaseConfig||KREDI_FIREBASE_REQUIRED_FIELDS.some(key=>typeof krediFirebaseConfig[key]!=='string'||!krediFirebaseConfig[key].trim())||krediFirebaseConfig.projectId!=='comptiva-test'){
+    krediStatus('Configuration Firebase TEST absente, incomplète ou incorrecte : connexion cloud bloquée pour protéger les données. Aucun accès au projet principal.');
+    return;
+  }
   // V16 : ne jamais laisser l'écran de connexion attendre indéfiniment le chargement des SDK.
   // La promesse du chargeur est bornée ; en cas d'échec, l'écran affiche un diagnostic exploitable.
   if(window.__comptivaFirebaseSdkReady){
@@ -2058,6 +2059,10 @@ function krediQueueCloudSave(){
   },650);
 }
 async function krediTestAuthNetwork(){
+  if(!krediFirebaseConfig||krediFirebaseConfig.projectId!=='comptiva-test'){
+    krediAuthMessage('Configuration Firebase TEST absente ou incorrecte. Aucun test réseau ni accès au projet principal ne sera lancé.');
+    return;
+  }
   const email=(document.getElementById('cloudEmail')?.value||'').trim();
   if(!email){krediAuthMessage('Saisissez votre adresse e-mail avant le test. Aucun mot de passe n’est nécessaire pour ce contrôle.');return}
   const button=document.getElementById('authNetworkTest');
