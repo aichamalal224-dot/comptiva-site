@@ -1339,7 +1339,7 @@ async function comptivaPublicApiFetch(path,options){
  if(!COMPTIVA_PUBLIC_API)throw new Error('API COMPTIVA PUB non configurée pour cet environnement. Aucune API de production ne sera utilisée.');
  if(typeof path!=='string'||!path.trim())throw new Error('Chemin API COMPTIVA PUB invalide.');
  const apiPath=path.startsWith('/')?path:'/'+path;
- return fetch(COMPTIVA_PUBLIC_API.replace(/\\/+$/,'')+apiPath,options);
+ return fetch(COMPTIVA_PUBLIC_API.replace(/\/+$/,'')+apiPath,options);
 }
 async function loadCreatorPublicAds(){
  const list=document.getElementById('creatorPublicAdsList');
