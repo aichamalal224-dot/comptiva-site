@@ -223,3 +223,57 @@ if (!serviceWorker.includes("url.origin !== self.location.origin")) {
   throw new Error('PWA service worker must not intercept cross-origin Firebase or third-party requests.');
 }
 if (!serviceWorker.includes("'./index.html'")) throw new Error('PWA service worker must provide the cached application shell offline.');
+
+
+// COMPTIVA PUB API helper: catch accidental self-recursion and verify environment URL use.
+const publicApiHelperStart = html.indexOf('async function comptivaPublicApiFetch(path,options)');
+const publicApiHelperEnd = html.indexOf('\nasync function loadCreatorPublicAds()', publicApiHelperStart);
+if (publicApiHelperStart < 0 || publicApiHelperEnd < 0) {
+  throw new Error('COMPTIVA PUB API request helper is missing.');
+}
+const publicApiHelperSource = html.slice(publicApiHelperStart, publicApiHelperEnd);
+if (publicApiHelperSource.includes('return comptivaPublicApiFetch(path,options)')) {
+  throw new Error('COMPTIVA PUB API helper must not call itself recursively.');
+}
+void (async () => {
+  let requestedUrl = '';
+  let requestedOptions = null;
+  const apiContext = {
+    fetch: async (url, options) => {
+      requestedUrl = url;
+      requestedOptions = options;
+      return { ok: true, status: 200 };
+    }
+  };
+  vm.runInNewContext(
+    "const COMPTIVA_PUBLIC_API='https://worker.test/';\n" +
+    publicApiHelperSource + '\nthis.callPublicApi = comptivaPublicApiFetch;',
+    apiContext
+  );
+  const requestOptions = { method: 'POST', cache: 'no-store' };
+  const response = await apiContext.callPublicApi('/api/admin/public-ads', requestOptions);
+  if (requestedUrl !== 'https://worker.test/api/admin/public-ads' ||
+      requestedOptions !== requestOptions || response.status !== 200) {
+    throw new Error('COMPTIVA PUB helper must call fetch using the configured environment URL and preserve request options.');
+  }
+
+  const blockedContext = {
+    fetch: async () => { throw new Error('fetch must not run when API config is absent'); }
+  };
+  vm.runInNewContext(
+    "const COMPTIVA_PUBLIC_API='';\n" +
+    publicApiHelperSource + '\nthis.callPublicApi = comptivaPublicApiFetch;',
+    blockedContext
+  );
+  let blocked = false;
+  try {
+    await blockedContext.callPublicApi('/api/admin/public-ads');
+  } catch (error) {
+    blocked = /non configurée/.test(error.message);
+  }
+  if (!blocked) throw new Error('COMPTIVA PUB helper must fail closed when no environment API URL is configured.');
+  console.log('PASS: COMPTIVA PUB helper calls the configured API and fails closed without configuration.');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
