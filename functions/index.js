@@ -129,8 +129,9 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
 
     if (decision === 'confirm_manual') {
       const merchantUid = current.merchantUid;
-      if (!safeId(merchantUid) || current.amount !== 75000 || current.currency !== 'GNF') {
-        fail('failed-precondition', 'La demande ne correspond pas au tarif COMPTIVA attendu.');
+      if (!safeId(merchantUid) || current.amount !== 75000 || current.currency !== 'GNF' ||
+          !['Orange Money', 'MTN MoMo'].includes(current.method)) {
+        fail('failed-precondition', 'Seuls les paiements Orange Money ou MTN MoMo de 75 000 GNF peuvent être activés.');
       }
       const directoryRef = db.collection('merchantDirectory').doc(merchantUid);
       const subscriptionRef = db.collection('merchantSubscriptions').doc(merchantUid);
