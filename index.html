@@ -1334,9 +1334,10 @@ async function creatorSetMultiStoreEntitlement(merchantUid,enabled){
   alert('Modification refusée : '+(error&&error.message?error.message:'erreur inconnue'));
  }
 }
-const COMPTIVA_PUBLIC_API=COMPTIVA_ENV_CONFIG?COMPTIVA_ENV_CONFIG.publicApiUrl:'https://comptiva-public-api.aichamalal224.workers.dev';
-if(COMPTIVA_ENV_CONFIG&&(!/^https:\/\//.test(COMPTIVA_PUBLIC_API)||typeof COMPTIVA_PUBLIC_API!=='string')){
-  throw new Error('Adresse de l’API COMPTIVA TEST invalide : accès API bloqué.');
+const COMPTIVA_PUBLIC_API=COMPTIVA_ENV_CONFIG&&typeof COMPTIVA_ENV_CONFIG.publicApiUrl==='string'&&/^https:\/\//.test(COMPTIVA_ENV_CONFIG.publicApiUrl)?COMPTIVA_ENV_CONFIG.publicApiUrl:'';
+async function comptivaPublicApiFetch(path,options){
+ if(!COMPTIVA_PUBLIC_API)throw new Error('API COMPTIVA PUB non configurée pour cet environnement. Aucune API de production ne sera utilisée.');
+ return comptivaPublicApiFetch(path,options);
 }
 async function loadCreatorPublicAds(){
  const list=document.getElementById('creatorPublicAdsList');
@@ -1347,7 +1348,7 @@ async function loadCreatorPublicAds(){
  list.innerHTML='<div class="empty">Chargement…</div>';
  try{
   const token=await krediUser.getIdToken();
-  const response=await fetch(COMPTIVA_PUBLIC_API+'/api/admin/public-ads',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+  const response=await comptivaPublicApiFetch('/api/admin/public-ads',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||!result.ok)throw new Error(result.error||('HTTP '+response.status));
   if(!krediIsCreator())return;
@@ -1393,7 +1394,7 @@ async function pollCreatorAdVideo(card,renderId,button,status,maxAttempts){
  for(let attempt=0;attempt<(maxAttempts||40);attempt++){
   if(attempt>0)await new Promise(resolve=>setTimeout(resolve,3000));
   const checkToken=await krediUser.getIdToken();
-  const check=await fetch(COMPTIVA_PUBLIC_API+'/api/admin/video-renders/'+encodeURIComponent(renderId),{headers:{Authorization:'Bearer '+checkToken},cache:'no-store'});
+  const check=await comptivaPublicApiFetch('/api/admin/video-renders/'+encodeURIComponent(renderId),{headers:{Authorization:'Bearer '+checkToken},cache:'no-store'});
   const data=await check.json().catch(()=>({}));
   if(!check.ok||!data.ok||!data.render)throw new Error(data.error||('Vérification du rendu impossible (HTTP '+check.status+').'));
   const render=data.render;card.setAttribute('data-render-id',renderId);
@@ -1438,7 +1439,7 @@ async function generateCreatorAdVideo(button){
  button.disabled=true;button.textContent='Envoi de la demande…';status.textContent='Connexion sécurisée et lancement du rendu…';
  try{
   const token=await krediUser.getIdToken();
-  const response=await fetch(COMPTIVA_PUBLIC_API+'/api/admin/public-ads/'+encodeURIComponent(id)+'/video',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({script})});
+  const response=await comptivaPublicApiFetch('/api/admin/public-ads/'+encodeURIComponent(id)+'/video',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({script})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||!result.ok||!result.render||!result.render.id)throw new Error(result.error||('HTTP '+response.status));
   const renderId=result.render.id;card.setAttribute('data-render-id',renderId);
@@ -1462,7 +1463,7 @@ async function updateCreatorAdRequest(button){
  button.textContent='Enregistrement…';
  try{
   const token=await krediUser.getIdToken();
-  const response=await fetch(COMPTIVA_PUBLIC_API+'/api/admin/public-ads/'+encodeURIComponent(id),{
+  const response=await comptivaPublicApiFetch('/api/admin/public-ads/'+encodeURIComponent(id),{
    method:'PUT',
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
    body:JSON.stringify({status:statusField.value,adminNote:noteField.value})
