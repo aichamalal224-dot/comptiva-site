@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   deploy-test:
-    if: github.ref == 'refs/heads/comptiva/secure-multistore-operations'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le code
@@ -46,6 +46,11 @@ jobs:
           const credentials = JSON.parse(fs.readFileSync(path, 'utf8'));
           console.log('Identité Google authentifiée :', credentials.client_email || '(client_email absent)');
           console.log('Projet du compte de service :', credentials.project_id || '(project_id absent)');
+          if (credentials.project_id !== 'comptiva-test' ||
+              credentials.client_email !== 'comptiva-firebase-test-deploy@comptiva-test.iam.gserviceaccount.com') {
+            console.error('Arrêt de sécurité : le compte authentifié ne correspond pas au projet Firebase TEST.');
+            process.exit(1);
+          }
           NODE
 
       - name: Déployer les règles, index Firestore et Cloud Functions sur TEST
