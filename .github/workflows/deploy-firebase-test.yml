@@ -33,6 +33,25 @@ jobs:
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
 
+      - name: Préparer Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: comptiva-test
+
+      - name: Diagnostiquer les permissions Service Usage effectives
+        shell: bash
+        run: |
+          set -euo pipefail
+          permissions="$(gcloud projects test-iam-permissions comptiva-test \
+            --permissions=serviceusage.services.get,serviceusage.services.list,serviceusage.services.enable \
+            --format='value(permissions)')"
+          echo "Permissions Service Usage retournées par Google Cloud :"
+          printf '%s\\n' "$permissions"
+          if ! grep -q 'serviceusage.services.get' <<< "$permissions"; then
+            echo "::error::Le compte authentifié ne possède pas effectivement serviceusage.services.get sur comptiva-test."
+            exit 1
+          fi
+
       - name: Vérifier sans secret l'identité Google authentifiée
         shell: bash
         run: |
