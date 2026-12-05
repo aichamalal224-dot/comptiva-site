@@ -5,10 +5,10 @@ const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken
 let jwksCache = null;
 let jwksFetchedAt = 0;
 
-function json(data, status = 200, origin = "") {
+function json(data, status = 200, origin = "", allowedOrigin = ALLOWED_ORIGIN) {
   const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
-  if (origin === ALLOWED_ORIGIN) {
-    headers["Access-Control-Allow-Origin"] = ALLOWED_ORIGIN;
+  if (origin === allowedOrigin) {
+    headers["Access-Control-Allow-Origin"] = allowedOrigin;
     headers["Vary"] = "Origin";
     headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
@@ -36,7 +36,7 @@ async function getJwks() {
   return jwksCache;
 }
 
-async function verifyCreator(request) {
+async function verifyCreator(request, firebaseProjectId = FIREBASE_PROJECT_ID) {
   const auth = request.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return false;
   const token = auth.slice(7);
@@ -47,8 +47,8 @@ async function verifyCreator(request) {
     const claims = decodePart(parts[1]);
     if (header.alg !== "RS256" || !header.kid) return false;
     const now = Math.floor(Date.now() / 1000);
-    if (claims.aud !== FIREBASE_PROJECT_ID ||
-        claims.iss !== "https://securetoken.google.com/" + FIREBASE_PROJECT_ID ||
+    if (claims.aud !== firebaseProjectId ||
+        claims.iss !== "https://securetoken.google.com/" + firebaseProjectId ||
         claims.sub !== CREATOR_UID || !claims.exp || claims.exp <= now ||
         (claims.iat && claims.iat > now + 60)) return false;
     const keys = await getJwks();
@@ -135,13 +135,17 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
-    if (origin && origin !== ALLOWED_ORIGIN) return json({ error: "Origine non autorisée." }, 403);
+    const allowedOrigin = env.COMPTIVA_ALLOWED_ORIGIN || ALLOWED_ORIGIN;
+    const firebaseProjectId = env.FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID;
+    if (!/^https:\/\//.test(allowedOrigin) || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(firebaseProjectId)) return new Response("Configuration Worker invalide.", { status: 500 });
+    const reply = (data, status = 200) => json(data, status, origin, allowedOrigin);
+    if (origin && origin !== allowedOrigin) return reply({ error: "Origine non autorisée." }, 403);
     if (request.method === "OPTIONS") {
-      if (origin !== ALLOWED_ORIGIN) return new Response(null, { status: 403 });
+      if (origin !== allowedOrigin) return new Response(null, { status: 403 });
       return new Response(null, {
         status: 204,
         headers: {
-          "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+          "Access-Control-Allow-Origin": allowedOrigin,
           "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type, Authorization",
           "Access-Control-Max-Age": "86400",
@@ -151,13 +155,13 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "COMPTIVA public API" }, 200, origin);
+      return reply({ ok: true, service: "COMPTIVA public API" }, 200, origin);
     }
 
     if (url.pathname === "/api/public-ads" && request.method === "POST") {
       const parsed = await readJsonLimited(request, 12000);
-      if (parsed.tooLarge) return json({ error: "Demande trop volumineuse." }, 413, origin);
-      if (!parsed.ok) return json({ error: "Format de demande invalide." }, 400, origin);
+      if (parsed.tooLarge) return reply({ error: "Demande trop volumineuse." }, 413, origin);
+      if (!parsed.ok) return reply({ error: "Format de demande invalide." }, 400, origin);
       const body = parsed.value;
       const merchantName = clean(body.merchantName, 100);
       const businessName = clean(body.businessName, 120);
@@ -167,51 +171,51 @@ export default {
       const format = clean(body.format, 20);
       if (!merchantName || !businessName || !phone || !description ||
           !["poster", "image", "video"].includes(format)) {
-        return json({ error: "Veuillez remplir les champs obligatoires." }, 400, origin);
+        return reply({ error: "Veuillez remplir les champs obligatoires." }, 400, origin);
       }
       const id = crypto.randomUUID();
       try {
         await env.DB.prepare(
           "INSERT INTO public_ad_requests (id, merchant_name, business_name, phone, format, description, city, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'new')"
         ).bind(id, merchantName, businessName, phone, format, description, city || null).run();
-        return json({ ok: true, id, status: "new", message: "Votre demande a bien été enregistrée." }, 201, origin);
+        return reply({ ok: true, id, status: "new", message: "Votre demande a bien été enregistrée." }, 201, origin);
       } catch (_) {
-        return json({ error: "Enregistrement impossible pour le moment. Réessayez plus tard." }, 500, origin);
+        return reply({ error: "Enregistrement impossible pour le moment. Réessayez plus tard." }, 500, origin);
       }
     }
 
     if (url.pathname === "/api/admin/public-ads" && request.method === "GET") {
-      if (!(await verifyCreator(request))) return json({ error: "Accès Créateur refusé." }, 401, origin);
+      if (!(await verifyCreator(request, firebaseProjectId))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
       try {
         await ensureCampaignTable(env);
         await ensureVideoRenderTable(env);
         const result = await env.DB.prepare(
           "SELECT r.id, r.merchant_name, r.business_name, r.phone, r.format, r.description, r.city, r.status, r.admin_note, r.created_at, r.updated_at, c.duration_days, c.agreed_price_gnf, c.quote_status, c.payment_status, c.start_date, c.end_date, v.render_id AS video_render_id, v.status AS video_render_status, v.render_url AS video_render_url, v.error_message AS video_render_error, v.updated_at AS video_render_updated_at FROM public_ad_requests r LEFT JOIN public_ad_campaigns c ON c.request_id = r.id LEFT JOIN public_ad_video_renders v ON v.request_id = r.id ORDER BY r.created_at DESC LIMIT 200"
         ).all();
-        return json({ ok: true, requests: result.results || [] }, 200, origin);
+        return reply({ ok: true, requests: result.results || [] }, 200, origin);
       } catch (_) {
-        return json({ error: "Lecture des demandes impossible." }, 500, origin);
+        return reply({ error: "Lecture des demandes impossible." }, 500, origin);
       }
     }
 
     const videoMatch = url.pathname.match(/^\/api\/admin\/public-ads\/([a-f0-9-]{36})\/video$/i);
     if (videoMatch && request.method === "POST") {
-      if (!(await verifyCreator(request))) return json({ error: "Accès Créateur refusé." }, 401, origin);
-      if (!env.CREATOMATE_API_KEY) return json({ error: "La clé Creatomate n'est pas encore installée dans les secrets Cloudflare." }, 503, origin);
+      if (!(await verifyCreator(request, firebaseProjectId))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
+      if (!env.CREATOMATE_API_KEY) return reply({ error: "La clé Creatomate n'est pas encore installée dans les secrets Cloudflare." }, 503, origin);
       try {
         await ensureVideoRenderTable(env);
         const ad = await env.DB.prepare("SELECT id FROM public_ad_requests WHERE id = ?").bind(videoMatch[1]).first();
-        if (!ad) return json({ error: "Demande publicitaire introuvable." }, 404, origin);
+        if (!ad) return reply({ error: "Demande publicitaire introuvable." }, 404, origin);
         const previous = await env.DB.prepare("SELECT render_id, status, render_url FROM public_ad_video_renders WHERE request_id = ?").bind(videoMatch[1]).first();
         if (previous && previous.render_id && ["planned", "processing", "queued", "running"].includes(String(previous.status || "").toLowerCase())) {
-          return json({ ok: true, reused: true, render: { id: previous.render_id, status: previous.status, url: previous.render_url || null } }, 200, origin);
+          return reply({ ok: true, reused: true, render: { id: previous.render_id, status: previous.status, url: previous.render_url || null } }, 200, origin);
         }
       } catch (_) {
-        return json({ error: "Le stockage du suivi vidéo est indisponible. Aucune nouvelle vidéo n'a été lancée." }, 503, origin);
+        return reply({ error: "Le stockage du suivi vidéo est indisponible. Aucune nouvelle vidéo n'a été lancée." }, 503, origin);
       }
       const parsed = await readJsonLimited(request, 16000);
-      if (parsed.tooLarge) return json({ error: "Scénario trop volumineux." }, 413, origin);
-      if (!parsed.ok) return json({ error: "Scénario invalide." }, 400, origin);
+      if (parsed.tooLarge) return reply({ error: "Scénario trop volumineux." }, 413, origin);
+      if (!parsed.ok) return reply({ error: "Scénario invalide." }, 400, origin);
       const body = parsed.value;
       const script = clean(body.script, 12000);
       const scenePattern = /SCÈNE\s+\d+\s*[—-]\s*([^\n]+)\nVisuel\s*:\s*([^\n]+)\nVoix\s*:\s*[«"]([^»"]+)[»"]/g;
@@ -225,7 +229,7 @@ export default {
         if (spoken.length) scenes.push({ title: "Présentation COMPTIVA", visual: "Votre commerce, toujours sous contrôle.", narration: spoken.join(" ") });
       }
       if (!scenes.length || scenes.reduce((sum, scene) => sum + scene.narration.length, 0) > 7000) {
-        return json({ error: "Le scénario doit contenir des scènes avec une phrase « Visuel » et une phrase « Voix », dans une limite totale de 7 000 caractères." }, 400, origin);
+        return reply({ error: "Le scénario doit contenir des scènes avec une phrase « Visuel » et une phrase « Voix », dans une limite totale de 7 000 caractères." }, 400, origin);
       }
       const voiceId = clean(env.CREATOMATE_VOICE_ID || "XrExE9yKIg1WjnnlVkGX", 100);
       const provider = "elevenlabs model_id=eleven_multilingual_v2 voice_id=" + voiceId + " stability=0.75";
@@ -249,44 +253,44 @@ export default {
       try {
         const renderResponse = await fetch("https://api.creatomate.com/v2/renders", { method: "POST", headers: { "Authorization": "Bearer " + env.CREATOMATE_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify(renderScript) });
         const renderData = await renderResponse.json().catch(() => ({}));
-        if (!renderResponse.ok) return json({ error: clean(renderData.hint || renderData.message || renderData.error || "Creatomate a refusé la demande (HTTP " + renderResponse.status + ").", 500) }, 502, origin);
-        if (!renderData.id) return json({ error: "Creatomate n'a pas retourné d'identifiant de rendu." }, 502, origin);
+        if (!renderResponse.ok) return reply({ error: clean(renderData.hint || renderData.message || renderData.error || "Creatomate a refusé la demande (HTTP " + renderResponse.status + ").", 500) }, 502, origin);
+        if (!renderData.id) return reply({ error: "Creatomate n'a pas retourné d'identifiant de rendu." }, 502, origin);
         const renderStatus = clean(renderData.status || "planned", 40).toLowerCase();
         const renderUrl = typeof renderData.url === "string" ? renderData.url : null;
         try {
           await env.DB.prepare("INSERT INTO public_ad_video_renders (request_id, render_id, status, render_url, error_message, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(request_id) DO UPDATE SET render_id=excluded.render_id, status=excluded.status, render_url=excluded.render_url, error_message=NULL, created_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP")
             .bind(videoMatch[1], renderData.id, renderStatus, renderUrl).run();
         } catch (_) {
-          return json({ ok: true, persistenceWarning: true, message: "Le rendu a été lancé, mais son suivi n'a pas pu être enregistré dans D1.", render: { id: renderData.id, status: renderStatus, url: renderUrl } }, 202, origin);
+          return reply({ ok: true, persistenceWarning: true, message: "Le rendu a été lancé, mais son suivi n'a pas pu être enregistré dans D1.", render: { id: renderData.id, status: renderStatus, url: renderUrl } }, 202, origin);
         }
-        return json({ ok: true, render: { id: renderData.id, status: renderStatus, url: renderUrl } }, 202, origin);
-      } catch (_) { return json({ error: "Impossible de joindre Creatomate. Réessayez plus tard." }, 502, origin); }
+        return reply({ ok: true, render: { id: renderData.id, status: renderStatus, url: renderUrl } }, 202, origin);
+      } catch (_) { return reply({ error: "Impossible de joindre Creatomate. Réessayez plus tard." }, 502, origin); }
     }
 
     const renderMatch = url.pathname.match(/^\/api\/admin\/video-renders\/([a-f0-9-]{36})$/i);
     if (renderMatch && request.method === "GET") {
-      if (!(await verifyCreator(request))) return json({ error: "Accès Créateur refusé." }, 401, origin);
-      if (!env.CREATOMATE_API_KEY) return json({ error: "La clé Creatomate n'est pas encore installée dans les secrets Cloudflare." }, 503, origin);
+      if (!(await verifyCreator(request, firebaseProjectId))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
+      if (!env.CREATOMATE_API_KEY) return reply({ error: "La clé Creatomate n'est pas encore installée dans les secrets Cloudflare." }, 503, origin);
       try {
         await ensureVideoRenderTable(env);
         const renderResponse = await fetch("https://api.creatomate.com/v2/renders/" + renderMatch[1], { headers: { "Authorization": "Bearer " + env.CREATOMATE_API_KEY } });
         const renderData = await renderResponse.json().catch(() => ({}));
-        if (!renderResponse.ok) return json({ error: clean(renderData.hint || renderData.message || "Lecture du rendu impossible.", 500) }, 502, origin);
+        if (!renderResponse.ok) return reply({ error: clean(renderData.hint || renderData.message || "Lecture du rendu impossible.", 500) }, 502, origin);
         const renderStatus = clean(renderData.status || "unknown", 40).toLowerCase();
         const renderUrl = typeof renderData.url === "string" ? renderData.url : null;
         const renderError = clean(renderData.error_message || renderData.error || "", 500) || null;
         await env.DB.prepare("UPDATE public_ad_video_renders SET status = ?, render_url = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP WHERE render_id = ?")
           .bind(renderStatus, renderUrl, renderError, renderMatch[1]).run();
-        return json({ ok: true, render: { id: renderData.id, status: renderStatus, url: renderUrl, error_message: renderError } }, 200, origin);
-      } catch (_) { return json({ error: "Impossible de vérifier ou d'enregistrer le rendu Creatomate." }, 502, origin); }
+        return reply({ ok: true, render: { id: renderData.id, status: renderStatus, url: renderUrl, error_message: renderError } }, 200, origin);
+      } catch (_) { return reply({ error: "Impossible de vérifier ou d'enregistrer le rendu Creatomate." }, 502, origin); }
     }
 
     const match = url.pathname.match(/^\/api\/admin\/public-ads\/([a-f0-9-]{36})$/i);
     if (match && request.method === "PUT") {
-      if (!(await verifyCreator(request))) return json({ error: "Accès Créateur refusé." }, 401, origin);
+      if (!(await verifyCreator(request, firebaseProjectId))) return reply({ error: "Accès Créateur refusé." }, 401, origin);
       const parsed = await readJsonLimited(request, 16000);
-      if (parsed.tooLarge) return json({ error: "Modification trop volumineuse." }, 413, origin);
-      if (!parsed.ok) return json({ error: "Modification invalide." }, 400, origin);
+      if (parsed.tooLarge) return reply({ error: "Modification trop volumineuse." }, 413, origin);
+      if (!parsed.ok) return reply({ error: "Modification invalide." }, 400, origin);
       const body = parsed.value;
       const status = clean(body.status, 20);
       const adminNote = clean(body.adminNote, 500);
@@ -299,7 +303,7 @@ export default {
       const endDate = clean(body.endDate, 10);
       const validDate = value => { if (!value) return true; if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const date = new Date(value + "T00:00:00.000Z"); return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value; };
       if (!["new", "in_progress", "done", "refused"].includes(status)) {
-        return json({ error: "Statut non autorisé." }, 400, origin);
+        return reply({ error: "Statut non autorisé." }, 400, origin);
       }
       if (hasCampaignFields &&
           ((durationDays !== null && (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 365)) ||
@@ -307,13 +311,13 @@ export default {
           !["draft", "sent", "accepted", "refused"].includes(quoteStatus) ||
           !["pending", "received"].includes(paymentStatus) ||
           !validDate(startDate) || !validDate(endDate) || (startDate && endDate && endDate < startDate))) {
-        return json({ error: "Informations de campagne invalides." }, 400, origin);
+        return reply({ error: "Informations de campagne invalides." }, 400, origin);
       }
       try {
         const result = await env.DB.prepare(
           "UPDATE public_ad_requests SET status = ?, admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
         ).bind(status, adminNote || null, match[1]).run();
-        if (!result.meta || result.meta.changes < 1) return json({ error: "Demande introuvable." }, 404, origin);
+        if (!result.meta || result.meta.changes < 1) return reply({ error: "Demande introuvable." }, 404, origin);
         if (hasCampaignFields) {
           try {
             await ensureCampaignTable(env);
@@ -321,15 +325,15 @@ export default {
               "INSERT INTO public_ad_campaigns (request_id, duration_days, agreed_price_gnf, quote_status, payment_status, start_date, end_date, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(request_id) DO UPDATE SET duration_days=excluded.duration_days, agreed_price_gnf=excluded.agreed_price_gnf, quote_status=excluded.quote_status, payment_status=excluded.payment_status, start_date=excluded.start_date, end_date=excluded.end_date, updated_at=CURRENT_TIMESTAMP"
             ).bind(match[1], durationDays, agreedPrice, quoteStatus, paymentStatus, startDate || null, endDate || null).run();
           } catch (_) {
-            return json({ ok: true, saved: true, campaignWarning: true, message: "Le statut et la note sont enregistrés, mais les informations de campagne n'ont pas été mises à jour." }, 200, origin);
+            return reply({ ok: true, saved: true, campaignWarning: true, message: "Le statut et la note sont enregistrés, mais les informations de campagne n'ont pas été mises à jour." }, 200, origin);
           }
         }
-        return json({ ok: true, saved: true }, 200, origin);
+        return reply({ ok: true, saved: true }, 200, origin);
       } catch (_) {
-        return json({ error: "Le statut et la note n'ont pas pu être enregistrés." }, 500, origin);
+        return reply({ error: "Le statut et la note n'ont pas pu être enregistrés." }, 500, origin);
       }
     }
 
-    return json({ error: "Route introuvable." }, 404, origin);
+    return reply({ error: "Route introuvable." }, 404, origin);
   }
 };
