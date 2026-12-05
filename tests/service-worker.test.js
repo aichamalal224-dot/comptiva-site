@@ -52,7 +52,8 @@ async function runEvent(name, event) {
   await runEvent('install', install);
   assert.deepEqual(calls.addAll[0].items, [
     './', './index.html', './multi-store-model.js', './multi-store-app.js',
-    './manifest.webmanifest', './comptiva-icon.svg'
+    './manifest.webmanifest', './comptiva-icon.svg',
+    './comptiva-icon-180.png', './comptiva-icon-192.png', './comptiva-icon-512.png'
   ]);
   assert.equal(calls.skipped, true);
   assert.deepEqual(calls.firebaseFetches, [

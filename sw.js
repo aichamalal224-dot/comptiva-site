@@ -13,7 +13,10 @@ const APP_SHELL = [
   './multi-store-model.js',
   './multi-store-app.js',
   './manifest.webmanifest',
-  './comptiva-icon.svg'
+  './comptiva-icon.svg',
+  './comptiva-icon-180.png',
+  './comptiva-icon-192.png',
+  './comptiva-icon-512.png'
 ];
 
 self.addEventListener('install', event => {
@@ -88,7 +91,10 @@ self.addEventListener('fetch', event => {
     url.pathname.endsWith('/multi-store-model.js') ||
     url.pathname.endsWith('/multi-store-app.js') ||
     url.pathname.endsWith('/manifest.webmanifest') ||
-    url.pathname.endsWith('/comptiva-icon.svg');
+    url.pathname.endsWith('/comptiva-icon.svg') ||
+    url.pathname.endsWith('/comptiva-icon-180.png') ||
+    url.pathname.endsWith('/comptiva-icon-192.png') ||
+    url.pathname.endsWith('/comptiva-icon-512.png');
 
   if (!isAppAsset) return;
   event.respondWith(
