@@ -29,9 +29,15 @@ const worker = context.__worker;
   assert.equal(health.status, 200);
   assert.equal(health.headers.get('Access-Control-Allow-Origin'), testOrigin);
   const denied = await worker.fetch(new Request('https://worker.test/health', {
-    headers: { Origin: 'https://production.example' }
+    headers: { Origin: 'https://aichamalal224-dot.github.io' }
   }), env);
-  assert.equal(denied.status, 403);
+  assert.equal(denied.status, 403, 'The production site must not be accepted by the TEST Worker.');
+
+  const productionFallback = await worker.fetch(new Request('https://worker.production/health', {
+    headers: { Origin: 'https://aichamalal224-dot.github.io' }
+  }), {});
+  assert.equal(productionFallback.status, 200);
+  assert.equal(productionFallback.headers.get('Access-Control-Allow-Origin'), 'https://aichamalal224-dot.github.io');
   const preflight = await worker.fetch(new Request('https://worker.test/api/test', {
     method: 'OPTIONS', headers: { Origin: testOrigin }
   }), env);
