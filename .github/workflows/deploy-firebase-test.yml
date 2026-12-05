@@ -1,4 +1,3 @@
-
 name: Déployer COMPTIVA sur Firebase TEST uniquement
 
 on:
@@ -62,12 +61,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          permissions="$(gcloud projects test-iam-permissions comptiva-test \
-            --permissions=serviceusage.services.get,serviceusage.services.list,serviceusage.services.enable \
-            --format='value(permissions)')"
-          echo "Permissions Service Usage retournées par Google Cloud :"
-          printf '%s\n' "$permissions"
-          if ! grep -q 'serviceusage.services.get' <<< "$permissions"; then
+          token="$(gcloud auth print-access-token)"
+          response="$(curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${token}" \
+            -H "Content-Type: application/json" \
+            "https://cloudresourcemanager.googleapis.com/v1/projects/comptiva-test:testIamPermissions" \
+            -d '{"permissions":["serviceusage.services.get","serviceusage.services.list","serviceusage.services.enable"]}')"
+          permissions="$(jq -r '.permissions[]?' <<< "$response")"
+          echo "Permissions Service Usage effectivement accordées sur comptiva-test :"
+          if [[ -n "$permissions" ]]; then
+            printf '%s\n' "$permissions"
+          else
+            echo "(aucune des permissions demandées n'a été retournée)"
+          fi
+          if ! grep -Fxq 'serviceusage.services.get' <<< "$permissions"; then
             echo "::error::Le compte authentifié ne possède pas effectivement serviceusage.services.get sur comptiva-test."
             exit 1
           fi
