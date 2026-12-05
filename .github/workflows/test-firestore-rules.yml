@@ -29,6 +29,8 @@ jobs:
         run: npm run test:multi-store-model
       - name: Run service worker offline shell tests
         run: npm run test:service-worker
+      - name: Run Cloudflare Worker environment isolation tests
+        run: npm run test:cloudflare-worker
       - name: Run backup, restore and multi-device merge regression tests
         run: npm run test:backup-restore
       - name: Run customer credit ledger regression tests
