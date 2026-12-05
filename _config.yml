@@ -1,0 +1,16 @@
+# Site public COMPTIVA : ne publier que l'application et ses ressources nécessaires.
+# Les audits, règles internes, tests et configurations de déploiement restent hors du site Pages.
+exclude:
+  - ".firebaserc"
+  - ".github"
+  - "*.md"
+  - "*.txt"
+  - "cloudflare-worker.js"
+  - "firebase.json"
+  - "firestore.indexes.json"
+  - "firestore.rules"
+  - "functions"
+  - "tests"
+  - "package.json"
+  - "wrangler.toml"
+  - "multi-store-model.test.js"
