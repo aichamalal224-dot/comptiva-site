@@ -143,7 +143,12 @@
 
   async function callComptivaTaskFunction(name,data){
     const token=await krediUser.getIdToken();
-    const response=await fetch('https://europe-west9-comptiva-6c3cb.cloudfunctions.net/'+name,{
+    const firebaseApp=window.firebase&&firebase.apps&&firebase.apps[0];
+    const projectId=firebaseApp&&firebaseApp.options&&firebaseApp.options.projectId;
+    if(!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId||''))
+      throw new Error('Projet Firebase non configuré pour les services patron/vendeur.');
+    const functionsUrl='https://europe-west9-'+projectId+'.cloudfunctions.net/'+name;
+    const response=await fetch(functionsUrl,{
       method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
       body:JSON.stringify({data})
     });
