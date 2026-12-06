@@ -198,3 +198,111 @@ export async function firestoreDocumentRequest(env, documentPath, options = {}) 
   }
   return data;
 }
+
+function firestoreDocumentName(env, documentPath) {
+  const segments = typeof documentPath === "string" ? documentPath.split("/") : [];
+  if (!segments.length || segments.length % 2 !== 0 ||
+      segments.some(segment => !segment || segment === "." || segment === ".." || /[?#]/.test(segment))) {
+    throw new Error("Chemin de document Firestore invalide.");
+  }
+  if (!env || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(env.FIREBASE_PROJECT_ID || "")) {
+    throw new Error("Projet Firebase invalide.");
+  }
+  return "projects/" + encodeURIComponent(env.FIREBASE_PROJECT_ID) +
+    "/databases/(default)/documents/" + segments.map(encodeURIComponent).join("/");
+}
+
+async function firestoreTransactionFetch(env, endpoint, body) {
+  const token = await getFirestoreAccessToken(env);
+  const url = "https://firestore.googleapis.com/v1/projects/" +
+    encodeURIComponent(env.FIREBASE_PROJECT_ID) + "/databases/(default)/documents:" + endpoint;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const status = response.status;
+    const code = data && data.error && data.error.status;
+    const error = new Error("Transaction Firestore refusée (HTTP " + status + ").");
+    error.status = status;
+    error.code = typeof code === "string" ? code : "UNKNOWN";
+    throw error;
+  }
+  return data;
+}
+
+/**
+ * Begin a Firestore read-write transaction. The returned transaction token is
+ * opaque and must remain server-side; never send it to the browser or logs.
+ */
+export async function beginFirestoreTransaction(env) {
+  const result = await firestoreTransactionFetch(env, "beginTransaction", { options: { readWrite: {} } });
+  if (!result || typeof result.transaction !== "string" || !result.transaction) {
+    throw new Error("Firestore n'a pas ouvert de transaction.");
+  }
+  return result.transaction;
+}
+
+/** Read a document as part of an open Firestore transaction. */
+export async function getFirestoreDocumentInTransaction(env, documentPath, transaction) {
+  if (typeof transaction !== "string" || !transaction || transaction.length > 4096) {
+    throw new Error("Jeton de transaction Firestore invalide.");
+  }
+  const name = firestoreDocumentName(env, documentPath);
+  const token = await getFirestoreAccessToken(env);
+  const query = new URLSearchParams({ transaction });
+  const response = await fetch("https://firestore.googleapis.com/v1/" + name + "?" + query.toString(), {
+    method: "GET",
+    headers: { Authorization: "Bearer " + token }
+  });
+  const data = await response.json().catch(() => null);
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const error = new Error("Lecture transactionnelle Firestore refusée (HTTP " + response.status + ").");
+    error.status = response.status;
+    error.code = data && data.error && data.error.status || "UNKNOWN";
+    throw error;
+  }
+  return data;
+}
+
+/**
+ * Commit a bounded atomic set of Firestore writes. Supported operations are
+ * create (must not exist), update (explicit field mask), and delete.
+ * A failed/ABORTED commit is surfaced to the caller; business code must rerun
+ * its complete read/decision sequence before retrying, never replay stale writes.
+ */
+export async function commitFirestoreTransaction(env, transaction, operations) {
+  if (typeof transaction !== "string" || !transaction || transaction.length > 4096 ||
+      !Array.isArray(operations) || operations.length < 1 || operations.length > 500) {
+    throw new Error("Transaction ou opérations Firestore invalides.");
+  }
+  const writes = operations.map(operation => {
+    if (!operation || typeof operation !== "object") throw new Error("Écriture Firestore invalide.");
+    const name = firestoreDocumentName(env, operation.path);
+    if (operation.type === "create") {
+      if (!operation.fields || typeof operation.fields !== "object" || Array.isArray(operation.fields)) {
+        throw new Error("Document Firestore à créer invalide.");
+      }
+      return { update: { name, fields: operation.fields }, currentDocument: { exists: false } };
+    }
+    if (operation.type === "update") {
+      const mask = operation.updateMask;
+      if (!operation.fields || typeof operation.fields !== "object" || Array.isArray(operation.fields) ||
+          !Array.isArray(mask) || !mask.length || mask.length > 50 ||
+          mask.some(field => typeof field !== "string" ||
+            !/^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
+            !Object.prototype.hasOwnProperty.call(operation.fields, field.split(".")[0])) ||
+          new Set(mask).size !== mask.length) {
+        throw new Error("Masque de mise à jour transactionnelle invalide.");
+      }
+      return { update: { name, fields: operation.fields }, updateMask: { fieldPaths: mask } };
+    }
+    if (operation.type === "delete") return { delete: name };
+    throw new Error("Type d'écriture Firestore non autorisé.");
+  });
+  const result = await firestoreTransactionFetch(env, "commit", { transaction, writes });
+  return result;
+}
