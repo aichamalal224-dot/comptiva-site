@@ -260,3 +260,26 @@ test("Firestore collection query: refuse chemins et paramètres dangereux avant 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Firestore collection query: applique les plafonds des filtres IN et NOT_IN avant le réseau", async () => {
+  const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => { networkCalls += 1; throw new Error("Unexpected network access"); };
+  const values = count => ({ arrayValue: { values: Array.from({ length: count }, (_, index) => ({ stringValue: "v-" + index })) } });
+  try {
+    await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
+      where: { fieldPath: "status", op: "IN", value: values(31) }
+    }), /Filtre de requête/);
+    await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
+      where: { fieldPath: "status", op: "NOT_IN", value: values(11) }
+    }), /Filtre de requête/);
+    await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
+      where: { fieldPath: "status", op: "ARRAY_CONTAINS_ANY", value: values(31) }
+    }), /Filtre de requête/);
+    assert.equal(networkCalls, 0, "Invalid disjunctive filter sizes must be rejected before network access");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
