@@ -909,7 +909,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
 exports.setMerchantMultiStoreEntitlement = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid !== CREATOR_UID) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  if (!isCreatorAuth(request.auth)) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
   const { merchantUid, enabled } = request.data || {};
   if (!safeId(merchantUid) || typeof enabled !== 'boolean') {
     fail('invalid-argument', 'Commerçant ou autorisation multi-magasins invalide.');
