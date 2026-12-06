@@ -169,7 +169,7 @@ export async function firestoreDocumentRequest(env, documentPath, options = {}) 
     if (!Array.isArray(updateMask) || !updateMask.length ||
         updateMask.length > 50 ||
         updateMask.some(field => typeof field !== "string" ||
-          !/^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
+          !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
           !Object.prototype.hasOwnProperty.call(options.body, field.split(".")[0])) ||
         new Set(updateMask).size !== updateMask.length) {
       throw new Error("Masque de mise à jour Firestore invalide.");
