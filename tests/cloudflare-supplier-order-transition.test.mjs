@@ -60,3 +60,9 @@ test("supplier transition requires a reason for refusal",async()=>{
   const response=await handler(request({...body,status:"supplier_refused",reason:"  "}),env);
   assert.equal(response.status,400);
 });
+
+test("supplier transition refuses non-TEST environments",async()=>{
+  const handler=createComptivaSupplierTransitionHandler();
+  const response=await handler(request(body),{COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva"});
+  assert.equal(response.status,503);
+});
