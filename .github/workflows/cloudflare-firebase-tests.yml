@@ -6,6 +6,7 @@ on:
     paths:
       - "cloudflare-firebase.mjs"
       - "cloudflare-authorization.mjs"
+      - "cloudflare-request-auth.mjs"
       - "cloudflare-worker.js"
       - "tests/cloudflare-*.mjs"
       - "tests/cloudflare-worker-config.test.js"
