@@ -14,10 +14,6 @@ on:
       - "tests/cloudflare-worker-config.test.js"
       - "package.json"
       - ".github/workflows/cloudflare-firebase-tests.yml"
-  push:
-    branches:
-      - "test/cloudflare-firebase-foundation"
-
 permissions:
   contents: read
 
