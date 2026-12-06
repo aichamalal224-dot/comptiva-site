@@ -959,6 +959,26 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       uid: ownerUid, status: 'paid',
       paidUntil: Timestamp.fromMillis(Date.now() - 1000)
     });
+    const expiredStore = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const expiredProduct = expiredStore.collection('products').doc('expired-subscription-product');
+    await expiredProduct.set({
+      organizationId: orgId, storeId: 'store-a', productId: 'expired-subscription-product',
+      name: 'Produit test abonnement expiré', quantity: 3, salePrice: 1000, purchasePrice: 700
+    });
+    await login(sellerAUid);
+    await assert.rejects(
+      callable('recordStoreSale')({
+        orgId, storeId: 'store-a', saleId: 'expired-subscription-sale',
+        idempotencyKey: 'expired-subscription-sale-key',
+        productId: 'expired-subscription-product', quantity: 1,
+        method: 'Espèces', cashAmount: 1000, mobileAmount: 0
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+    assert.equal((await expiredProduct.get()).data().quantity, 3,
+      'Un vendeur ne peut pas diminuer le stock après expiration de l’abonnement du patron.');
+    assert.equal((await expiredStore.collection('sales').doc('expired-subscription-sale').get()).exists, false);
+    await expiredProduct.delete();
     await login(ownerUid);
     await assert.rejects(
       callable('createPatronTask')({
