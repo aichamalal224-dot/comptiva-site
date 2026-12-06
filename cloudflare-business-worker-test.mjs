@@ -15,6 +15,7 @@ import { createComptivaReadOnlyStoreOperations } from "./cloudflare-store-read.m
 import { createComptivaStoreWriteOperations } from "./cloudflare-store-write.mjs";
 import { handleComptivaPaymentRequest } from "./cloudflare-payment-request.mjs";
 import { handleComptivaPaymentReview } from "./cloudflare-payment-review.mjs";
+import { handleComptivaStartTrial, handleComptivaSetMultiStoreEntitlement } from "./cloudflare-subscriptions.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -74,6 +75,26 @@ export default {
     }
 
     const url = new URL(request.url);
+    if (url.pathname === "/api/subscriptions/start-trial") {
+      const trialResponse = await handleComptivaStartTrial(request, env);
+      const headers = new Headers(trialResponse.headers);
+      if (origin && allowedOrigin && origin === allowedOrigin) {
+        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+        headers.set("Vary", "Origin");
+      }
+      headers.set("X-Content-Type-Options", "nosniff");
+      return new Response(trialResponse.body, { status: trialResponse.status, statusText: trialResponse.statusText, headers });
+    }
+    if (url.pathname === "/api/admin/subscriptions/multi-store-entitlement") {
+      const entitlementResponse = await handleComptivaSetMultiStoreEntitlement(request, env);
+      const headers = new Headers(entitlementResponse.headers);
+      if (origin && allowedOrigin && origin === allowedOrigin) {
+        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+        headers.set("Vary", "Origin");
+      }
+      headers.set("X-Content-Type-Options", "nosniff");
+      return new Response(entitlementResponse.body, { status: entitlementResponse.status, statusText: entitlementResponse.statusText, headers });
+    }
     if (url.pathname === "/api/admin/payment-requests/review") {
       const reviewResponse = await handleComptivaPaymentReview(request, env);
       const headers = new Headers(reviewResponse.headers);
@@ -99,7 +120,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement"]
       }, 200, origin, allowedOrigin);
     }
 
