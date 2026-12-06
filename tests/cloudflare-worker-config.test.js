@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { generateKeyPairSync, sign, webcrypto } = require('node:crypto');
 
 const source = fs.readFileSync('cloudflare-worker.js', 'utf8');
 const wrangler = fs.readFileSync('wrangler.toml', 'utf8');
@@ -14,10 +15,16 @@ assert.match(source, /mamadoumalald214@gmail\.com/);
 assert.match(wrangler, /database_id\s*=\s*"212f29f7-5169-4a5c-ac8a-f82528fb7305"/,
   'The existing Wrangler config is the production D1 binding; do not reuse it for TEST.');
 
-const executable = source.replace('export default {', 'globalThis.__worker = {');
-const context = { Response, URL, TextEncoder, TextDecoder, Request, Headers, atob, fetch };
+let mockedFetch = fetch;
+const executable = source.replace('export default {',
+  'globalThis.__verifyCreator = verifyCreator;\\nglobalThis.__worker = {');
+const context = {
+  Response, URL, TextEncoder, TextDecoder, Request, Headers, atob, btoa,
+  URLSearchParams, crypto: webcrypto, fetch: (...args) => mockedFetch(...args)
+};
 vm.runInNewContext(executable, context);
 const worker = context.__worker;
+const verifyCreator = context.__verifyCreator;
 (async () => {
   const testOrigin = 'https://comptiva-test.example';
   const env = {
@@ -45,6 +52,39 @@ const worker = context.__worker;
   }), env);
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), testOrigin);
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const publicJwk = publicKey.export({ format: 'jwk' });
+  publicJwk.kid = 'worker-test-key';
+  publicJwk.use = 'sig';
+  publicJwk.alg = 'RS256';
+  mockedFetch = async () => new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
+  const now = Math.floor(Date.now() / 1000);
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const signedToken = claims => {
+    const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'worker-test-key' });
+    const payload = encode({
+      aud: 'comptiva-test', iss: 'https://securetoken.google.com/comptiva-test',
+      sub: 'email-creator-uid', email: 'mamadoumalald214@gmail.com',
+      email_verified: true, iat: now, auth_time: now, exp: now + 3600, ...claims
+    });
+    const input = header + '.' + payload;
+    return input + '.' + sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url');
+  };
+  const creatorRequest = claims => new Request('https://worker.test/admin', {
+    headers: { Authorization: 'Bearer ' + signedToken(claims) }
+  });
+  assert.equal(await verifyCreator(creatorRequest({}), 'comptiva-test', 'legacy-creator'), true,
+    'A verified, allowlisted Creator email must be accepted.');
+  assert.equal(await verifyCreator(creatorRequest({ email_verified: false }), 'comptiva-test', 'legacy-creator'), false,
+    'An unverified Creator email must be rejected.');
+  assert.equal(await verifyCreator(creatorRequest({ email: 'impostor@example.com' }), 'comptiva-test', 'legacy-creator'), false,
+    'A different email must be rejected.');
+  assert.equal(await verifyCreator(creatorRequest({ auth_time: now + 120 }), 'comptiva-test', 'legacy-creator'), false,
+    'A future authentication time must be rejected.');
+  assert.equal(await verifyCreator(creatorRequest({ exp: now - 1 }), 'comptiva-test', 'legacy-creator'), false,
+    'An expired token must be rejected.');
+  assert.equal(await verifyCreator(creatorRequest({ sub: 'legacy-creator', email_verified: false }), 'comptiva-test', 'legacy-creator'), true,
+    'The explicitly configured legacy Creator UID remains accepted during transition.');
   const invalid = await worker.fetch(new Request('https://worker.test/health', {
     headers: { Origin: testOrigin }
   }), { ...env, FIREBASE_PROJECT_ID: 'invalid project id' });
