@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { firestoreDocumentRequest } from "../cloudflare-firebase.mjs";
 import { verifyFirebaseIdToken, authenticateFirebaseRequest, firestoreDocumentRequest } from "../cloudflare-firebase.mjs";
 
 const projectId = "comptiva-test";
