@@ -202,3 +202,50 @@ test("transfer product catalog refuses sellers and mismatched access before quer
   }, query), /patron/);
   assert.equal(queried, false);
 });
+
+
+test("open debts explicitly signals when the 100-document query cap may hide more debts", async () => {
+  const query = async (_env, _path, options) => {
+    assert.equal(options.limit, 100);
+    return Array.from({ length: 100 }, (_, index) =>
+      doc("debt-" + index, {
+        organizationId: orgId, storeId, clientId: "client-" + index,
+        amount: 1000, paidAmount: 0, remaining: 1000, status: "unpaid"
+      })
+    );
+  };
+  const result = await getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query);
+  assert.equal(result.debts.length, 100);
+  assert.equal(result.truncated, true);
+});
+
+test("incoming transfers explicitly signals when the 100-document query cap may hide more transfers", async () => {
+  const query = async (_env, _path, options) => {
+    assert.equal(options.limit, 100);
+    return Array.from({ length: 100 }, (_, index) =>
+      doc("transfer-" + index, {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "product-" + index, quantity: 2, accountedQuantity: 0, status: "in_transit"
+      })
+    );
+  };
+  const result = await getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query);
+  assert.equal(result.transfers.length, 100);
+  assert.equal(result.truncated, true);
+});
+
+test("transfer product catalog explicitly signals when the 100-document query cap may hide more products", async () => {
+  const query = async (_env, _path, options) => {
+    assert.equal(options.limit, 100);
+    return Array.from({ length: 100 }, (_, index) =>
+      doc("product-" + index, {
+        organizationId: orgId, storeId, name: "Product " + index, quantity: 1
+      })
+    );
+  };
+  const result = await getStoreTransferProductsReadOnly(
+    env, { orgId, storeId, access: { role: "owner", orgId, storeId } }, query
+  );
+  assert.equal(result.products.length, 100);
+  assert.equal(result.truncated, true);
+});
