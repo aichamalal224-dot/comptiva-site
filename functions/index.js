@@ -5,17 +5,11 @@ const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
+const { isCreatorAuth } = require('./creator-auth');
 
 initializeApp();
 const db = getFirestore();
 const REGION = 'europe-west9';
-const CREATOR_UID = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2'; // Ancien compte conservé pendant la transition.
-const CREATOR_EMAIL = 'mamadoumalald214@gmail.com';
-function isCreatorAuth(auth) {
-  return !!(auth && (auth.uid === CREATOR_UID ||
-    (auth.token && auth.token.email_verified === true &&
-     String(auth.token.email || '').trim().toLowerCase() === CREATOR_EMAIL)));
-}
 const nowIso = () => new Date().toISOString();
 const snapshotVersion = snapshot => snapshot.updateTime.seconds + ':' + snapshot.updateTime.nanoseconds;
 const fail = (code, message) => { throw new HttpsError(code, message); };
