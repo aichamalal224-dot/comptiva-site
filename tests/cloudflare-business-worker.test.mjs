@@ -62,6 +62,7 @@ test("OPTIONS requires the configured TEST origin", async () => {
     method: "OPTIONS", headers: { Origin: env.COMPTIVA_ALLOWED_ORIGIN }
   }), env);
   assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("Access-Control-Allow-Methods"), "GET, POST, OPTIONS");
   const denied = await worker.fetch(new Request("https://worker.test/api/stores/org-1/store-1/sale-catalog", {
     method: "OPTIONS", headers: { Origin: "https://aichamalal224-dot.github.io" }
   }), env);
