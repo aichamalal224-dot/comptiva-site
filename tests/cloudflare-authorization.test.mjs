@@ -52,6 +52,14 @@ test("verified Creator identity cannot enter merchant or store authorization", a
   await assert.rejects(auth.requireOrganizationStore({
     principal: creator, orgId: "org-1", storeId: "store-a", action: "sales:create"
   }), /Créateur/);
+
+  const legacyCreator = { uid: "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2", claims: {
+    sub: "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2", email_verified: false
+  } };
+  await assert.rejects(auth.requireMerchant(legacyCreator), /Créateur/);
+  await assert.rejects(auth.requireOrganizationStore({
+    principal: legacyCreator, orgId: "org-1", storeId: "store-a", action: "sales:create"
+  }), /Créateur/);
   assert.equal(reads.length, 0);
 });
 
