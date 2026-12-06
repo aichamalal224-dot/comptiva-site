@@ -17,7 +17,7 @@ assert.match(wrangler, /database_id\s*=\s*"212f29f7-5169-4a5c-ac8a-f82528fb7305"
 
 let mockedFetch = fetch;
 const executable = source.replace('export default {',
-  'globalThis.__verifyCreator = verifyCreator;\\nglobalThis.__worker = {');
+  'globalThis.__verifyCreator = verifyCreator;\nglobalThis.__worker = {');
 const context = {
   Response, URL, TextEncoder, TextDecoder, Request, Headers, atob, btoa,
   URLSearchParams, crypto: webcrypto, fetch: (...args) => mockedFetch(...args)
