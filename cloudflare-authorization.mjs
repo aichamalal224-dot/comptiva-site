@@ -47,7 +47,7 @@ function authenticatedUid(principal) {
   }
   const email = typeof principal.claims.email === "string"
     ? principal.claims.email.trim().toLowerCase() : "";
-  if (uid === CREATOR_UID || (principal.claims.email_verified === true && email === CREATOR_EMAIL)) {
+  if (principal.uid === CREATOR_UID || (principal.claims.email_verified === true && email === CREATOR_EMAIL)) {
     throw new Error("Le compte Créateur ne peut pas accéder à l'espace commerçant.");
   }
   return principal.uid;
