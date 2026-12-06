@@ -786,11 +786,14 @@ exports.dispatchStockTransfer = onCall({ region: REGION }, async function(reques
 });
 
 exports.receiveStockTransfer = onCall({ region: REGION }, async function(request) {
-  const { orgId, transferId, idempotencyKey, acceptedQuantity, refusedQuantity=0, damagedQuantity=0 } = request.data || {};
-  if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de réception invalide.');
+  const { orgId, toStoreId, transferId, idempotencyKey, acceptedQuantity, refusedQuantity=0, damagedQuantity=0 } = request.data || {};
+  if (!safeId(orgId) || !safeId(toStoreId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de réception invalide.');
+  // Vérifier l'accès au magasin destinataire avant toute lecture du transfert.
+  const actor=await actorFor.call(request,orgId,toStoreId,'transfers:receive');
   const transferRef=db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
   const snap=await transferRef.get(); if(!snap.exists) fail('not-found','Transfert introuvable.');
-  const t=snap.data(), actor=await actorFor.call(request,orgId,t.toStoreId,'transfers:receive');
+  const t=snap.data();
+  if (t.toStoreId !== toStoreId) fail('permission-denied','Accès à ce transfert refusé.');
   const a=quantity(acceptedQuantity), r=quantity(refusedQuantity), d=quantity(damagedQuantity);
   const total=a+r+d;
   if(total<=0 || !Number.isSafeInteger(total)) fail('invalid-argument','Répartition des quantités invalide.');
