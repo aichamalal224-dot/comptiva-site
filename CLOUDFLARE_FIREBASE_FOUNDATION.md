@@ -6,7 +6,9 @@ Cette branche prépare et vérifie les briques techniques isolément. Elle conti
 - `cloudflare-firebase.mjs`: vérification cryptographique des Firebase ID tokens, échange OAuth du compte de service et transport REST pour les documents Firestore.
 - `tests/cloudflare-firebase.test.mjs`: tests unitaires avec une clé RSA de test générée localement, y compris les refus de chemins et de masques PATCH invalides.
 - `tests/cloudflare-worker-config.test.js`: vérification cryptographique du compte Créateur avec des jetons de test valides, non vérifiés, expirés et mal formés.
-- `tests/patron-tasks.integration.test.js`: vérification du refus de l'accès Créateur avant vérification de l'adresse, puis après vérification Firebase.
+- `functions/creator-auth.js`: règle d'identité partagée par les fonctions Cloud Functions.
+- `functions/creator-auth.test.js`: tests unitaires des UID historiques, de l'adresse exacte vérifiée, des adresses non vérifiées et des identités incomplètes.
+- `tests/patron-tasks.integration.test.js`: intégration émulateur pour l'accès Créateur par adresse vérifiée, l'isolation des boutiques, les abonnements expirés, les commandes et l'assistance.
 
 ## Secrets requis plus tard (NE PAS ajouter au dépôt)
 - `FIREBASE_PROJECT_ID`: identifiant du projet de test.
