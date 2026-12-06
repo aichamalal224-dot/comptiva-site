@@ -57,7 +57,10 @@ export async function dispatchComptivaStoreRequest(
       storeId
     });
     return result instanceof Response ? result : json({ ok: true, data: result ?? null }, 200);
-  } catch (_) {
+  } catch (error) {
+    if (error && error.code === "permission-denied") {
+      return json({ error: "Accès refusé." }, 403);
+    }
     return json({ error: "Opération impossible pour le moment." }, 500);
   }
 }
