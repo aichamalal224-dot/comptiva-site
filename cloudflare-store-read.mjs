@@ -117,9 +117,11 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
   const transfers = docs.map(document => {
     const transferId = documentId(document);
     const t = readFields(document);
+    const accountedQuantity = t && t.accountedQuantity === undefined ? 0 : t && t.accountedQuantity;
     if (!safeId(transferId) || !t || t.organizationId !== orgId || t.toStoreId !== storeId ||
         !safeId(t.fromStoreId) || !safeId(t.productId) ||
-        !nonNegativeQty(t.quantity) || !nonNegativeQty(t.accountedQuantity || 0) ||
+        !nonNegativeQty(t.quantity) || t.quantity <= 0 ||
+        !nonNegativeQty(accountedQuantity) || accountedQuantity > t.quantity ||
         !["in_transit", "partially_received"].includes(t.status)) return null;
     const product = t.productSnapshot && typeof t.productSnapshot === "object" ? t.productSnapshot : {};
     return {
@@ -128,7 +130,7 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
       productId: t.productId,
       productName: typeof product.name === "string" ? product.name : t.productId,
       quantity: t.quantity,
-      accountedQuantity: t.accountedQuantity || 0,
+      accountedQuantity,
       status: t.status
     };
   }).filter(Boolean);
