@@ -288,7 +288,7 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
       if (!Array.isArray(transforms) || transforms.length > 20 ||
           transforms.some(transform => !transform || typeof transform !== "object" ||
             typeof transform.fieldPath !== "string" ||
-            !/^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(transform.fieldPath))) {
+            !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(transform.fieldPath))) {
         throw new Error("Transformations Firestore invalides.");
       }
       updateTransforms = transforms.map(transform => {
@@ -317,7 +317,7 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
       if (!operation.fields || typeof operation.fields !== "object" || Array.isArray(operation.fields) ||
           !Array.isArray(mask) || !mask.length || mask.length > 50 ||
           mask.some(field => typeof field !== "string" ||
-            !/^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
+            !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
             !Object.prototype.hasOwnProperty.call(operation.fields, field.split(".")[0])) ||
           new Set(mask).size !== mask.length) {
         throw new Error("Masque de mise à jour transactionnelle invalide.");
@@ -337,7 +337,7 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
 
 function validateFirestoreFieldPath(fieldPath) {
   return typeof fieldPath === "string" &&
-    /^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(fieldPath);
+    /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(fieldPath);
 }
 
 function validateFirestoreValue(value, depth = 0) {
@@ -350,7 +350,7 @@ function validateFirestoreValue(value, depth = 0) {
     return key === "nullValue" ? item === null || item === "NULL_VALUE" :
       key === "booleanValue" ? typeof item === "boolean" :
       key === "doubleValue" ? typeof item === "number" && Number.isFinite(item) :
-      key === "integerValue" ? typeof item === "string" && /^-?\\d+$/.test(item) :
+      key === "integerValue" ? typeof item === "string" && /^-?\d+$/.test(item) :
       key === "stringValue" || key === "timestampValue" || key === "referenceValue" || key === "bytesValue" ? typeof item === "string" :
       key === "geoPointValue" && item && Number.isFinite(item.latitude) && Number.isFinite(item.longitude);
   }
