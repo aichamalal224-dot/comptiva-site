@@ -1628,3 +1628,80 @@ exports.processSubscriptionReminders = onSchedule({
   }
   console.log('[COMPTIVA] Subscription reminders processed', { scanned, created });
 });
+
+
+// Assistance COMPTIVA : toutes les lectures et écritures passent par ces callables.
+// Les règles Firestore interdisent l'accès direct aux tickets et aux messages.
+const supportStatusLabel = status => status === 'answered' ? 'Répondu' : status === 'resolved' ? 'Résolu' : 'En cours';
+exports.sendSupportMessage = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  const data = request.data || {};
+  const body = typeof data.body === 'string' ? data.body.trim() : '';
+  if (!body || body.length > 3000) fail('invalid-argument', 'Le message doit contenir entre 1 et 3 000 caractères.');
+  const ticketId = typeof data.ticketId === 'string' ? data.ticketId : '';
+  const isCreator = uid === CREATOR_UID;
+  if (!ticketId) {
+    if (isCreator) fail('permission-denied', 'Le Créateur ne peut pas ouvrir une demande commerçant.');
+    const subject = typeof data.subject === 'string' ? data.subject.trim() : '';
+    const category = typeof data.category === 'string' ? data.category.trim() : '';
+    if (!subject || subject.length > 120 || !category || category.length > 80) fail('invalid-argument', 'Titre ou catégorie invalide.');
+    const directory = await db.collection('merchantDirectory').doc(uid).get();
+    if (!directory.exists || (directory.data() || {}).uid !== uid) fail('failed-precondition', 'Compte commerçant introuvable.');
+    const ticketRef = db.collection('supportTickets').doc();
+    const messageRef = ticketRef.collection('messages').doc();
+    const merchant = directory.data() || {};
+    const batch = db.batch();
+    batch.create(ticketRef, { merchantUid: uid, merchantEmail: merchant.email || request.auth.token.email || '',
+      merchantName: merchant.displayName || '', subject, category, status: 'open',
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), lastMessageAt: FieldValue.serverTimestamp() });
+    batch.create(messageRef, { authorUid: uid, authorRole: 'merchant', body,
+      createdAt: FieldValue.serverTimestamp() });
+    await batch.commit();
+    return { ok: true, ticketId: ticketRef.id };
+  }
+  if (!safeId(ticketId)) fail('invalid-argument', 'Identifiant de demande invalide.');
+  const ticketRef = db.collection('supportTickets').doc(ticketId);
+  const messageRef = ticketRef.collection('messages').doc();
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ticketRef);
+    if (!snap.exists) fail('not-found', 'Demande introuvable.');
+    const ticket = snap.data() || {};
+    if (!isCreator && ticket.merchantUid !== uid) fail('permission-denied', 'Cette demande ne vous appartient pas.');
+    tx.create(messageRef, { authorUid: uid, authorRole: isCreator ? 'creator' : 'merchant', body,
+      createdAt: FieldValue.serverTimestamp() });
+    tx.update(ticketRef, { status: isCreator ? 'answered' : 'open',
+      updatedAt: FieldValue.serverTimestamp(), lastMessageAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, ticketId };
+});
+exports.getSupportTickets = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  let query = db.collection('supportTickets');
+  if (uid !== CREATOR_UID) query = query.where('merchantUid', '==', uid);
+  const snap = await query.orderBy('updatedAt', 'desc').limit(100).get();
+  return { ok: true, tickets: snap.docs.map(doc => {
+    const d = doc.data() || {};
+    const time = d.updatedAt && typeof d.updatedAt.toMillis === 'function' ? d.updatedAt.toMillis() : null;
+    return { id: doc.id, subject: d.subject || '', category: d.category || '',
+      status: d.status || 'open', statusLabel: supportStatusLabel(d.status),
+      merchantUid: d.merchantUid || '', merchantEmail: d.merchantEmail || '',
+      updatedAt: time ? new Date(time).toLocaleString('fr-FR') : '' };
+  }) };
+});
+exports.getSupportConversation = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  const ticketId = request.data && request.data.ticketId;
+  if (!safeId(ticketId)) fail('invalid-argument', 'Identifiant de demande invalide.');
+  const ticket = await db.collection('supportTickets').doc(ticketId).get();
+  if (!ticket.exists) fail('not-found', 'Demande introuvable.');
+  if (uid !== CREATOR_UID && ticket.data().merchantUid !== uid) fail('permission-denied', 'Cette conversation est privée.');
+  const snap = await ticket.ref.collection('messages').orderBy('createdAt', 'asc').limit(200).get();
+  return { ok: true, messages: snap.docs.map(doc => {
+    const d = doc.data() || {}, ms = d.createdAt && typeof d.createdAt.toMillis === 'function' ? d.createdAt.toMillis() : null;
+    return { authorRole: d.authorRole === 'creator' ? 'creator' : 'merchant', body: d.body || '',
+      createdAt: ms ? new Date(ms).toLocaleString('fr-FR') : '' };
+  }) };
+});
