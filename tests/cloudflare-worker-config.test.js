@@ -9,6 +9,8 @@ assert.match(source, /env\.FIREBASE_PROJECT_ID/);
 assert.match(source, /env\.COMPTIVA_CREATOR_UID/);
 assert.match(source, /claims\.aud !== firebaseProjectId/);
 assert.match(source, /claims\.sub !== creatorUid/);
+assert.match(source, /claims\.email_verified === true/);
+assert.match(source, /mamadoumalald214@gmail\.com/);
 assert.match(wrangler, /database_id\s*=\s*"212f29f7-5169-4a5c-ac8a-f82528fb7305"/,
   'The existing Wrangler config is the production D1 binding; do not reuse it for TEST.');
 
