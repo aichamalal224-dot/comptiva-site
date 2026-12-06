@@ -177,7 +177,7 @@ export async function firestoreDocumentRequest(env, documentPath, options = {}) 
   }
   const token = await getFirestoreAccessToken(env);
   const encodedPath = segments.map(encodeURIComponent).join("/");
-  const url = "https://firestore.googleapis.com/v1/projects/" +
+  let url = "https://firestore.googleapis.com/v1/projects/" +
     encodeURIComponent(env.FIREBASE_PROJECT_ID) + "/databases/(default)/documents/" + encodedPath;
   if (method === "PATCH") {
     const query = new URLSearchParams();
