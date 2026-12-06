@@ -39,6 +39,7 @@ test("seller presence rejects forged UID, role and extra client-controlled field
     { online: true, uid: "victim" },
     { online: true, role: "owner" },
     { online: "yes" },
+    { online: true, padding: "x".repeat(2000) },
     null
   ]) {
     await assert.rejects(operation.execute({
