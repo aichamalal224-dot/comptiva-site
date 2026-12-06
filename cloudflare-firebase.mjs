@@ -402,6 +402,13 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
     if (!filters.length || filters.length > 5 || !filters.every(validFilter)) {
       throw new Error("Filtre de requête Firestore invalide.");
     }
+    const disjunctionCount = filters.reduce((count, where) => {
+      if (!["IN", "ARRAY_CONTAINS_ANY"].includes(where.op)) return count;
+      return count * where.value.arrayValue.values.length;
+    }, 1);
+    if (disjunctionCount > 30) {
+      throw new Error("Requête Firestore trop complexe : maximum 30 disjonctions.");
+    }
     const fieldFilters = filters.map(where => ({ fieldFilter: {
       field: { fieldPath: where.fieldPath }, op: where.op, value: where.value
     } }));
