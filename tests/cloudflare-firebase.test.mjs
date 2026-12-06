@@ -130,7 +130,7 @@ test("Firestore REST transactions: begin, read in transaction and atomic commit"
     assert.equal(document.fields.status.stringValue, "active");
     const result = await commitFirestoreTransaction(env, transaction, [
       { type: "create", path: "organizations/org-1/transfers/transfer-1", fields: { status: { stringValue: "pending" } }, transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] },
-      { type: "update", path: "organizations/org-1/stores/store-a", fields: { status: { stringValue: "active" } }, updateMask: ["status"], transforms: [{ fieldPath: "stockVersion", increment: { integerValue: "1" } }] },
+      { type: "update", path: "organizations/org-1/stores/store-a", fields: { status: { stringValue: "active" } }, updateMask: ["status"], deleteFields: ["trialStart", "trialEnd"], transforms: [{ fieldPath: "stockVersion", increment: { integerValue: "1" } }] },
       { type: "delete", path: "organizations/org-1/idempotency/old-key" }
     ]);
     assert.equal(result.commitTime, "2026-12-06T12:00:00Z");
@@ -142,7 +142,7 @@ test("Firestore REST transactions: begin, read in transaction and atomic commit"
     assert.equal(body.writes.length, 3);
     assert.deepEqual(body.writes[0].currentDocument, { exists: false });
     assert.deepEqual(body.writes[0].updateTransforms, [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]);
-    assert.deepEqual(body.writes[1].updateMask.fieldPaths, ["status"]);
+    assert.deepEqual(body.writes[1].updateMask.fieldPaths, ["status", "trialStart", "trialEnd"]);
     assert.deepEqual(body.writes[1].updateTransforms, [{ fieldPath: "stockVersion", increment: { integerValue: "1" } }]);
     assert.equal(body.writes[2].delete.endsWith("/idempotency/old-key"), true);
   } finally {
