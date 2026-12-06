@@ -387,9 +387,17 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   const structuredQuery = { from: [{ collectionId: segments[segments.length - 1] }] };
   if (options.where !== undefined) {
     const operators = ["EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "ARRAY_CONTAINS", "IN", "ARRAY_CONTAINS_ANY", "NOT_EQUAL", "NOT_IN"];
-    const validFilter = where => !!where && typeof where === "object" && !Array.isArray(where) &&
-      validateFirestoreFieldPath(where.fieldPath) && operators.includes(where.op) &&
-      validateFirestoreValue(where.value);
+    const validFilter = where => {
+      if (!where || typeof where !== "object" || Array.isArray(where) ||
+          !validateFirestoreFieldPath(where.fieldPath) || !operators.includes(where.op) ||
+          !validateFirestoreValue(where.value)) return false;
+      if (["IN", "ARRAY_CONTAINS_ANY", "NOT_IN"].includes(where.op)) {
+        const values = where.value.arrayValue && where.value.arrayValue.values;
+        const maxValues = where.op === "NOT_IN" ? 10 : 30;
+        if (!Array.isArray(values) || values.length < 1 || values.length > maxValues) return false;
+      }
+      return true;
+    };
     const filters = Array.isArray(options.where) ? options.where : [options.where];
     if (!filters.length || filters.length > 5 || !filters.every(validFilter)) {
       throw new Error("Filtre de requête Firestore invalide.");
