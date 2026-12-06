@@ -9,7 +9,7 @@ const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
 initializeApp();
 const db = getFirestore();
 const REGION = 'europe-west9';
-const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
+const CREATOR_UID = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
 const nowIso = () => new Date().toISOString();
 const snapshotVersion = snapshot => snapshot.updateTime.seconds + ':' + snapshot.updateTime.nanoseconds;
 const fail = (code, message) => { throw new HttpsError(code, message); };
