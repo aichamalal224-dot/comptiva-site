@@ -51,7 +51,7 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
 
 export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 100 });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 200 });
   const debts = docs.map(document => {
     const debtId = documentId(document);
     const d = readFields(document);
@@ -71,7 +71,7 @@ export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query =
       status: d.status || (paid ? "partial" : "unpaid")
     };
   }).filter(Boolean);
-  return { debts, truncated: docs.length === 100 };
+  return { debts, truncated: docs.length === 200 };
 }
 
 export function createComptivaReadOnlyStoreOperations(query = firestoreCollectionQuery) {
