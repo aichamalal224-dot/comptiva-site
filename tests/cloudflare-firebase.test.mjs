@@ -309,3 +309,22 @@ test("Firestore collection query: limite les disjonctions cumulées à 30 avant 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Firestore collection query: refuse les GeoPoints hors des limites géographiques", async () => {
+  const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => { networkCalls += 1; throw new Error("Unexpected network access"); };
+  try {
+    await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
+      where: { fieldPath: "location", op: "EQUAL", value: { geoPointValue: { latitude: 91, longitude: 0 } } }
+    }), /Filtre de requête/);
+    await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
+      where: { fieldPath: "location", op: "EQUAL", value: { geoPointValue: { latitude: 0, longitude: -181 } } }
+    }), /Filtre de requête/);
+    assert.equal(networkCalls, 0, "Out-of-range GeoPoints must be rejected before network access");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
