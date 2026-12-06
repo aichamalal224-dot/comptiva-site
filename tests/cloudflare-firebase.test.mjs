@@ -328,3 +328,66 @@ test("Firestore collection query: refuse les GeoPoints hors des limites géograp
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Firestore collection pagination: curseur HMAC lié à la collection et sans doublon", async () => {
+  const originalFetch = globalThis.fetch;
+  const serviceKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const privatePem = serviceKeys.privateKey.export({ type: "pkcs8", format: "pem" });
+  const env = {
+    FIREBASE_PROJECT_ID: projectId,
+    FIRESTORE_CURSOR_SECRET: "test-only-cursor-secret-with-at-least-32-characters",
+    FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      project_id: projectId,
+      client_email: "pagination-test@comptiva-test.iam.gserviceaccount.com",
+      private_key: privatePem
+    })
+  };
+  const requests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target === "https://oauth2.googleapis.com/token") {
+      return new Response(JSON.stringify({ access_token: "pagination-access-token", expires_in: 3600 }), { status: 200 });
+    }
+    const body = JSON.parse(options.body);
+    requests.push(body.structuredQuery);
+    if (body.structuredQuery.startAt) {
+      return new Response(JSON.stringify([
+        { document: { name: "projects/comptiva-test/databases/(default)/documents/organizations/org-1/stores/store-1/products/product-101" } }
+      ]), { status: 200 });
+    }
+    return new Response(JSON.stringify(Array.from({ length: 101 }, (_, index) => ({
+      document: {
+        name: "projects/comptiva-test/databases/(default)/documents/organizations/org-1/stores/store-1/products/product-" + String(index + 1).padStart(3, "0")
+      }
+    }))), { status: 200 });
+  };
+  try {
+    const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
+    const first = await firestoreCollectionQuery(env,
+      "organizations/org-1/stores/store-1/products", { limit: 100 });
+    assert.equal(first.length, 100);
+    assert.equal(typeof first.nextPageToken, "string");
+    assert.equal(requests[0].limit, 101);
+    assert.deepEqual(requests[0].orderBy, [
+      { field: { fieldPath: "__name__" }, direction: "ASCENDING" }
+    ]);
+
+    const second = await firestoreCollectionQuery(env,
+      "organizations/org-1/stores/store-1/products",
+      { limit: 100, pageToken: first.nextPageToken });
+    assert.equal(second.length, 1);
+    assert.equal(second[0].name.endsWith("/product-101"), true);
+    assert.equal(requests[1].startAt.before, false);
+    assert.equal(requests[1].startAt.values[0].referenceValue.endsWith("/product-100"), true);
+
+    await assert.rejects(() => firestoreCollectionQuery(env,
+      "organizations/org-1/stores/store-1/debts",
+      { limit: 100, pageToken: first.nextPageToken }), /incompatible|invalide/);
+    await assert.rejects(() => firestoreCollectionQuery({ ...env, FIRESTORE_CURSOR_SECRET: "different-secret-with-at-least-32-characters" },
+      "organizations/org-1/stores/store-1/products",
+      { limit: 100, pageToken: first.nextPageToken }), /Signature/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
