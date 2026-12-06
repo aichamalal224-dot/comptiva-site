@@ -11,6 +11,8 @@ Les données commerciales restent dans Firestore : **une base D1 métier distinc
 - Expose les opérations déjà portées et testées :
   - soumission et validation manuelle des demandes de paiement, avec activation d'abonnement atomique et audit Créateur ;
   - présence vendeur ;
+  - démarrage de l'essai de 14 jours côté serveur ;
+  - attribution/retrait du droit multi-magasins par le Créateur avec journal d'audit ;
   - catalogue de vente ;
   - dettes ouvertes ;
   - transferts entrants ;
@@ -28,6 +30,6 @@ Les données commerciales restent dans Firestore : **une base D1 métier distinc
 
 ## Limites fonctionnelles assumées
 
-Les routes TEST de demande et de validation manuelle de paiement, ainsi que la présence vendeur, sont portées et couvertes par les tests automatisés. Elles ne sont pas encore validées contre le vrai projet Firebase TEST. Les ventes, remboursements, écritures de stock, commandes, droits multi-magasins, migration historique et rappels planifiés restent fermés jusqu'au portage de leurs transactions, contrôles d'accès, idempotence et tests négatifs.
+Les routes TEST de demande et de validation manuelle de paiement, la présence vendeur, le démarrage de l'essai et le droit multi-magasins sont portés et couverts par les tests automatisés. Elles ne sont pas encore validées contre le vrai projet Firebase TEST. Les ventes, remboursements, écritures de stock, commandes, droits multi-magasins, migration historique et rappels planifiés restent fermés jusqu'au portage de leurs transactions, contrôles d'accès, idempotence et tests négatifs.
 
 Le Worker de production `cloudflare-worker.js`, son fichier `wrangler.toml`, sa base D1 et la branche `main` ne sont pas modifiés.
