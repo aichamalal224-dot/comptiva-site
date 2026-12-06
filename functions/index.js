@@ -702,16 +702,19 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
 });
 
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
-  const { orgId, transferId, idempotencyKey } = request.data || {};
-  if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) {
+  const { orgId, fromStoreId, transferId, idempotencyKey } = request.data || {};
+  if (!safeId(orgId) || !safeId(fromStoreId) || !safeId(transferId) || !safeId(idempotencyKey)) {
     fail('invalid-argument', 'Référence de transfert invalide.');
   }
-  const transferRef = db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
+  // Autoriser le magasin source avant de lire le document de transfert :
+  // un utilisateur d'une autre organisation ne peut pas sonder son existence.
+  const actor = await actorFor.call(request, orgId, fromStoreId, 'transfers:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut expédier un transfert.');
+  const transferRef = actor.orgRef.collection('transfers').doc(transferId);
   const first = await transferRef.get();
   if (!first.exists) fail('not-found', 'Transfert introuvable.');
   const initial = first.data() || {};
-  const actor = await actorFor.call(request, orgId, initial.fromStoreId, 'transfers:create');
-  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut expédier un transfert.');
+  if (initial.fromStoreId !== fromStoreId) fail('permission-denied', 'Accès à ce transfert refusé.');
   if (initial.idempotencyKey !== idempotencyKey || initial.organizationId !== orgId ||
       !safeId(initial.fromStoreId) || !safeId(initial.toStoreId) ||
       !safeId(initial.productId) || initial.fromStoreId === initial.toStoreId ||
