@@ -11,17 +11,25 @@ const env = { FIREBASE_PROJECT_ID: "comptiva-6c3cb" };
 const orgId = "org-1";
 const storeId = "store-1";
 
+function firestoreValue(value) {
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number" && Number.isInteger(value)) return { integerValue: String(value) };
+  if (typeof value === "number") return { doubleValue: value };
+  if (value === null) return { nullValue: null };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(firestoreValue) } };
+  if (value && typeof value === "object") {
+    return { mapValue: { fields: Object.fromEntries(
+      Object.entries(value).map(([key, nested]) => [key, firestoreValue(nested)])
+    ) } };
+  }
+  throw new TypeError("Unsupported test fixture value");
+}
+
 function doc(id, fields) {
   return {
     name: "projects/comptiva-6c3cb/databases/(default)/documents/organizations/org-1/stores/store-1/" + id,
-    fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => {
-      if (typeof value === "string") return [key, { stringValue: value }];
-      if (typeof value === "boolean") return [key, { booleanValue: value }];
-      if (typeof value === "number" && Number.isInteger(value)) return [key, { integerValue: String(value) }];
-      if (typeof value === "number") return [key, { doubleValue: value }];
-      if (value === null) return [key, { nullValue: null }];
-      return [key, { stringValue: String(value) }];
-    }))
+    fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, firestoreValue(value)]))
   };
 }
 
