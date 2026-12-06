@@ -628,7 +628,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const dispatch = callable('dispatchStockTransfer');
     const receive = callable('receiveStockTransfer');
     await create({
-      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key',
+      orgId, fromStoreId: 'store-a', transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key',
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'new-store-product', quantity: 3
     });
     await dispatch({
@@ -925,7 +925,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'seller-transfer-product', quantity: 3
     });
     await callable('dispatchStockTransfer')({
-      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key'
+      orgId, fromStoreId: 'store-a', transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key'
     });
 
     await login(sellerBUid);
