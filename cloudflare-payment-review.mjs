@@ -6,7 +6,8 @@ import {
   authenticateFirebaseRequest,
   beginFirestoreTransaction,
   getFirestoreDocumentInTransaction,
-  commitFirestoreTransaction
+  commitFirestoreTransaction,
+  rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
 
@@ -44,6 +45,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
   const beginTransaction = dependencies.beginTransaction || beginFirestoreTransaction;
   const getDocument = dependencies.getDocument || getFirestoreDocumentInTransaction;
   const commitTransaction = dependencies.commitTransaction || commitFirestoreTransaction;
+  const rollbackTransaction = dependencies.rollbackTransaction || rollbackFirestoreTransaction;
   const now = dependencies.now || (() => Date.now());
   const uuid = dependencies.uuid || (() => crypto.randomUUID());
 
@@ -79,8 +81,10 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
     if (!creator(principal)) return json({ error: "Réservé au compte Créateur COMPTIVA." }, 403);
 
     const requestPath = "merchantPaymentRequests/" + requestId;
+    let transaction = null;
+    let committed = false;
     try {
-      const transaction = await beginTransaction(env);
+      transaction = await beginTransaction(env);
       const requestDocument = await getDocument(env, requestPath, transaction);
       const current = fields(requestDocument);
       if (!current) return json({ error: "Demande de paiement introuvable." }, 404);
@@ -189,6 +193,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
       });
 
       await commitTransaction(env, transaction, writes);
+      committed = true;
       return json({
         ok: true, status: resultingStatus,
         paymentConfirmed: decision === "confirm_manual",
@@ -196,6 +201,10 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
       }, 200);
     } catch (_) {
       return json({ error: "Validation du paiement impossible pour le moment." }, 500);
+    } finally {
+      if (transaction && !committed) {
+        try { await rollbackTransaction(env, transaction); } catch (_) { /* Transaction expires server-side if rollback is unavailable. */ }
+      }
     }
   };
 }
