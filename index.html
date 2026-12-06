@@ -273,6 +273,19 @@ body:not(.auth-ready) #authScreen .auth-card,
 body:not(.auth-ready) #authScreen #authForm{display:block!important;visibility:visible!important;opacity:1!important}
 body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
 </style>
+<!-- Configuration publique Firebase du projet TEST uniquement. Ne jamais y placer de secret serveur. -->
+<script>
+window.COMPTIVA_ENV_CONFIG = Object.freeze({
+  firebase: Object.freeze({
+    apiKey: "AIzaSyAsHOPKsu37sVn-6gzELYCZADm8dKFnCaE",
+    authDomain: "comptiva-test.firebaseapp.com",
+    projectId: "comptiva-test",
+    storageBucket: "comptiva-test.firebasestorage.app",
+    messagingSenderId: "444267118376",
+    appId: "1:444267118376:web:c5207c1e11844eff931a1d"
+  })
+});
+</script>
 </head>
 <body>
 <section id="authScreen" aria-label="Connexion Comptiva">
