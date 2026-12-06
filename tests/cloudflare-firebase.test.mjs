@@ -380,6 +380,9 @@ test("Firestore collection pagination: curseur HMAC lié à la collection et san
     assert.equal(second[0].name.endsWith("/product-101"), true);
     assert.equal(requests[1].startAt.before, false);
     assert.equal(requests[1].startAt.values[0].referenceValue.endsWith("/product-100"), true);
+    await assert.rejects(() => firestoreCollectionQuery(env,
+      "organizations/org-1/stores/store-1/products",
+      { limit: 50, pagination: true, pageToken: first.nextPageToken }), /incompatible/);
 
     await assert.rejects(() => firestoreCollectionQuery(env,
       "organizations/org-1/stores/store-1/debts",
