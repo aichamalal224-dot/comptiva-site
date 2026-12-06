@@ -364,6 +364,43 @@ function validateFirestoreValue(value, depth = 0) {
   return false;
 }
 
+async function firestoreCursorSignature(secret, payload) {
+  if (typeof secret !== "string" || secret.length < 32 || secret.length > 512) {
+    throw new Error("Secret de pagination Firestore absent ou invalide.");
+  }
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  const encoded = encodeBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded));
+  return { encoded, signature: encodeBase64Url(new Uint8Array(signature)) };
+}
+
+async function verifyFirestoreCursor(secret, token, collectionPath, queryHash, projectId) {
+  if (typeof token !== "string" || token.length > 4096) throw new Error("Curseur Firestore invalide.");
+  const parts = token.split(".");
+  if (parts.length !== 2) throw new Error("Curseur Firestore invalide.");
+  let payload;
+  try { payload = decodeJsonPart(parts[0]); } catch (_) { throw new Error("Curseur Firestore invalide."); }
+  if (!payload || payload.v !== 1 || payload.collectionPath !== collectionPath ||
+      payload.queryHash !== queryHash || !Number.isSafeInteger(payload.exp) ||
+      payload.exp <= Math.floor(Date.now() / 1000) ||
+      typeof payload.documentName !== "string") {
+    throw new Error("Curseur Firestore expiré ou incompatible.");
+  }
+  const prefix = "projects/" + projectId + "/databases/(default)/documents/" + collectionPath + "/";
+  if (!payload.documentName.startsWith(prefix) ||
+      payload.documentName.slice(prefix.length).includes("/")) {
+    throw new Error("Curseur Firestore hors de la collection autorisée.");
+  }
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  let signature;
+  try { signature = decodeBase64Url(parts[1]); } catch (_) { throw new Error("Signature de curseur invalide."); }
+  const valid = await crypto.subtle.verify("HMAC", key, signature, new TextEncoder().encode(parts[0]));
+  if (!valid) throw new Error("Signature de curseur invalide.");
+  return payload.documentName;
+}
+
 /**
  * Run a bounded Firestore collection query. collectionPath names a collection
  * (odd number of path segments); for nested collections, its parent document
@@ -381,7 +418,7 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new Error("Options de requête Firestore invalides.");
   }
-  const supportedOptions = new Set(["where", "orderBy", "limit"]);
+  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken"]);
   if (Object.keys(options).some(key => !supportedOptions.has(key))) {
     throw new Error("Option de requête Firestore non prise en charge.");
   }
