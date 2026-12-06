@@ -21,7 +21,9 @@ function positiveInt(value) {
 }
 
 function nonNegativeQty(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 &&\n    Number.isSafeInteger(Math.round(value * 100)) &&\n    Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 &&
+    Number.isSafeInteger(Math.round(value * 100)) &&
+    Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
 }
 
 function readFields(document) {
