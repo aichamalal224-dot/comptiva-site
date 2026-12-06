@@ -2,7 +2,7 @@ name: COMPTIVA Cloudflare Firebase foundation tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, test/cloudflare-firebase-foundation]
     paths:
       - "cloudflare-firebase.mjs"
       - "cloudflare-authorization.mjs"
