@@ -1,10 +1,12 @@
 # COMPTIVA — Socle Cloudflare / Firebase (branche de test)
 
-Cette branche prépare les briques techniques. Elle ne modifie ni le Worker actif, ni les appels de l'application, ni les règles Firestore, ni les données.
+Cette branche prépare et vérifie les briques techniques isolément. Elle contient des modifications de code et de règles Firestore propres à la branche de test, notamment la reconnaissance du compte Créateur vérifié. Ces changements ne sont ni fusionnés ni déployés : le Worker actif, la version publiée et les données Firestore réelles restent inchangés.
 
 ## Fichiers
 - `cloudflare-firebase.mjs`: vérification cryptographique des Firebase ID tokens, échange OAuth du compte de service et transport REST pour les documents Firestore.
-- `tests/cloudflare-firebase.test.mjs`: tests unitaires avec une clé RSA de test générée localement.
+- `tests/cloudflare-firebase.test.mjs`: tests unitaires avec une clé RSA de test générée localement, y compris les refus de chemins et de masques PATCH invalides.
+- `tests/cloudflare-worker-config.test.js`: vérification cryptographique du compte Créateur avec des jetons de test valides, non vérifiés, expirés et mal formés.
+- `tests/patron-tasks.integration.test.js`: vérification du refus de l'accès Créateur avant vérification de l'adresse, puis après vérification Firebase.
 
 ## Secrets requis plus tard (NE PAS ajouter au dépôt)
 - `FIREBASE_PROJECT_ID`: identifiant du projet de test.
