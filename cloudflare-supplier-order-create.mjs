@@ -13,6 +13,8 @@ import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorizati
 const safeId = v => typeof v==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const qtyOk = v => typeof v==="number" && Number.isFinite(v) && v>0 &&
   Number.isSafeInteger(Math.round(v*100)) && Math.abs(v*100-Math.round(v*100))<1e-8;
+const nonNegativeQty = v => typeof v==="number" && Number.isFinite(v) && v>=0 &&
+  Number.isSafeInteger(Math.round(v*100)) && Math.abs(v*100-Math.round(v*100))<1e-8;
 const posInt = v => Number.isSafeInteger(v) && v>0;
 const json = (data,status=200) => new Response(JSON.stringify(data),{
   status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}
@@ -80,7 +82,7 @@ export function createComptivaSupplierOrderHandler(deps={}) {
         const product=decode(products[i]),line=lines[i];
         if(!product||product.organizationId!==orgId||product.storeId!==storeId||
            product.productId&&product.productId!==line.productId||
-           typeof product.quantity!=="number"||!Number.isFinite(product.quantity)||product.quantity<0)
+           !nonNegativeQty(product.quantity))
           return json({error:"Une fiche produit ne correspond pas au magasin choisi."},409);
         safeLines.push(map({
           productId:str(line.productId),quantity:dbl(line.quantity),unitCost:integer(line.unitCost),
