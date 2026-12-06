@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dispatchComptivaStoreRequest } from "../cloudflare-store-api.mjs";
+import { createComptivaReadOnlyStoreOperations } from "../cloudflare-store-read.mjs";
 
 const env = { FIREBASE_PROJECT_ID: "comptiva-6c3cb" };
 const url = "https://worker.example.test/api/stores/org-1/store-1/create-sale";
@@ -97,4 +98,56 @@ test("store dispatcher rejects non-POST methods", async () => {
     operations: { "create-sale": { action: "sales:create", execute: async () => ({}) } }
   });
   assert.equal(response.status, 405);
+});
+
+
+test("transfer product route passes authorized owner context to the owner-only operation", async () => {
+  const ownerPrincipal = verifiedPrincipal("owner-1");
+  const ownerRead = async path => {
+    const values = {
+      "organizations/org-1": { status: "active", ownerUid: "owner-1" },
+      "merchantSubscriptions/owner-1": { status: "paid", paidUntil: Date.now() + 86400000 },
+      "organizations/org-1/stores/store-1": { status: "active" }
+    };
+    return values[path] || null;
+  };
+  let queried = false;
+  const operations = createComptivaReadOnlyStoreOperations(async () => {
+    queried = true;
+    return [];
+  });
+  const ownerResponse = await dispatchComptivaStoreRequest(
+    new Request("https://worker.example.test/api/stores/org-1/store-1/transfer-products", { method: "POST" }),
+    env,
+    { operations, authenticate: async () => ownerPrincipal, readDocument: ownerRead }
+  );
+  assert.equal(ownerResponse.status, 200);
+  assert.equal(queried, true);
+});
+
+test("transfer product route blocks a seller even when seller has transfer-create permission", async () => {
+  const sellerRead = async path => {
+    const values = {
+      "organizations/org-1": { status: "active", ownerUid: "owner-1" },
+      "merchantSubscriptions/owner-1": { status: "paid", paidUntil: Date.now() + 86400000 },
+      "organizations/org-1/stores/store-1": { status: "active" },
+      "organizations/org-1/members/seller-1": {
+        uid: "seller-1", role: "seller", status: "active",
+        storeIds: ["store-1"], permissions: ["transfers:create"]
+      }
+    };
+    return values[path] || null;
+  };
+  let queried = false;
+  const operations = createComptivaReadOnlyStoreOperations(async () => {
+    queried = true;
+    return [];
+  });
+  const response = await dispatchComptivaStoreRequest(
+    new Request("https://worker.example.test/api/stores/org-1/store-1/transfer-products", { method: "POST" }),
+    env,
+    { operations, authenticate: async () => verifiedPrincipal(), readDocument: sellerRead }
+  );
+  assert.equal(response.status, 500);
+  assert.equal(queried, false);
 });
