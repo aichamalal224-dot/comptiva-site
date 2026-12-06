@@ -55,6 +55,21 @@ test("sale catalog returns only valid products belonging to the authorized store
   });
 });
 
+test("sale catalog explicitly signals when the 100-document query cap may hide more products", async () => {
+  const query = async (_env, _path, options) => {
+    assert.equal(options.limit, 100);
+    return Array.from({ length: 100 }, (_, index) =>
+      doc("product-" + index, {
+        organizationId: orgId, storeId, name: "Product " + index,
+        quantity: 1, salePrice: 100
+      })
+    );
+  };
+  const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
+  assert.equal(result.products.length, 100);
+  assert.equal(result.truncated, true);
+});
+
 test("open debts computes remaining balances and excludes cancelled, invalid and foreign records", async () => {
   const query = async () => [
     doc("debt-1", { organizationId: orgId, storeId, clientId: "client-1", amount: 1000, paidAmount: 250, remaining: 750, status: "partial" }),
