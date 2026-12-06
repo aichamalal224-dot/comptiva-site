@@ -314,15 +314,22 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
     }
     if (operation.type === "update") {
       const mask = operation.updateMask;
+      const deleteFields = operation.deleteFields === undefined ? [] : operation.deleteFields;
+      const validPath = field => typeof field === "string" &&
+        /^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field);
       if (!operation.fields || typeof operation.fields !== "object" || Array.isArray(operation.fields) ||
           !Array.isArray(mask) || !mask.length || mask.length > 50 ||
-          mask.some(field => typeof field !== "string" ||
-            !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
+          !Array.isArray(deleteFields) || deleteFields.length > 10 ||
+          mask.some(field => !validPath(field) ||
             !Object.prototype.hasOwnProperty.call(operation.fields, field.split(".")[0])) ||
-          new Set(mask).size !== mask.length) {
+          deleteFields.some(field => !validPath(field)) ||
+          new Set([...mask, ...deleteFields]).size !== mask.length + deleteFields.length) {
         throw new Error("Masque de mise à jour transactionnelle invalide.");
       }
-      return withTransforms({ update: { name, fields: operation.fields }, updateMask: { fieldPaths: mask } });
+      return withTransforms({
+        update: { name, fields: operation.fields },
+        updateMask: { fieldPaths: [...mask, ...deleteFields] }
+      });
     }
     if (operation.type === "delete") {
       if (updateTransforms) throw new Error("Une suppression Firestore ne peut pas porter de transformation.");
