@@ -162,3 +162,69 @@ test("Firestore REST transaction: rejects invalid writes before network calls", 
     { type: "overwrite", path: "organizations/org-1/doc/one", fields: {} }
   ]), /Type d'écriture/);
 });
+
+
+test("Firestore collection query: filtre, tri, limite et parent de sous-collection", async () => {
+  const originalFetch = globalThis.fetch;
+  const serviceKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const privatePem = serviceKeys.privateKey.export({ type: "pkcs8", format: "pem" });
+  const env = {
+    FIREBASE_PROJECT_ID: projectId,
+    FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      project_id: projectId,
+      client_email: "collection-query-test@comptiva-test.iam.gserviceaccount.com",
+      private_key: privatePem
+    })
+  };
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    calls.push({ target, options });
+    if (target === "https://oauth2.googleapis.com/token") {
+      return new Response(JSON.stringify({ access_token: "collection-query-token", expires_in: 3600 }), { status: 200 });
+    }
+    return new Response(JSON.stringify([
+      { document: { name: "projects/comptiva-test/databases/(default)/documents/organizations/org-1/stores/store-1", fields: { status: { stringValue: "active" } } } },
+      { readTime: "2026-12-06T12:00:00Z" }
+    ]), { status: 200 });
+  };
+  try {
+    const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
+    const docs = await firestoreCollectionQuery(env, "organizations/org-1/stores", {
+      where: { fieldPath: "status", op: "EQUAL", value: { stringValue: "active" } },
+      orderBy: [{ fieldPath: "createdAt", direction: "DESCENDING" }],
+      limit: 25
+    });
+    assert.equal(docs.length, 1);
+    assert.match(calls[1].target, /documents\/organizations\/org-1:runQuery$/);
+    assert.equal(calls[1].options.method, "POST");
+    assert.equal(calls[1].options.headers.Authorization, "Bearer collection-query-token");
+    const body = JSON.parse(calls[1].options.body);
+    assert.deepEqual(body.structuredQuery.from, [{ collectionId: "stores" }]);
+    assert.deepEqual(body.structuredQuery.where.fieldFilter, {
+      field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "active" }
+    });
+    assert.deepEqual(body.structuredQuery.orderBy, [
+      { field: { fieldPath: "createdAt" }, direction: "DESCENDING" }
+    ]);
+    assert.equal(body.structuredQuery.limit, 25);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Firestore collection query: refuse chemins et paramètres dangereux avant accès réseau", async () => {
+  const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
+  await assert.rejects(() => firestoreCollectionQuery({}, "organizations/org-1/stores/store-1"), /Chemin de collection/);
+  await assert.rejects(() => firestoreCollectionQuery({}, "organizations/../stores"), /Chemin de collection/);
+  await assert.rejects(() => firestoreCollectionQuery({}, "stores", {
+    where: { fieldPath: "status", op: "DELETE", value: { stringValue: "active" } }
+  }), /Filtre de requête/);
+  await assert.rejects(() => firestoreCollectionQuery({}, "stores", {
+    where: { fieldPath: "status", op: "EQUAL", value: { arbitraryPayload: "bad" } }
+  }), /Filtre de requête/);
+  await assert.rejects(() => firestoreCollectionQuery({}, "stores", { limit: 101 }), /Limite de requête/);
+  await assert.rejects(() => firestoreCollectionQuery({}, "stores", {
+    orderBy: [{ fieldPath: "status", direction: "SIDEWAYS" }]
+  }), /Tri de requête/);
+});
