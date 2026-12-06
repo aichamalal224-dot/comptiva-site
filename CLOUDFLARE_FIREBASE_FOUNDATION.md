@@ -4,7 +4,9 @@ Cette branche prépare et vérifie les briques techniques isolément. Elle conti
 
 ## Fichiers
 - `cloudflare-firebase.mjs`: vérification cryptographique des Firebase ID tokens, échange OAuth du compte de service et transport REST pour les documents Firestore.
-- `tests/cloudflare-firebase.test.mjs`: tests unitaires avec une clé RSA de test générée localement, y compris les refus de chemins et de masques PATCH invalides.
+- `cloudflare-authorization.mjs`: contrôles serveur réutilisables pour l'identité commerçant, le propriétaire d'organisation, le vendeur, l'affectation au magasin, les permissions explicites et l'abonnement actif.
+- `tests/cloudflare-authorization.test.mjs`: tests isolés des contrôles commerçant, patron, vendeur, magasin, permissions et expiration d'abonnement.
+- `tests/cloudflare-firebase.test.mjs`: tests unitaires avec une clé RSA de test générée localement, y compris les refus de chemins et de masques PATCH invalides ainsi qu'un PATCH signé de bout en bout avec réponses OAuth/Firestore simulées.
 - `tests/cloudflare-worker-config.test.js`: vérification cryptographique du compte Créateur avec des jetons de test valides, non vérifiés, expirés et mal formés.
 - `functions/creator-auth.js`: règle d'identité partagée par les fonctions Cloud Functions.
 - `functions/creator-auth.test.js`: tests unitaires des UID historiques, de l'adresse exacte vérifiée, des adresses non vérifiées et des identités incomplètes.
@@ -25,6 +27,7 @@ Le compte de service devra être dédié à COMPTIVA TEST et disposer uniquement
 
 ## Prochaines étapes
 1. Exécuter les tests dans CI.
-2. Ajouter des tests de refus pour les rôles, abonnements, magasins et limites de tenant.
-3. Définir les autorisations IAM minimales du compte de service de test.
-4. Intégrer le socle dans un Worker de test séparé, puis migrer un premier callable de test. Ne basculer l'application qu'après validation.
+2. Brancher ces contrôles dans un Worker de test séparé avant toute lecture ou écriture métier.
+3. Migrer une fonction métier à la fois, avec tests d'équivalence et d'idempotence.
+4. Définir les autorisations IAM minimales du compte de service de test.
+5. Valider chaque fonction dans les émulateurs et sur un environnement Firebase de test isolé. Ne basculer l'application qu'après validation.
