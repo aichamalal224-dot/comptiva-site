@@ -71,7 +71,7 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": allowedOrigin,
           "Vary": "Origin",
-          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
           "Access-Control-Allow-Headers": "Authorization, Content-Type, X-COMPTIVA-PAGE-TOKEN",
           "Access-Control-Max-Age": "600"
         }
