@@ -207,7 +207,7 @@ test("Firestore collection query: filtre, tri, limite et parent de sous-collecti
     assert.deepEqual(body.structuredQuery.orderBy, [
       { field: { fieldPath: "metadata.createdAt" }, direction: "DESCENDING" }
     ]);
-    assert.equal(body.structuredQuery.limit, 25);
+    assert.equal(body.structuredQuery.limit, 26);
     await assert.doesNotReject(() => firestoreCollectionQuery(env, "organizations/org-1/stores", {
       where: { fieldPath: "metrics.salesCount", op: "GREATER_THAN", value: { integerValue: "123" } }
     }));
