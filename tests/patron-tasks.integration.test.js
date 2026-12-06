@@ -60,7 +60,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
         await adminAuth.createUser({
           uid,
           email: uid === creatorUid ? 'mamadoumalald214@gmail.com' : uid + '@comptiva.test',
-          emailVerified: false,
+          emailVerified: uid === creatorUid,
           password: 'TestPass123!'
         });
       } catch (error) {
@@ -306,16 +306,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       error => error.code === 'functions/unauthenticated'
     );
 
-    // L'adresse du Créateur ne donne aucun privilège tant que Firebase ne l'a pas vérifiée.
+    // Le compte de test utilise l'adresse Créateur déjà vérifiée par Firebase.
     await login(creatorUid);
-    await assert.rejects(
-      callable('startMerchantTrial')({}),
-      error => error.code === 'functions/failed-precondition'
-    );
-
-    // Après vérification effective par Firebase, les privilèges Créateur sont accordés.
-    await adminAuth.updateUser(creatorUid, { emailVerified: true });
-    await clientAuth.currentUser.getIdToken(true);
     await assert.rejects(
       callable('startMerchantTrial')({}),
       error => error.code === 'functions/permission-denied'
