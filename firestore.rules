@@ -281,6 +281,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Assistance : accès client direct interdit, seules les Cloud Functions Admin SDK peuvent lire/écrire.
+    match /supportTickets/{ticketId} {
+      allow read, write: if false;
+      match /messages/{messageId} {
+        allow read, write: if false;
+      }
+    }
+
     // Abonnements des commerçants.
     match /merchantSubscriptions/{merchantUid} {
       allow read, write: if isCreator();

@@ -322,6 +322,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
     <button data-page="reminders">✉ &nbsp; Rappels</button>
     <button data-page="multi-store">🏪 &nbsp; Patron / vendeurs</button>
     <button data-page="subscription">💳 &nbsp; Abonnement</button>
+    <button data-page="support">💬 &nbsp; Assistance</button>
     <button data-page="creator" id="creatorNav" class="hidden">🛡️ &nbsp; Espace Créateur</button>
   </nav>
   <div class="side-note">Prototype de démonstration<br>Montants en GNF · Français · Hors connexion</div>
@@ -550,12 +551,28 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       </div>
       <div class="notice" style="margin-top:14px">Le service sécurisé de transferts, de remboursements et de consolidation est préparé dans la branche de correction. Il ne sera activé qu’après raccordement des écrans, migration contrôlée des données et tests Firebase Emulator. Les opérations existantes ne sont pas modifiées.</div>
     </section>
+    <section id="page-support" class="hidden">
+      <div class="pagehead"><div><h2>💬 Assistance COMPTIVA</h2><p>Une question, un problème ou une suggestion ? Écrivez-nous ici.</p></div></div>
+      <div class="card">
+        <h3>Nouvelle demande</h3>
+        <form id="supportForm" onsubmit="submitSupportMessage(event)">
+          <div class="formgrid">
+            <div class="field"><label for="supportCategory">Sujet</label><select id="supportCategory" required><option value="Aide à l’utilisation">Aide à l’utilisation</option><option value="Signaler un problème">Signaler un problème</option><option value="Abonnement et paiement">Abonnement et paiement</option><option value="Suggestion">Suggestion d’amélioration</option><option value="Autre">Autre demande</option></select></div>
+            <div class="field"><label for="supportSubject">Titre de la demande</label><input id="supportSubject" maxlength="120" required placeholder="Ex. Je n'arrive pas à enregistrer une vente"></div>
+            <div class="field full"><label for="supportBody">Votre message</label><textarea id="supportBody" maxlength="3000" required placeholder="Décrivez votre demande. N’envoyez jamais votre mot de passe ni vos codes de paiement."></textarea></div>
+          </div>
+          <div class="formactions"><button class="primary" id="supportSubmitButton" type="submit">Envoyer à COMPTIVA</button></div>
+        </form>
+        <div id="supportStatus" role="status" aria-live="polite"></div>
+      </div>
+      <div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Mes demandes et réponses</h3><p>Retrouvez ici l’historique de vos échanges avec COMPTIVA.</p></div><button class="soft" type="button" onclick="loadSupportTickets()">↻ Actualiser</button></div><div id="supportTicketsList"><div class="empty">Chargement…</div></div></div>
+    </section>
     <section id="page-creator" class="hidden">
       <div class="pagehead"><div><h2>🛡️ Espace Créateur COMPTIVA</h2><p>Vue réservée au compte propriétaire de la plateforme.</p></div><button class="soft" onclick="loadCreatorDirectory();loadCreatorPublicAds();loadCreatorPaymentRequests()">↻ Actualiser</button></div>
       <div class="notice">Accès réservé au compte Créateur autorisé. Le répertoire des commerçants et l’état des essais/abonnements sont consultés séparément. Les paiements Mobile Money ne sont pas encore connectés.</div>
       <div class="stats"><div class="card"><div class="stat-label">Commerçants répertoriés</div><div class="stat-number" id="creatorMerchantCount">—</div></div><div class="card"><div class="stat-label">Abonnements en attente</div><div class="stat-number" id="creatorPendingSubscriptionCount">—</div></div><div class="card"><div class="stat-label">État du répertoire</div><div class="stat-number" id="creatorDirectoryStatus">À charger</div></div></div>
       <div class="card"><h3>Comptes commerçants</h3><div id="creatorMerchantList" class="table-wrap"><div class="empty">Chargement du répertoire sécurisé…</div></div></div><div class="card" style="margin-top:16px"><h3>Suivi des essais et abonnements</h3><p>Un commerçant sans fiche d’abonnement est compté comme « En attente ».</p><div id="creatorSubscriptionList" class="table-wrap"><div class="empty">Chargement des abonnements…</div></div></div>
-      <div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes de paiement commerçants</h3><p>Demandes centralisées dans Firebase. Une référence ou une revue manuelle ne confirme jamais la réception d’argent.</p></div><button class="soft" type="button" onclick="loadCreatorPaymentRequests()">↻ Actualiser</button></div><div id="creatorPaymentRequestsStatus" class="notice">Chargement des demandes…</div><div id="creatorPaymentRequestsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes COMPTIVA PUB</h3><p>Demandes enregistrées dans Cloudflare D1. Le Créateur peut modifier le statut et ajouter une note. La publication et les paiements ne sont pas encore automatisés.</p></div><button class="soft" type="button" onclick="loadCreatorPublicAds()">↻ Actualiser les demandes</button></div><div id="creatorPublicAdsStatus" class="notice">Chargement des demandes…</div><div id="creatorPublicAdsList"><div class="empty">Aucune demande chargée.</div></div></div>
+      <div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes de paiement commerçants</h3><p>Demandes centralisées dans Firebase. Une référence ou une revue manuelle ne confirme jamais la réception d’argent.</p></div><button class="soft" type="button" onclick="loadCreatorPaymentRequests()">↻ Actualiser</button></div><div id="creatorPaymentRequestsStatus" class="notice">Chargement des demandes…</div><div id="creatorPaymentRequestsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Assistance des commerçants</h3><p>Demandes privées reçues des comptes commerçants.</p></div><button class="soft" type="button" onclick="loadCreatorSupportTickets()">↻ Actualiser</button></div><div id="creatorSupportStatus" class="notice">Chargement des demandes…</div><div id="creatorSupportTicketsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes COMPTIVA PUB</h3><p>Demandes enregistrées dans Cloudflare D1. Le Créateur peut modifier le statut et ajouter une note. La publication et les paiements ne sont pas encore automatisés.</p></div><button class="soft" type="button" onclick="loadCreatorPublicAds()">↻ Actualiser les demandes</button></div><div id="creatorPublicAdsStatus" class="notice">Chargement des demandes…</div><div id="creatorPublicAdsList"><div class="empty">Aucune demande chargée.</div></div></div>
     </section>
     <section id="page-form" class="hidden">
       <div class="pagehead"><div><h2 id="formTitle">Ajouter</h2><p id="formDesc">Saisissez les informations.</p></div><button class="soft" onclick="navigate('dashboard')">← Retour</button></div>
@@ -574,6 +591,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
   <button onclick="navigate('expenses');toggleMobileMore(false)">💸 Dépenses</button>
   <button onclick="navigate('multi-store');toggleMobileMore(false)">🏪 Patron / vendeurs</button>
   <button onclick="navigate('subscription');toggleMobileMore(false)">💳 Abonnement</button>
+  <button onclick="navigate('support');toggleMobileMore(false)">💬 Assistance COMPTIVA</button>
   <div class="mobile-tools" aria-label="Langue et impression">
     <label for="mobileAppLanguage">🌐 Langue</label>
     <select id="mobileAppLanguage" aria-label="Langue de l’application" onchange="setAppLanguage(this.value)"><option value="fr">Français</option><option value="en">English</option></select>
@@ -746,7 +764,69 @@ function paidFor(debtId){const matches=(Array.isArray(db.debts)?db.debts:[]).fil
 function balance(d){const ledger=debtLedger(d);return ledger.valid?ledger.remaining:NaN}
 function status(d){let b=balance(d),label=d.cancelledAt?'Annulée':!Number.isFinite(b)||b<0?'À vérifier':b===0?'Soldé':d.due&&d.due<dayKey(new Date())?'En retard':'En cours',kind=label==='Soldé'?'paid':label==='En retard'||label==='À vérifier'?'overdue':'pending';return '<span class="pill '+kind+'">'+label+'</span>'}
 function flash(msg,duration=3200){let el=document.getElementById('flash');if(!el)return;el.textContent=msg;el.classList.remove('hidden');clearTimeout(window.comptivaFlashTimer);window.comptivaFlashTimer=setTimeout(()=>el.classList.add('hidden'),duration)}
-function navigate(page){if(page==='creator'&&!krediIsCreator()){flash('Accès réservé au compte Créateur.');return}document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.add('hidden'));let p=document.getElementById('page-'+page);if(p)p.classList.remove('hidden');let titles={dashboard:'Tableau de bord',sales:'Ventes',reports:'Chiffres de la boutique',clients:'Clients',debts:'Dettes',payments:'Remboursements',purchases:'Achats de marchandises',expenses:'Dépenses',stock:'Gestion du stock',reminders:'Rappels',subscription:'Abonnement','multi-store':'Patron / vendeurs',form:document.getElementById('formTitle').textContent};document.getElementById('topTitle').textContent=titles[page]||'Comptiva';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='clients')renderClients();if(page==='debts')renderDebts();if(page==='payments')renderPayments();if(page==='reminders')renderReminderOptions();if(page==='reports')renderReports();if(page==='sales')renderSales();if(page==='stock')renderStock();if(page==='purchases')renderPurchases();if(page==='expenses')renderExpenses();if(page==='subscription')renderSubscription();if(page==='multi-store')window.comptivaMultiStoreRefresh&&window.comptivaMultiStoreRefresh();if(page==='creator')loadCreatorDirectory();window.scrollTo(0,0)}
+async function submitSupportMessage(event){
+ event.preventDefault();
+ if(!krediUser||krediIsCreator()){flash('Connectez-vous avec un compte commerçant pour envoyer une demande.');return}
+ const subject=document.getElementById('supportSubject').value.trim(),body=document.getElementById('supportBody').value.trim(),category=document.getElementById('supportCategory').value;
+ const status=document.getElementById('supportStatus'),button=document.getElementById('supportSubmitButton');
+ if(!subject||!body)return;
+ button.disabled=true;status.textContent='Envoi sécurisé en cours…';
+ try{
+  await firebase.functions('europe-west9').httpsCallable('sendSupportMessage')({subject,body,category});
+  document.getElementById('supportForm').reset();status.textContent='Votre demande a bien été envoyée à COMPTIVA.';await loadSupportTickets();
+ }catch(error){status.textContent='Envoi impossible : '+(error&&error.message?error.message:'erreur. Réessayez.')}
+ finally{button.disabled=false}
+}
+async function loadSupportTickets(){
+ const list=document.getElementById('supportTicketsList');if(!list)return;
+ if(!krediUser||krediIsCreator()){list.innerHTML='<div class="empty">Connectez-vous avec un compte commerçant pour consulter vos demandes.</div>';return}
+ list.innerHTML='<div class="empty">Chargement des demandes…</div>';
+ try{
+  const result=await firebase.functions('europe-west9').httpsCallable('getSupportTickets')({});
+  const tickets=result.data&&Array.isArray(result.data.tickets)?result.data.tickets:[];
+  list.innerHTML=tickets.length?tickets.map(t=>'<div class="card" style="margin:10px 0"><div class="pagehead"><div><b>'+esc(t.subject)+'</b><p>'+esc(t.category)+' · '+esc(t.statusLabel)+' · '+esc(t.updatedAt||'')+'</p></div><button class="soft" type="button" onclick="openSupportConversation(\''+esc(t.id)+'\')">Voir l’échange</button></div><div id="supportConversation_'+esc(t.id)+'" class="hidden"></div></div>').join(''):'<div class="empty">Vous n’avez pas encore envoyé de demande.</div>';
+ }catch(error){list.innerHTML='<div class="notice">Historique indisponible : '+esc(error&&error.message||'erreur')+'</div>'}
+}
+async function openSupportConversation(ticketId){
+ const target=document.getElementById('supportConversation_'+ticketId);if(!target)return;
+ target.classList.remove('hidden');target.innerHTML='<div class="empty">Chargement de la conversation…</div>';
+ try{
+  const result=await firebase.functions('europe-west9').httpsCallable('getSupportConversation')({ticketId});
+  const messages=result.data&&Array.isArray(result.data.messages)?result.data.messages:[];
+  target.innerHTML=messages.map(m=>'<div style="padding:10px;margin:7px 0;border-radius:10px;background:'+(m.authorRole==='creator'?'#eaf2ff':'#f3f6fa')+'"><b>'+(m.authorRole==='creator'?'COMPTIVA':'Vous')+'</b><p style="white-space:pre-wrap;margin:5px 0">'+esc(m.body)+'</p><small>'+esc(m.createdAt||'')+'</small></div>').join('')+'<div class="field"><label>Votre réponse</label><textarea id="supportReply_'+esc(ticketId)+'" maxlength="3000" placeholder="Écrire une réponse…"></textarea></div><button class="primary" type="button" onclick="replySupportMessage(\''+esc(ticketId)+'\')">Envoyer la réponse</button>';
+ }catch(error){target.innerHTML='<div class="notice">Conversation indisponible : '+esc(error&&error.message||'erreur')+'</div>'}
+}
+async function replySupportMessage(ticketId){
+ const input=document.getElementById('supportReply_'+ticketId);if(!input||!input.value.trim())return;
+ try{await firebase.functions('europe-west9').httpsCallable('sendSupportMessage')({ticketId,body:input.value.trim()});await openSupportConversation(ticketId);await loadSupportTickets()}
+ catch(error){flash('Réponse non envoyée : '+(error&&error.message||'erreur'))}
+}
+async function loadCreatorSupportTickets(){
+ const list=document.getElementById('creatorSupportTicketsList'),status=document.getElementById('creatorSupportStatus');if(!list||!krediIsCreator())return;
+ status.textContent='Lecture sécurisée des demandes…';
+ try{
+  const result=await firebase.functions('europe-west9').httpsCallable('getSupportTickets')({});
+  const tickets=result.data&&Array.isArray(result.data.tickets)?result.data.tickets:[];
+  status.textContent=tickets.length+' demande(s) reçue(s).';
+  list.innerHTML=tickets.length?tickets.map(t=>'<div class="card" style="margin:10px 0"><b>'+esc(t.subject)+'</b><p>'+esc(t.merchantEmail||t.merchantUid)+' · '+esc(t.category)+' · '+esc(t.statusLabel)+' · '+esc(t.updatedAt||'')+'</p><button class="soft" type="button" onclick="openCreatorSupportConversation(\''+esc(t.id)+'\')">Ouvrir la demande</button><div id="creatorSupportConversation_'+esc(t.id)+'" class="hidden"></div></div>').join(''):'<div class="empty">Aucune demande commerçant pour le moment.</div>';
+ }catch(error){status.textContent='Boîte Assistance indisponible : '+(error&&error.message||'erreur')}
+}
+async function openCreatorSupportConversation(ticketId){
+ const target=document.getElementById('creatorSupportConversation_'+ticketId);if(!target)return;
+ target.classList.remove('hidden');target.innerHTML='<div class="empty">Chargement…</div>';
+ try{
+  const result=await firebase.functions('europe-west9').httpsCallable('getSupportConversation')({ticketId});
+  const messages=result.data&&Array.isArray(result.data.messages)?result.data.messages:[];
+  target.innerHTML=messages.map(m=>'<div style="padding:10px;margin:7px 0;border-radius:10px;background:'+(m.authorRole==='creator'?'#eaf2ff':'#f3f6fa')+'"><b>'+(m.authorRole==='creator'?'COMPTIVA':'Commerçant')+'</b><p style="white-space:pre-wrap;margin:5px 0">'+esc(m.body)+'</p><small>'+esc(m.createdAt||'')+'</small></div>').join('')+'<div class="field"><label>Répondre au commerçant</label><textarea id="creatorSupportReply_'+esc(ticketId)+'" maxlength="3000" placeholder="Votre réponse…"></textarea></div><button class="primary" type="button" onclick="creatorReplySupportMessage(\''+esc(ticketId)+'\')">Envoyer la réponse</button>';
+ }catch(error){target.innerHTML='<div class="notice">Conversation indisponible : '+esc(error&&error.message||'erreur')+'</div>'}
+}
+async function creatorReplySupportMessage(ticketId){
+ const input=document.getElementById('creatorSupportReply_'+ticketId);if(!input||!input.value.trim())return;
+ try{await firebase.functions('europe-west9').httpsCallable('sendSupportMessage')({ticketId,body:input.value.trim()});await openCreatorSupportConversation(ticketId);await loadCreatorSupportTickets()}
+ catch(error){flash('Réponse non envoyée : '+(error&&error.message||'erreur'))}
+}
+
+function navigate(page){if(page==='creator'&&!krediIsCreator()){flash('Accès réservé au compte Créateur.');return}document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.add('hidden'));let p=document.getElementById('page-'+page);if(p)p.classList.remove('hidden');let titles={dashboard:'Tableau de bord',sales:'Ventes',reports:'Chiffres de la boutique',clients:'Clients',debts:'Dettes',payments:'Remboursements',purchases:'Achats de marchandises',expenses:'Dépenses',stock:'Gestion du stock',reminders:'Rappels',subscription:'Abonnement','multi-store':'Patron / vendeurs',support:'Assistance COMPTIVA',form:document.getElementById('formTitle').textContent};document.getElementById('topTitle').textContent=titles[page]||'Comptiva';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='clients')renderClients();if(page==='debts')renderDebts();if(page==='payments')renderPayments();if(page==='reminders')renderReminderOptions();if(page==='reports')renderReports();if(page==='sales')renderSales();if(page==='stock')renderStock();if(page==='purchases')renderPurchases();if(page==='expenses')renderExpenses();if(page==='subscription')renderSubscription();if(page==='multi-store')window.comptivaMultiStoreRefresh&&window.comptivaMultiStoreRefresh();if(page==='creator'){loadCreatorDirectory();loadCreatorSupportTickets()}if(page==='support')loadSupportTickets();window.scrollTo(0,0)}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
 function table(headers,rows){if(!rows.length)return '<div class="empty">Aucune donnée pour le moment. Ajoutez un premier élément pour commencer.</div>';return '<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'}
 function renderAll(){
