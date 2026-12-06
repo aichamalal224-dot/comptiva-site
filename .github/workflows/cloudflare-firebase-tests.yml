@@ -39,3 +39,39 @@ jobs:
         run: node tests/cloudflare-worker-config.test.js
       - name: Tester Firebase REST, transactions, autorisations et Worker
         run: node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs tests/cloudflare-business-worker.test.mjs tests/cloudflare-store-write.test.mjs tests/cloudflare-payment-request.test.mjs tests/cloudflare-payment-review.test.mjs tests/cloudflare-subscriptions.test.mjs
+
+  npm-dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+      - name: Installer Node.js 24.12 ou supérieur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+      - name: Analyser les dépendances résolues sans modifier le dépôt
+        shell: bash
+        run: |
+          set -e
+          for directory in . functions; do
+            echo "=== AUDIT: ${directory} ==="
+            (
+              cd "${directory}"
+              npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+              npm audit --json > /tmp/comptiva-npm-audit.json || true
+              node -e '
+                const report = require("/tmp/comptiva-npm-audit.json");
+                const counts = report.metadata && report.metadata.vulnerabilities || {};
+                console.log("Counts:", JSON.stringify(counts));
+                for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+                  console.log(JSON.stringify({
+                    package: name,
+                    severity: item.severity,
+                    direct: item.isDirect,
+                    range: item.range,
+                    fixAvailable: item.fixAvailable
+                  }));
+                }
+              '
+            )
+          done
