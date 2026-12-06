@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../cloudflare-business-worker-test.mjs";
+
+const secret = JSON.stringify({
+  type: "service_account",
+  project_id: "comptiva-test",
+  client_email: "test-worker@comptiva-test.iam.gserviceaccount.com",
+  private_key: "not-a-real-key"
+});
+const env = {
+  COMPTIVA_ENVIRONMENT: "test",
+  FIREBASE_PROJECT_ID: "comptiva-test",
+  FIREBASE_SERVICE_ACCOUNT_JSON: secret,
+  COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-test.example"
+};
+
+test("test Worker health is explicit and never exposes production origin", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/health", {
+    headers: { Origin: env.COMPTIVA_ALLOWED_ORIGIN }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), env.COMPTIVA_ALLOWED_ORIGIN);
+  const body = await response.json();
+  assert.equal(body.environment, "test");
+  assert.deepEqual(body.enabledOperations, [
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products"
+  ]);
+});
+
+test("production site origin is always rejected by the business TEST Worker", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/health", {
+    headers: { Origin: "https://aichamalal224-dot.github.io" }
+  }), env);
+  assert.equal(response.status, 403);
+});
+
+test("Worker refuses missing secrets, production project IDs and non-test environments", async () => {
+  for (const invalid of [
+    { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: "" },
+    { ...env, FIREBASE_PROJECT_ID: "comptiva-6c3cb" },
+    { ...env, COMPTIVA_ENVIRONMENT: "production" }
+  ]) {
+    const response = await worker.fetch(new Request("https://worker.test/health"), invalid);
+    assert.equal(response.status, 503);
+  }
+});
+
+test("unknown business routes stay closed without attempting authentication", async () => {
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/stores/org-1/store-1/record-sale",
+    { method: "POST" }
+  ), env);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "Opération indisponible." });
+});
+
+test("OPTIONS requires the configured TEST origin", async () => {
+  const allowed = await worker.fetch(new Request("https://worker.test/api/stores/org-1/store-1/sale-catalog", {
+    method: "OPTIONS", headers: { Origin: env.COMPTIVA_ALLOWED_ORIGIN }
+  }), env);
+  assert.equal(allowed.status, 204);
+  const denied = await worker.fetch(new Request("https://worker.test/api/stores/org-1/store-1/sale-catalog", {
+    method: "OPTIONS", headers: { Origin: "https://aichamalal224-dot.github.io" }
+  }), env);
+  assert.equal(denied.status, 403);
+});
