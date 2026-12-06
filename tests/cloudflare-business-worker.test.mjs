@@ -12,6 +12,7 @@ const env = {
   COMPTIVA_ENVIRONMENT: "test",
   FIREBASE_PROJECT_ID: "comptiva-test",
   FIREBASE_SERVICE_ACCOUNT_JSON: secret,
+  FIREBASE_CURSOR_SECRET: "test-cursor-secret-with-at-least-32-characters",
   COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-test.example"
 };
 
@@ -38,6 +39,7 @@ test("production site origin is always rejected by the business TEST Worker", as
 test("Worker refuses missing secrets, production project IDs and non-test environments", async () => {
   for (const invalid of [
     { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: "" },
+    { ...env, FIREBASE_CURSOR_SECRET: "" },
     { ...env, FIREBASE_PROJECT_ID: "comptiva-6c3cb" },
     { ...env, COMPTIVA_ENVIRONMENT: "production" }
   ]) {
