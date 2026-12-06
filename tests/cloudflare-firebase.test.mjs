@@ -236,6 +236,10 @@ test("Firestore collection query: filtre, tri, limite et parent de sous-collecti
 
 test("Firestore collection query: refuse chemins et paramètres dangereux avant accès réseau", async () => {
   const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
+  const originalFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => { networkCalls += 1; throw new Error("Unexpected network access"); };
+  try {
   await assert.rejects(() => firestoreCollectionQuery({}, "organizations/org-1/stores/store-1"), /Chemin de collection/);
   await assert.rejects(() => firestoreCollectionQuery({}, "organizations/../stores"), /Chemin de collection/);
   await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
@@ -251,4 +255,8 @@ test("Firestore collection query: refuse chemins et paramètres dangereux avant 
   await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
     orderBy: [{ fieldPath: "status", direction: "SIDEWAYS" }]
   }), /Tri de requête/);
+  assert.equal(networkCalls, 0, "Invalid Firestore query options must be rejected before any network request");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
