@@ -757,7 +757,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     });
     await login(ownerUid);
     await callable('createStockTransfer')({
-      orgId, transferId: 'list-transfer', idempotencyKey: 'list-transfer-key',
+      orgId, fromStoreId: 'store-a', transferId: 'list-transfer', idempotencyKey: 'list-transfer-key',
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'list-product', quantity: 2
     });
     await callable('dispatchStockTransfer')({
@@ -800,7 +800,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     });
     await login(ownerUid);
     await callable('createStockTransfer')({
-      orgId, transferId: 'seller-cross-store-transfer',
+      orgId, fromStoreId: 'store-a', transferId: 'seller-cross-store-transfer',
       idempotencyKey: 'seller-cross-store-transfer-key',
       fromStoreId: 'store-a', toStoreId: 'store-b',
       productId: 'seller-cross-store-product', quantity: 3
@@ -921,7 +921,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     });
     await login(ownerUid);
     await callable('createStockTransfer')({
-      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key',
+      orgId, fromStoreId: 'store-a', transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key',
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'seller-transfer-product', quantity: 3
     });
     await callable('dispatchStockTransfer')({
