@@ -6,6 +6,7 @@
  */
 import { firestoreDocumentRequest } from "./cloudflare-firebase.mjs";
 
+const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
 
 function valueOf(value) {
@@ -46,7 +47,7 @@ function authenticatedUid(principal) {
   }
   const email = typeof principal.claims.email === "string"
     ? principal.claims.email.trim().toLowerCase() : "";
-  if (principal.claims.email_verified === true && email === CREATOR_EMAIL) {
+  if (uid === CREATOR_UID || (principal.claims.email_verified === true && email === CREATOR_EMAIL)) {
     throw new Error("Le compte Créateur ne peut pas accéder à l'espace commerçant.");
   }
   return principal.uid;
