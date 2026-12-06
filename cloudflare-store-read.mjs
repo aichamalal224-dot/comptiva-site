@@ -53,7 +53,7 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
 
 export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 100 });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 100, ...(pageToken ? { pageToken } : {}) });
   const debts = docs.map(document => {
     const debtId = documentId(document);
     const d = readFields(document);
@@ -80,23 +80,23 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
   return Object.freeze({
     "sale-catalog": Object.freeze({
       action: "products:read",
-      execute: ({ env, orgId, storeId }) =>
-        getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query)
+      execute: ({ request, env, orgId, storeId }) =>
+        getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query, request.headers.get("X-COMPTIVA-PAGE-TOKEN") || undefined)
     }),
     "open-debts": Object.freeze({
       action: "debts:read",
-      execute: ({ env, orgId, storeId }) =>
-        getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query)
+      execute: ({ request, env, orgId, storeId }) =>
+        getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query, request.headers.get("X-COMPTIVA-PAGE-TOKEN") || undefined)
     }),
     "incoming-transfers": Object.freeze({
       action: "transfers:receive",
-      execute: ({ env, orgId, storeId }) =>
-        getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query)
+      execute: ({ request, env, orgId, storeId }) =>
+        getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query, request.headers.get("X-COMPTIVA-PAGE-TOKEN") || undefined)
     }),
     "transfer-products": Object.freeze({
       action: "transfers:create",
-      execute: ({ env, orgId, storeId, access }) =>
-        getStoreTransferProductsReadOnly(env, { orgId, storeId, access }, query)
+      execute: ({ request, env, orgId, storeId, access }) =>
+        getStoreTransferProductsReadOnly(env, { orgId, storeId, access }, query, request.headers.get("X-COMPTIVA-PAGE-TOKEN") || undefined)
     })
   });
 }
@@ -112,7 +112,8 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
         { stringValue: "partially_received" }
       ] } } }
     ],
-    limit: 100
+    limit: 100,
+    ...(pageToken ? { pageToken } : {})
   });
   const transfers = docs.map(document => {
     const transferId = documentId(document);
@@ -145,7 +146,7 @@ export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, ac
     error.code = "permission-denied";
     throw error;
   }
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100 });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100, ...(pageToken ? { pageToken } : {}) });
   const products = docs.map(document => {
     const productId = documentId(document);
     const p = readFields(document);
