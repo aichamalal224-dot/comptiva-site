@@ -15,7 +15,7 @@ Le compte de service devra être dédié à COMPTIVA TEST et disposer uniquement
 ## Garanties et limites
 - Le jeton Firebase est vérifié avec la clé publique Secure Token Google (RS256), audience, émetteur, UID, expiration, date d'émission et date d'authentification.
 - Le jeton OAuth Google est de courte durée et conservé en mémoire dans l'isolate Worker.
-- Le chemin Firestore est limité à un chemin de document, et seules GET, PATCH et DELETE sont exposées par ce premier transport.
+- Le chemin Firestore est limité à un chemin de document, et seules GET, PATCH et DELETE sont exposées par ce premier transport. Les PATCH exigent un masque de champs explicite pour éviter le remplacement accidentel du document entier.
 - **Ce transport ne remplace pas l'autorisation métier.** Le code appelant doit vérifier l'UID, le propriétaire, le rôle vendeur, l'affectation magasin, l'abonnement et l'idempotence avant chaque opération. Le compte de service contourne les Firestore Security Rules.
 - Aucune opération Firestore n'est exécutée par les tests actuels. Aucun secret ni donnée réelle n'est inclus.
 
