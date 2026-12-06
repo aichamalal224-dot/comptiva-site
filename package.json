@@ -14,8 +14,8 @@
     "test:cloudflare-worker": "node tests/cloudflare-worker-config.test.js && node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^4.0.1",
-    "firebase": "^11.0.0",
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
     "firebase-tools": "^15.38.1",
     "mocha": "^11.0.0"
   }
