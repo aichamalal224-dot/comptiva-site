@@ -33,6 +33,23 @@ jobs:
       - name: Examiner les vulnérabilités des dépendances
         run: |
           npm audit --json > /tmp/comptiva-npm-audit.json || true
-          node -e "const a=require('/tmp/comptiva-npm-audit.json'); console.log('Résumé npm audit:', JSON.stringify(a.metadata?.vulnerabilities || {})); for (const [name, item] of Object.entries(a.vulnerabilities || {})) console.log(name + ' | ' + item.severity + ' | direct=' + item.isDirect + ' | fix=' + JSON.stringify(item.fixAvailable));"
+          node <<'NODE'
+          const audit = require('/tmp/comptiva-npm-audit.json');
+          console.log('Résumé npm audit:', JSON.stringify(audit.metadata?.vulnerabilities || {}));
+          for (const [name, item] of Object.entries(audit.vulnerabilities || {})) {
+            const advisories = (item.via || []).filter(v => typeof v === 'object')
+              .map(v => ({ title: v.title, url: v.url, range: v.range }));
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              nodes: item.nodes,
+              advisories,
+              fixAvailable: item.fixAvailable
+            }));
+          }
+          NODE
+          npm ls --depth=0 || true
       - name: Tester Firebase REST, transactions, autorisations et Worker
         run: npm run test:cloudflare-worker
