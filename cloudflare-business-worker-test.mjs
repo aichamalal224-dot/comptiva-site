@@ -13,6 +13,7 @@
 import { dispatchComptivaStoreRequest } from "./cloudflare-store-api.mjs";
 import { createComptivaReadOnlyStoreOperations } from "./cloudflare-store-read.mjs";
 import { createComptivaStoreWriteOperations } from "./cloudflare-store-write.mjs";
+import { handleComptivaPaymentRequest } from "./cloudflare-payment-request.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -70,12 +71,22 @@ export default {
     }
 
     const url = new URL(request.url);
+    if (url.pathname === "/api/payments/request") {
+      const paymentResponse = await handleComptivaPaymentRequest(request, env);
+      const headers = new Headers(paymentResponse.headers);
+      if (origin && allowedOrigin && origin === allowedOrigin) {
+        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+        headers.set("Vary", "Origin");
+      }
+      headers.set("X-Content-Type-Options", "nosniff");
+      return new Response(paymentResponse.body, { status: paymentResponse.status, statusText: paymentResponse.statusText, headers });
+    }
     if (url.pathname === "/health" && request.method === "GET") {
       return response({
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request"]
       }, 200, origin, allowedOrigin);
     }
 
