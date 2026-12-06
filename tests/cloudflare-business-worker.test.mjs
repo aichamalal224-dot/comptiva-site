@@ -25,7 +25,7 @@ test("test Worker health is explicit and never exposes production origin", async
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks"
   ]);
 });
 
@@ -74,6 +74,7 @@ test("support and payment-list routes are mounted but require verified Firebase 
     ["https://worker.test/api/support/tickets", "GET"],
     ["https://worker.test/api/support/conversation?ticketId=ticket-1", "GET"],
     ["https://worker.test/api/payments/requests", "GET"],
+    ["https://worker.test/api/orders/seller-tasks?orgId=org-1", "GET"],
     ["https://worker.test/api/support/messages", "POST"]
   ];
   for (const [url, method] of cases) {
