@@ -1646,7 +1646,7 @@ exports.sendSupportMessage = onCall({ region: REGION }, async function(request) 
   const body = typeof data.body === 'string' ? data.body.trim() : '';
   if (!body || body.length > 3000) fail('invalid-argument', 'Le message doit contenir entre 1 et 3 000 caractères.');
   const ticketId = typeof data.ticketId === 'string' ? data.ticketId : '';
-  const isCreator = uid === CREATOR_UID;
+  const isCreator = isCreatorAuth(request.auth);
   if (!ticketId) {
     if (isCreator) fail('permission-denied', 'Le Créateur ne peut pas ouvrir une demande commerçant.');
     const subject = typeof data.subject === 'string' ? data.subject.trim() : '';
