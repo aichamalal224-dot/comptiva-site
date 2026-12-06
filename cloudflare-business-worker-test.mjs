@@ -40,6 +40,8 @@ function isolatedTestConfig(env) {
     env.FIREBASE_PROJECT_ID === "comptiva-test" &&
     typeof env.FIREBASE_SERVICE_ACCOUNT_JSON === "string" &&
     env.FIREBASE_SERVICE_ACCOUNT_JSON.length > 0 &&
+    typeof env.FIREBASE_CURSOR_SECRET === "string" &&
+    env.FIREBASE_CURSOR_SECRET.length >= 32 &&
     (!env.COMPTIVA_ALLOWED_ORIGIN || (
       /^https:\/\//.test(env.COMPTIVA_ALLOWED_ORIGIN) &&
       env.COMPTIVA_ALLOWED_ORIGIN !== PRODUCTION_ORIGIN
