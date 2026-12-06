@@ -474,13 +474,14 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   if (options.pageToken !== undefined && options.pagination !== true) {
     throw new Error("Le curseur Firestore exige la pagination activée.");
   }
+  let queryHash = null;
   if (options.pagination === true) {
     if (options.orderBy !== undefined &&
         (options.orderBy.length !== 1 || options.orderBy[0].fieldPath !== "__name__")) {
       throw new Error("La pagination Firestore exige un tri stable par identifiant.");
     }
     structuredQuery.orderBy = [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }];
-    const queryHash = encodeBase64Url(new Uint8Array(await crypto.subtle.digest(
+    queryHash = encodeBase64Url(new Uint8Array(await crypto.subtle.digest(
       "SHA-256", new TextEncoder().encode(JSON.stringify(structuredQuery))
     )));
     if (options.pageToken !== undefined) {
