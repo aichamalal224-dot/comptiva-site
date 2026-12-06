@@ -380,6 +380,10 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new Error("Options de requête Firestore invalides.");
   }
+  const supportedOptions = new Set(["where", "orderBy", "limit"]);
+  if (Object.keys(options).some(key => !supportedOptions.has(key))) {
+    throw new Error("Option de requête Firestore non prise en charge.");
+  }
   const structuredQuery = { from: [{ collectionId: segments[segments.length - 1] }] };
   if (options.where !== undefined) {
     const operators = ["EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "ARRAY_CONTAINS", "IN", "ARRAY_CONTAINS_ANY", "NOT_EQUAL", "NOT_IN"];
