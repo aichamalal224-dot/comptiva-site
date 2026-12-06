@@ -1,0 +1,94 @@
+/**
+ * COMPTIVA business API — isolated Cloudflare TEST Worker.
+ *
+ * This entrypoint is intentionally separate from cloudflare-worker.js:
+ * - no production D1 binding;
+ * - refuses any environment other than comptiva-test;
+ * - exposes only the already implemented read-only store operations;
+ * - never accepts a UID/role from request JSON as identity.
+ *
+ * Mutating, payment, Creator and scheduled operations remain disabled until
+ * their transaction semantics and authorization have dedicated tests.
+ */
+import { dispatchComptivaStoreRequest } from "./cloudflare-store-api.mjs";
+import { createComptivaReadOnlyStoreOperations } from "./cloudflare-store-read.mjs";
+
+const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
+
+function response(data, status, origin, allowedOrigin) {
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  };
+  if (origin && allowedOrigin && origin === allowedOrigin) {
+    headers["Access-Control-Allow-Origin"] = allowedOrigin;
+    headers["Vary"] = "Origin";
+    headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+    headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-COMPTIVA-PAGE-TOKEN";
+    headers["Access-Control-Max-Age"] = "600";
+  }
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function isolatedTestConfig(env) {
+  return !!env &&
+    env.COMPTIVA_ENVIRONMENT === "test" &&
+    env.FIREBASE_PROJECT_ID === "comptiva-test" &&
+    typeof env.FIREBASE_SERVICE_ACCOUNT_JSON === "string" &&
+    env.FIREBASE_SERVICE_ACCOUNT_JSON.length > 0 &&
+    (!env.COMPTIVA_ALLOWED_ORIGIN || (
+      /^https:\/\//.test(env.COMPTIVA_ALLOWED_ORIGIN) &&
+      env.COMPTIVA_ALLOWED_ORIGIN !== PRODUCTION_ORIGIN
+    ));
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "";
+    const allowedOrigin = env && env.COMPTIVA_ALLOWED_ORIGIN || "";
+
+    if (!isolatedTestConfig(env)) {
+      return response({ error: "Worker métier TEST non configuré." }, 503, origin, allowedOrigin);
+    }
+    if (origin && (!allowedOrigin || origin !== allowedOrigin || origin === PRODUCTION_ORIGIN)) {
+      return response({ error: "Origine non autorisée pour l'environnement TEST." }, 403, origin, allowedOrigin);
+    }
+    if (request.method === "OPTIONS") {
+      if (!origin || origin !== allowedOrigin) return new Response(null, { status: 403 });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": allowedOrigin,
+          "Vary": "Origin",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Authorization, Content-Type, X-COMPTIVA-PAGE-TOKEN",
+          "Access-Control-Max-Age": "600"
+        }
+      });
+    }
+
+    const url = new URL(request.url);
+    if (url.pathname === "/health" && request.method === "GET") {
+      return response({
+        ok: true,
+        service: "COMPTIVA business API",
+        environment: "test",
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products"]
+      }, 200, origin, allowedOrigin);
+    }
+
+    const result = await dispatchComptivaStoreRequest(
+      request,
+      env,
+      { operations: createComptivaReadOnlyStoreOperations() }
+    );
+    const headers = new Headers(result.headers);
+    if (origin && allowedOrigin && origin === allowedOrigin) {
+      headers.set("Access-Control-Allow-Origin", allowedOrigin);
+      headers.set("Vary", "Origin");
+    }
+    headers.set("X-Content-Type-Options", "nosniff");
+    return new Response(result.body, { status: result.status, statusText: result.statusText, headers });
+  }
+};
