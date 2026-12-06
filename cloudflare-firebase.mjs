@@ -333,3 +333,101 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
   const result = await firestoreTransactionFetch(env, "commit", { transaction, writes });
   return result;
 }
+
+
+function validateFirestoreFieldPath(fieldPath) {
+  return typeof fieldPath === "string" &&
+    /^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(fieldPath);
+}
+
+function validateFirestoreValue(value, depth = 0) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || depth > 10) return false;
+  const keys = Object.keys(value);
+  if (keys.length !== 1) return false;
+  const key = keys[0];
+  if (["stringValue", "booleanValue", "integerValue", "doubleValue", "timestampValue", "nullValue", "referenceValue", "bytesValue", "geoPointValue"].includes(key)) {
+    const item = value[key];
+    return key === "nullValue" ? item === null || item === "NULL_VALUE" :
+      key === "booleanValue" ? typeof item === "boolean" :
+      key === "doubleValue" ? typeof item === "number" && Number.isFinite(item) :
+      key === "integerValue" ? typeof item === "string" && /^-?\\d+$/.test(item) :
+      key === "stringValue" || key === "timestampValue" || key === "referenceValue" || key === "bytesValue" ? typeof item === "string" :
+      key === "geoPointValue" && item && Number.isFinite(item.latitude) && Number.isFinite(item.longitude;
+  }
+  if (key === "arrayValue") return value.arrayValue && Array.isArray(value.arrayValue.values) &&
+    value.arrayValue.values.length <= 100 && value.arrayValue.values.every(item => validateFirestoreValue(item, depth + 1));
+  if (key === "mapValue") return value.mapValue && value.mapValue.fields &&
+    typeof value.mapValue.fields === "object" && !Array.isArray(value.mapValue.fields) &&
+    Object.keys(value.mapValue.fields).length <= 100 &&
+    Object.values(value.mapValue.fields).every(item => validateFirestoreValue(item, depth + 1));
+  return false;
+}
+
+/**
+ * Run a bounded Firestore collection query. collectionPath names a collection
+ * (odd number of path segments); for nested collections, its parent document
+ * is used in the REST URL. Call only after server-side tenant/store authorization.
+ */
+export async function firestoreCollectionQuery(env, collectionPath, options = {}) {
+  const segments = typeof collectionPath === "string" ? collectionPath.split("/") : [];
+  if (!segments.length || segments.length % 2 !== 1 ||
+      segments.some(segment => !segment || segment === "." || segment === ".." || /[?#]/.test(segment))) {
+    throw new Error("Chemin de collection Firestore invalide.");
+  }
+  if (!env || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(env.FIREBASE_PROJECT_ID || "")) {
+    throw new Error("Projet Firebase invalide.");
+  }
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new Error("Options de requête Firestore invalides.");
+  }
+  const structuredQuery = { from: [{ collectionId: segments[segments.length - 1] }] };
+  if (options.where !== undefined) {
+    const where = options.where;
+    const operators = ["EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "ARRAY_CONTAINS", "IN", "ARRAY_CONTAINS_ANY", "NOT_EQUAL", "NOT_IN"];
+    if (!where || typeof where !== "object" || !validateFirestoreFieldPath(where.fieldPath) ||
+        !operators.includes(where.op) || !validateFirestoreValue(where.value)) {
+      throw new Error("Filtre de requête Firestore invalide.");
+    }
+    structuredQuery.where = { fieldFilter: {
+      field: { fieldPath: where.fieldPath }, op: where.op, value: where.value
+    } };
+  }
+  if (options.orderBy !== undefined) {
+    if (!Array.isArray(options.orderBy) || options.orderBy.length > 5 ||
+        options.orderBy.some(item => !item || !validateFirestoreFieldPath(item.fieldPath) ||
+          !["ASCENDING", "DESCENDING"].includes(item.direction))) {
+      throw new Error("Tri de requête Firestore invalide.");
+    }
+    structuredQuery.orderBy = options.orderBy.map(item => ({
+      field: { fieldPath: item.fieldPath }, direction: item.direction
+    }));
+  }
+  if (options.limit !== undefined) {
+    if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100) {
+      throw new Error("Limite de requête Firestore invalide.");
+    }
+    structuredQuery.limit = options.limit;
+  }
+  const parentSegments = segments.slice(0, -1);
+  const parent = parentSegments.length
+    ? parentSegments.map(encodeURIComponent).join("/")
+    : "";
+  const endpoint = "https://firestore.googleapis.com/v1/projects/" +
+    encodeURIComponent(env.FIREBASE_PROJECT_ID) + "/databases/(default)/documents/" +
+    (parent ? parent + ":runQuery" : ":runQuery");
+  const token = await getFirestoreAccessToken(env);
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ structuredQuery })
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error("Requête de collection Firestore refusée (HTTP " + response.status + ").");
+    error.status = response.status;
+    error.code = data && data.error && data.error.status || "UNKNOWN";
+    throw error;
+  }
+  if (!Array.isArray(data)) throw new Error("Réponse de collection Firestore invalide.");
+  return data.filter(item => item && item.document).map(item => item.document);
+}
