@@ -2,7 +2,7 @@ name: COMPTIVA Cloudflare Firebase foundation tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, test/cloudflare-firebase-foundation]
     paths:
       - "cloudflare-firebase.mjs"
       - "cloudflare-authorization.mjs"
@@ -10,8 +10,12 @@ on:
       - "cloudflare-store-api.mjs"
       - "cloudflare-store-read.mjs"
       - "cloudflare-worker.js"
+      - "cloudflare-business-worker-test.mjs"
+      - "wrangler.business-test.toml"
+      - "CLOUDFLARE_BUSINESS_TEST_SETUP.md"
       - "tests/cloudflare-*.mjs"
       - "tests/cloudflare-worker-config.test.js"
+      - "tests/cloudflare-business-worker.test.mjs"
       - "package.json"
       - ".github/workflows/cloudflare-firebase-tests.yml"
 permissions:
@@ -30,4 +34,4 @@ jobs:
       - name: Vérifier la configuration Worker
         run: node tests/cloudflare-worker-config.test.js
       - name: Tester Firebase REST, transactions, autorisations et Worker
-        run: node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs
+        run: node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs tests/cloudflare-business-worker.test.mjs
