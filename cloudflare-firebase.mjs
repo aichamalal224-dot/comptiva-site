@@ -482,7 +482,7 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
     }
     structuredQuery.orderBy = [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }];
     queryHash = encodeBase64Url(new Uint8Array(await crypto.subtle.digest(
-      "SHA-256", new TextEncoder().encode(JSON.stringify(structuredQuery))
+      "SHA-256", new TextEncoder().encode(JSON.stringify({ structuredQuery, pageSize }))
     )));
     if (options.pageToken !== undefined) {
       const lastDocumentName = await verifyFirestoreCursor(
