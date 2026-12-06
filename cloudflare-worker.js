@@ -39,7 +39,7 @@ async function getJwks(force = false) {
 
 async function verifyCreator(request, firebaseProjectId = FIREBASE_PROJECT_ID, creatorUid = CREATOR_UID) {
   const auth = request.headers.get("Authorization") || "";
-  const match = auth.match(/^Bearer ([^\\s]+)$/);
+  const match = auth.match(/^Bearer ([^\s]+)$/);
   if (!match || match[1].length > 12000) return false;
   const parts = match[1].split(".");
   if (parts.length !== 3) return false;
