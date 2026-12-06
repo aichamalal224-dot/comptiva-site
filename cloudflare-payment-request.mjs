@@ -78,7 +78,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     } catch (_) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
-    if (!merchant || typeof merchant.uid !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(merchant.uid)) {
+    if (!merchant || typeof merchant.uid !== "string" || merchant.uid !== principal.uid || !/^[A-Za-z0-9_-]{1,128}$/.test(merchant.uid)) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
 
