@@ -139,7 +139,9 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
 export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, access }, query = firestoreCollectionQuery) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
   if (!access || access.role !== "owner" || access.orgId !== orgId || access.storeId !== storeId) {
-    throw new Error("Seul le patron du magasin autorisé peut préparer un transfert.");
+    const error = new Error("Seul le patron du magasin autorisé peut préparer un transfert.");
+    error.code = "permission-denied";
+    throw error;
   }
   const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 200 });
   const products = docs.map(document => {
