@@ -38,6 +38,6 @@ test("Authentification HTTP: refuse les requêtes sans bearer", async () => {
 
 test("Firestore REST: refuse les chemins non document et les méthodes non autorisées avant tout accès réseau", async () => {
   await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/notes", { method: "GET" }), /Chemin de document/);
-  await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc", { method: "POST" }), /Méthode Firestore/);
+  await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc/item", { method: "POST" }), /Méthode Firestore/);
   await assert.rejects(() => firestoreDocumentRequest({}, "users/../private/doc", { method: "GET" }), /Chemin de document/);
 });
