@@ -1,6 +1,7 @@
 const ALLOWED_ORIGIN = "https://aichamalal224-dot.github.io";
 const FIREBASE_PROJECT_ID = "comptiva-6c3cb";
 const CREATOR_UID = "ELopCSbMMrSTDEMCzNhchqonGci2";
+const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
 const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 let jwksCache = null;
 let jwksFetchedAt = 0;
@@ -49,7 +50,8 @@ async function verifyCreator(request, firebaseProjectId = FIREBASE_PROJECT_ID, c
     const now = Math.floor(Date.now() / 1000);
     if (claims.aud !== firebaseProjectId ||
         claims.iss !== "https://securetoken.google.com/" + firebaseProjectId ||
-        claims.sub !== creatorUid || !claims.exp || claims.exp <= now ||
+        (claims.sub !== creatorUid && !(claims.email_verified === true &&
+          String(claims.email || "").trim().toLowerCase() === CREATOR_EMAIL)) || !claims.exp || claims.exp <= now ||
         (claims.iat && claims.iat > now + 60)) return false;
     const keys = await getJwks();
     const jwk = keys.keys.find(key => key.kid === header.kid && key.kty === "RSA");
