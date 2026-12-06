@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createComptivaReadOnlyStoreOperations,
+  getStoreIncomingTransfersReadOnly,
   getStoreOpenDebtsReadOnly,
   getStoreSaleCatalogReadOnly
 } from "../cloudflare-store-read.mjs";
@@ -75,5 +76,63 @@ test("read-only store operations reject malformed identifiers before querying", 
   const query = async () => { called = true; return []; };
   await assert.rejects(getStoreSaleCatalogReadOnly(env, { orgId: "../other", storeId }, query), /invalide/);
   await assert.rejects(getStoreOpenDebtsReadOnly(env, { orgId, storeId: "" }, query), /invalide/);
+  assert.equal(called, false);
+});
+
+
+test("incoming transfers query only the authorized destination and receivable statuses", async () => {
+  let requestedPath = "";
+  let requestedOptions;
+  const query = async (_env, path, options) => {
+    requestedPath = path;
+    requestedOptions = options;
+    return [
+      doc("transfer-1", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-1", productSnapshot: { name: "Riz" },
+        quantity: 10, accountedQuantity: 3, status: "partially_received"
+      }),
+      doc("transfer-2", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-3",
+        productId: "prod-2", quantity: 4, status: "in_transit"
+      }),
+      doc("transfer-foreign", {
+        organizationId: "org-foreign", toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-3", quantity: 4, status: "in_transit"
+      }),
+      doc("transfer-wrong-status", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-4", quantity: 4, status: "received"
+      }),
+      doc("transfer-invalid", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "../other",
+        productId: "prod-5", quantity: 4, status: "in_transit"
+      })
+    ];
+  };
+  const result = await getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query);
+  assert.equal(requestedPath, "organizations/org-1/transfers");
+  assert.equal(requestedOptions.limit, 100);
+  assert.deepEqual(requestedOptions.where, [
+    { field: "toStoreId", op: "EQUAL", value: { stringValue: storeId } },
+    { field: "status", op: "IN", value: { arrayValue: { values: [
+      { stringValue: "in_transit" }, { stringValue: "partially_received" }
+    ] } } }
+  ]);
+  assert.deepEqual(result, {
+    transfers: [
+      { transferId: "transfer-1", fromStoreId: "store-2", productId: "prod-1",
+        productName: "Riz", quantity: 10, accountedQuantity: 3, status: "partially_received" },
+      { transferId: "transfer-2", fromStoreId: "store-3", productId: "prod-2",
+        productName: "prod-2", quantity: 4, accountedQuantity: 0, status: "in_transit" }
+    ],
+    truncated: false
+  });
+});
+
+test("incoming transfers reject invalid organization or store before querying", async () => {
+  let called = false;
+  const query = async () => { called = true; return []; };
+  await assert.rejects(getStoreIncomingTransfersReadOnly(env, { orgId, storeId: "../foreign" }, query), /invalide/);
   assert.equal(called, false);
 });
