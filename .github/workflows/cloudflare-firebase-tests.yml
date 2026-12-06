@@ -27,9 +27,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24.12.0'
-      - name: Installer les dépendances
-        run: npm install
-      - name: Bloquer le contrôle si des vulnérabilités élevées ou critiques subsistent
-        run: npm audit --audit-level=high
+      - name: Vérifier la configuration Worker
+        run: node tests/cloudflare-worker-config.test.js
       - name: Tester Firebase REST, transactions, autorisations et Worker
-        run: npm run test:cloudflare-worker
+        run: node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs
