@@ -211,6 +211,24 @@ test("Firestore collection query: filtre, tri, limite et parent de sous-collecti
     await assert.doesNotReject(() => firestoreCollectionQuery(env, "organizations/org-1/stores", {
       where: { fieldPath: "metrics.salesCount", op: "GREATER_THAN", value: { integerValue: "123" } }
     }));
+    await assert.doesNotReject(() => firestoreCollectionQuery(env, "organizations/org-1/transfers", {
+      where: [
+        { fieldPath: "toStoreId", op: "EQUAL", value: { stringValue: "store-2" } },
+        { fieldPath: "status", op: "IN", value: { arrayValue: { values: [
+          { stringValue: "in_transit" }, { stringValue: "partially_received" }
+        ] } } }
+      ],
+      limit: 100
+    }));
+    const compositeBody = JSON.parse(calls[3].options.body);
+    assert.deepEqual(compositeBody.structuredQuery.where, {
+      compositeFilter: { op: "AND", filters: [
+        { fieldFilter: { field: { fieldPath: "toStoreId" }, op: "EQUAL", value: { stringValue: "store-2" } } },
+        { fieldFilter: { field: { fieldPath: "status" }, op: "IN", value: { arrayValue: { values: [
+          { stringValue: "in_transit" }, { stringValue: "partially_received" }
+        ] } } } }
+      ] }
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }
