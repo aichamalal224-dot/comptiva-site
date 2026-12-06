@@ -217,7 +217,7 @@ test("Firestore collection query: refuse chemins et paramètres dangereux avant 
   const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
   await assert.rejects(() => firestoreCollectionQuery({}, "organizations/org-1/stores/store-1"), /Chemin de collection/);
   await assert.rejects(() => firestoreCollectionQuery({}, "organizations/../stores"), /Chemin de collection/);
-  await assert.rejects(() => firestoreCollectionQuery({}, "stores", {
+  await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
     where: { fieldPath: "status", op: "DELETE", value: { stringValue: "active" } }
   }), /Filtre de requête/);
   await assert.rejects(() => firestoreCollectionQuery({}, "stores", {
