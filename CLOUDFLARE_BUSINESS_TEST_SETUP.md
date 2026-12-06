@@ -21,12 +21,13 @@ Les données commerciales restent dans Firestore : **une base D1 métier distinc
 
 1. Créer un Worker nommé `comptiva-business-test` depuis `wrangler.business-test.toml`.
 2. Ajouter le secret `FIREBASE_SERVICE_ACCOUNT_JSON` depuis un compte de service dédié au projet Firebase TEST, avec les permissions minimales nécessaires.
-3. Définir `COMPTIVA_ALLOWED_ORIGIN` sur l'origine de test réelle du front de test. Ne pas utiliser le domaine GitHub Pages de production.
-4. Vérifier que le compte de service appartient bien au projet `comptiva-test`.
-5. Déployer uniquement ce fichier Wrangler TEST après validation de la configuration.
+3. Ajouter `FIREBASE_CURSOR_SECRET` (au moins 32 caractères aléatoires), uniquement dans les secrets du Worker TEST.
+4. Définir `COMPTIVA_ALLOWED_ORIGIN` sur l'origine de test réelle du front de test. Ne pas utiliser le domaine GitHub Pages de production.
+5. Vérifier que le compte de service appartient bien au projet `comptiva-test`.
+6. Déployer uniquement ce fichier Wrangler TEST après validation de la configuration.
 
 ## Limites fonctionnelles assumées
 
-Les opérations d'écriture, paiements/abonnements, actions Créateur, migration historique et tâche planifiée restent volontairement fermées. Elles ne doivent pas être activées avant portage de toutes les transactions, contrôles d'accès, idempotence et tests négatifs correspondants.
+Les routes TEST de demande et de validation manuelle de paiement, ainsi que la présence vendeur, sont portées et couvertes par les tests automatisés. Elles ne sont pas encore validées contre le vrai projet Firebase TEST. Les ventes, remboursements, écritures de stock, commandes, droits multi-magasins, migration historique et rappels planifiés restent fermés jusqu'au portage de leurs transactions, contrôles d'accès, idempotence et tests négatifs.
 
 Le Worker de production `cloudflare-worker.js`, son fichier `wrangler.toml`, sa base D1 et la branche `main` ne sont pas modifiés.
