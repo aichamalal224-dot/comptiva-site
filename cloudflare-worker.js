@@ -1,6 +1,6 @@
 const ALLOWED_ORIGIN = "https://aichamalal224-dot.github.io";
 const FIREBASE_PROJECT_ID = "comptiva-6c3cb";
-const CREATOR_UID = "ELopCSbMMrSTDEMCzNhchqonGci2";
+const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
 const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 let jwksCache = null;
