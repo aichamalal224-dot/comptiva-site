@@ -9,7 +9,7 @@ service cloud.firestore {
 
     function isCreator() {
       return signedIn()
-        && (request.auth.uid == "ELopCSbMMrSTDEMCzNhchqonGci2"
+        && (request.auth.uid == "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2"
           || (request.auth.token.email_verified == true
             && request.auth.token.email == "mamadoumalald214@gmail.com"));
     }
