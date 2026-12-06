@@ -10,6 +10,7 @@ on:
       - "cloudflare-store-api.mjs"
       - "cloudflare-store-read.mjs"
       - "cloudflare-store-write.mjs"
+      - "cloudflare-payment-request.mjs"
       - "cloudflare-worker.js"
       - "cloudflare-business-worker-test.mjs"
       - "wrangler.business-test.toml"
@@ -35,4 +36,4 @@ jobs:
       - name: Vérifier la configuration Worker
         run: node tests/cloudflare-worker-config.test.js
       - name: Tester Firebase REST, transactions, autorisations et Worker
-        run: node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs tests/cloudflare-business-worker.test.mjs tests/cloudflare-store-write.test.mjs
+        run: node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs tests/cloudflare-business-worker.test.mjs tests/cloudflare-store-write.test.mjs tests/cloudflare-payment-request.test.mjs
