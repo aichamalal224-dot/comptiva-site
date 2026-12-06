@@ -2,11 +2,15 @@
 
 ## Ce changement
 
+Les données commerciales restent dans Firestore : **une base D1 métier distincte n'est pas nécessaire pour cette migration**. La base D1 `comptiva-ads` reste réservée à l'API publicitaire existante et n'est jamais réutilisée ici.
+
 - Ajoute un point d'entrée Worker métier séparé de l'API publique actuelle.
 - Utilise exclusivement le projet Firebase `comptiva-test`.
 - N'a aucun binding D1 : la base `comptiva-ads` de l'API publique n'est jamais réutilisée.
 - Refuse les appels provenant du domaine public de production.
-- Expose uniquement les quatre opérations de lecture déjà implémentées et testées :
+- Expose les opérations déjà portées et testées :
+  - soumission et validation manuelle des demandes de paiement, avec activation d'abonnement atomique et audit Créateur ;
+  - présence vendeur ;
   - catalogue de vente ;
   - dettes ouvertes ;
   - transferts entrants ;
