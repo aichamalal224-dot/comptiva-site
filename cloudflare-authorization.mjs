@@ -1,8 +1,12 @@
 /**
  * Cloudflare-side COMPTIVA authorization primitives.
- * All reads are server-side Firestore REST reads. Never authorize from client-supplied roles.
+ * Call only with the principal returned by authenticateFirebaseRequest().
+ * Firestore REST uses a service account and bypasses Firestore Security Rules;
+ * every business operation must enforce authorization before reading/writing.
  */
 import { firestoreDocumentRequest } from "./cloudflare-firebase.mjs";
+
+const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
 
 function valueOf(value) {
   if (!value || typeof value !== "object") return value;
@@ -34,12 +38,26 @@ function activeSubscription(subscription, now) {
   return false;
 }
 
+function authenticatedUid(principal) {
+  if (!principal || typeof principal !== "object" || !safeId(principal.uid) ||
+      !principal.claims || typeof principal.claims !== "object" ||
+      principal.claims.sub !== principal.uid) {
+    throw new Error("Identité Firebase vérifiée requise.");
+  }
+  const email = typeof principal.claims.email === "string"
+    ? principal.claims.email.trim().toLowerCase() : "";
+  if (principal.claims.email_verified === true && email === CREATOR_EMAIL) {
+    throw new Error("Le compte Créateur ne peut pas accéder à l'espace commerçant.");
+  }
+  return principal.uid;
+}
+
 export function createComptivaAuthorizer(env, readDocument = async path => {
   const document = await firestoreDocumentRequest(env, path, { method: "GET" });
   return document && document.fields ? decodeFields(document.fields) : null;
 }) {
-  async function requireMerchant(uid, options = {}) {
-    if (!safeId(uid)) throw new Error("Authentification invalide.");
+  async function requireMerchant(principal, options = {}) {
+    const uid = authenticatedUid(principal);
     const directory = await readDocument("merchantDirectory/" + uid);
     if (!directory || directory.uid !== uid) throw new Error("Compte commerçant introuvable.");
     if (options.allowExpired !== true) {
@@ -49,8 +67,9 @@ export function createComptivaAuthorizer(env, readDocument = async path => {
     return Object.freeze({ uid, role: "merchant", directory });
   }
 
-  async function requireOrganizationStore({ uid, orgId, storeId, action }) {
-    if (!safeId(uid) || !safeId(orgId) || !safeId(storeId) ||
+  async function requireOrganizationStore({ principal, orgId, storeId, action }) {
+    const uid = authenticatedUid(principal);
+    if (!safeId(orgId) || !safeId(storeId) ||
         typeof action !== "string" || !/^[a-z]+:[a-z]+$/.test(action)) {
       throw new Error("Identité, magasin ou permission invalide.");
     }
