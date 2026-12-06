@@ -21,7 +21,7 @@ function positiveInt(value) {
 }
 
 function nonNegativeQty(value) {
-  return Number.isSafeInteger(value) && value >= 0;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 &&\n    Number.isSafeInteger(Math.round(value * 100)) &&\n    Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
 }
 
 function readFields(document) {
@@ -31,7 +31,7 @@ function readFields(document) {
 
 export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100 });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 200 });
   const products = docs.map(document => {
     const productId = documentId(document);
     const p = readFields(document);
@@ -46,7 +46,7 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
       salePrice: p.salePrice
     };
   }).filter(Boolean);
-  return { products, truncated: docs.length === 100 };
+  return { products, truncated: docs.length === 200 };
 }
 
 export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
