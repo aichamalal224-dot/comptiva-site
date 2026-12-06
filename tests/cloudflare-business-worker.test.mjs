@@ -25,7 +25,7 @@ test("test Worker health is explicit and never exposes production origin", async
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation"
   ]);
 });
 
@@ -66,4 +66,22 @@ test("OPTIONS requires the configured TEST origin", async () => {
     method: "OPTIONS", headers: { Origin: "https://aichamalal224-dot.github.io" }
   }), env);
   assert.equal(denied.status, 403);
+});
+
+
+test("support and payment-list routes are mounted but require verified Firebase identity", async () => {
+  const cases = [
+    ["https://worker.test/api/support/tickets", "GET"],
+    ["https://worker.test/api/support/conversation?ticketId=ticket-1", "GET"],
+    ["https://worker.test/api/payments/requests", "GET"],
+    ["https://worker.test/api/support/messages", "POST"]
+  ];
+  for (const [url, method] of cases) {
+    const response = await worker.fetch(new Request(url, {
+      method,
+      headers: { ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
+      ...(method === "POST" ? { body: JSON.stringify({ body: "Test", subject: "Aide", category: "Compte" }) } : {})
+    }), env);
+    assert.equal(response.status, 401, url);
+  }
 });
