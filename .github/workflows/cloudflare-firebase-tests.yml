@@ -8,6 +8,7 @@ on:
       - "cloudflare-authorization.mjs"
       - "cloudflare-request-auth.mjs"
       - "cloudflare-store-api.mjs"
+      - "cloudflare-store-read.mjs"
       - "cloudflare-worker.js"
       - "tests/cloudflare-*.mjs"
       - "tests/cloudflare-worker-config.test.js"
