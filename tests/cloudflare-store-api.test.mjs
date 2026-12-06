@@ -148,6 +148,7 @@ test("transfer product route blocks a seller even when seller has transfer-creat
     env,
     { operations, authenticate: async () => verifiedPrincipal(), readDocument: sellerRead }
   );
-  assert.equal(response.status, 500);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "Accès refusé." });
   assert.equal(queried, false);
 });
