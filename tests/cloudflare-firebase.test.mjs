@@ -40,4 +40,10 @@ test("Firestore REST: refuse les chemins non document et les méthodes non autor
   await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/notes", { method: "GET" }), /Chemin de document/);
   await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc/item", { method: "POST" }), /Méthode Firestore/);
   await assert.rejects(() => firestoreDocumentRequest({}, "users/../private/doc", { method: "GET" }), /Chemin de document/);
+  await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc/item", {
+    method: "PATCH", body: { status: "active" }
+  }), /Masque de mise à jour Firestore/);
+  await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc/item", {
+    method: "PATCH", body: { status: "active" }, updateMask: ["status;deleteAll"]
+  }), /Masque de mise à jour Firestore/);
 });
