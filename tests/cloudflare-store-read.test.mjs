@@ -4,7 +4,8 @@ import {
   createComptivaReadOnlyStoreOperations,
   getStoreIncomingTransfersReadOnly,
   getStoreOpenDebtsReadOnly,
-  getStoreSaleCatalogReadOnly
+  getStoreSaleCatalogReadOnly,
+  getStoreTransferProductsReadOnly
 } from "../cloudflare-store-read.mjs";
 
 const env = { FIREBASE_PROJECT_ID: "comptiva-6c3cb" };
@@ -143,4 +144,38 @@ test("incoming transfers reject invalid organization or store before querying", 
   const query = async () => { called = true; return []; };
   await assert.rejects(getStoreIncomingTransfersReadOnly(env, { orgId, storeId: "../foreign" }, query), /invalide/);
   assert.equal(called, false);
+});
+
+
+test("transfer product catalog is owner-only and returns only valid local stock", async () => {
+  let queried = false;
+  const query = async (_env, path, options) => {
+    queried = true;
+    assert.equal(path, "organizations/org-1/stores/store-1/products");
+    assert.equal(options.limit, 200);
+    return [
+      doc("prod-1", { organizationId: orgId, storeId, name: "Riz", sku: "RZ", quantity: 5.5 }),
+      doc("foreign", { organizationId: orgId, storeId: "store-2", name: "Other", quantity: 4 }),
+      doc("invalid", { organizationId: orgId, storeId, name: "Bad", quantity: -2 })
+    ];
+  };
+  const access = { role: "owner", orgId, storeId };
+  const result = await getStoreTransferProductsReadOnly(env, { orgId, storeId, access }, query);
+  assert.deepEqual(result, {
+    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 5.5 }],
+    truncated: false
+  });
+  assert.equal(queried, true);
+});
+
+test("transfer product catalog refuses sellers and mismatched access before querying", async () => {
+  let queried = false;
+  const query = async () => { queried = true; return []; };
+  await assert.rejects(getStoreTransferProductsReadOnly(env, {
+    orgId, storeId, access: { role: "seller", orgId, storeId }
+  }, query), /patron/);
+  await assert.rejects(getStoreTransferProductsReadOnly(env, {
+    orgId, storeId, access: { role: "owner", orgId, storeId: "store-2" }
+  }, query), /patron/);
+  assert.equal(queried, false);
 });
