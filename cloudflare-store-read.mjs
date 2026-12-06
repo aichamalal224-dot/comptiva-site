@@ -33,7 +33,7 @@ function readFields(document) {
 
 export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 200 });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100 });
   const products = docs.map(document => {
     const productId = documentId(document);
     const p = readFields(document);
@@ -48,12 +48,12 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
       salePrice: p.salePrice
     };
   }).filter(Boolean);
-  return { products, truncated: docs.length === 200 };
+  return { products, truncated: docs.length === 100 };
 }
 
 export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 200 });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 100 });
   const debts = docs.map(document => {
     const debtId = documentId(document);
     const d = readFields(document);
@@ -73,7 +73,7 @@ export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query =
       status: d.status || (paid ? "partial" : "unpaid")
     };
   }).filter(Boolean);
-  return { debts, truncated: docs.length === 200 };
+  return { debts, truncated: docs.length === 100 };
 }
 
 export function createComptivaReadOnlyStoreOperations(query = firestoreCollectionQuery) {
@@ -143,7 +143,7 @@ export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, ac
     error.code = "permission-denied";
     throw error;
   }
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 200 });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100 });
   const products = docs.map(document => {
     const productId = documentId(document);
     const p = readFields(document);
@@ -156,5 +156,5 @@ export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, ac
       quantity: p.quantity
     };
   }).filter(Boolean);
-  return { products, truncated: docs.length === 200 };
+  return { products, truncated: docs.length === 100 };
 }
