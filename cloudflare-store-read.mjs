@@ -33,7 +33,7 @@ function readFields(document) {
 
 export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100, ...(pageToken ? { pageToken } : {}) });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100, pagination: true, ...(pageToken ? { pageToken } : {}) });
   const products = docs.map(document => {
     const productId = documentId(document);
     const p = readFields(document);
@@ -48,12 +48,12 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
       salePrice: p.salePrice
     };
   }).filter(Boolean);
-  return { products, truncated: docs.length === 100 && !Object.prototype.hasOwnProperty.call(docs, "nextPageToken"), nextPageToken: docs.nextPageToken || null };
+  return { products, truncated: !!docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
 }
 
 export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 100, ...(pageToken ? { pageToken } : {}) });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 100, pagination: true, ...(pageToken ? { pageToken } : {}) });
   const debts = docs.map(document => {
     const debtId = documentId(document);
     const d = readFields(document);
@@ -73,7 +73,7 @@ export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query =
       status: d.status || (paid ? "partial" : "unpaid")
     };
   }).filter(Boolean);
-  return { debts, truncated: docs.length === 100 && !Object.prototype.hasOwnProperty.call(docs, "nextPageToken"), nextPageToken: docs.nextPageToken || null };
+  return { debts, truncated: !!docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
 }
 
 export function createComptivaReadOnlyStoreOperations(query = firestoreCollectionQuery) {
@@ -113,6 +113,7 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
       ] } } }
     ],
     limit: 100,
+    pagination: true,
     ...(pageToken ? { pageToken } : {})
   });
   const transfers = docs.map(document => {
@@ -135,7 +136,7 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
       status: t.status
     };
   }).filter(Boolean);
-  return { transfers, truncated: docs.length === 100 && !Object.prototype.hasOwnProperty.call(docs, "nextPageToken"), nextPageToken: docs.nextPageToken || null };
+  return { transfers, truncated: !!docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
 }
 
 
@@ -146,7 +147,7 @@ export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, ac
     error.code = "permission-denied";
     throw error;
   }
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100, ...(pageToken ? { pageToken } : {}) });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100, pagination: true, ...(pageToken ? { pageToken } : {}) });
   const products = docs.map(document => {
     const productId = documentId(document);
     const p = readFields(document);
@@ -159,5 +160,5 @@ export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, ac
       quantity: p.quantity
     };
   }).filter(Boolean);
-  return { products, truncated: docs.length === 100 };
+  return { products, truncated: !!docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
 }
