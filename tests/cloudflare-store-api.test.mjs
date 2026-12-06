@@ -152,3 +152,38 @@ test("transfer product route blocks a seller even when seller has transfer-creat
   assert.deepEqual(await response.json(), { error: "Accès refusé." });
   assert.equal(queried, false);
 });
+
+
+test("store dispatcher preserves the truncated signal and disables response caching", async () => {
+  const ownerRead = async path => {
+    const values = {
+      "organizations/org-1": { status: "active", ownerUid: "owner-1" },
+      "merchantSubscriptions/owner-1": { status: "paid", paidUntil: Date.now() + 86400000 },
+      "organizations/org-1/stores/store-1": { status: "active" }
+    };
+    return values[path] || null;
+  };
+  const operations = createComptivaReadOnlyStoreOperations(async () =>
+    Array.from({ length: 100 }, (_, index) => ({
+      name: "projects/comptiva-6c3cb/databases/(default)/documents/organizations/org-1/stores/store-1/product-" + index,
+      fields: {
+        organizationId: { stringValue: "org-1" },
+        storeId: { stringValue: "store-1" },
+        name: { stringValue: "Product " + index },
+        quantity: { integerValue: "1" },
+        salePrice: { integerValue: "100" }
+      }
+    }))
+  );
+  const response = await dispatchComptivaStoreRequest(
+    new Request("https://worker.example.test/api/stores/org-1/store-1/sale-catalog", { method: "POST" }),
+    env,
+    { operations, authenticate: async () => verifiedPrincipal("owner-1"), readDocument: ownerRead }
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.data.products.length, 100);
+  assert.equal(body.data.truncated, true);
+});
