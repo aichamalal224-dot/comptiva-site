@@ -30,16 +30,16 @@ test("sale catalog returns only valid products belonging to the authorized store
     requestedPath = path;
     requestedLimit = options.limit;
     return [
-      doc("prod-1", { organizationId: orgId, storeId, name: "Riz", sku: "RZ", quantity: 12, salePrice: 5000 }),
+      doc("prod-1", { organizationId: orgId, storeId, name: "Riz", sku: "RZ", quantity: 12.5, salePrice: 5000 }),
       doc("prod-other", { organizationId: orgId, storeId: "store-2", name: "Other", quantity: 3, salePrice: 100 }),
       doc("prod-bad", { organizationId: orgId, storeId, quantity: -1, salePrice: 100 })
     ];
   };
   const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
   assert.equal(requestedPath, "organizations/org-1/stores/store-1/products");
-  assert.equal(requestedLimit, 100);
+  assert.equal(requestedLimit, 200);
   assert.deepEqual(result, {
-    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12, salePrice: 5000 }],
+    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, salePrice: 5000 }],
     truncated: false
   });
 });
