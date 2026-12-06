@@ -1706,4 +1706,42 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     ]);
   });
 
+  it('detects a missing stock movement when an accepted receipt is retried', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('receipt-integrity-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'receipt-integrity-product', quantity: 8
+    });
+    await login(ownerUid);
+    const transfer = {
+      orgId, transferId: 'receipt-integrity-transfer', idempotencyKey: 'receipt-integrity-create',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'receipt-integrity-product', quantity: 3
+    };
+    await callable('createStockTransfer')(transfer);
+    await callable('dispatchStockTransfer')({
+      orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey
+    });
+    const receipt = {
+      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-integrity-retry',
+      acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
+    };
+    await callable('receiveStockTransfer')(receipt);
+    await org.collection('stockMovements').doc('receipt_' + receipt.idempotencyKey).delete();
+    await assert.rejects(
+      callable('receiveStockTransfer')(receipt),
+      error => error.code === 'functions/data-loss'
+    );
+    const destination = await org.collection('stores').doc('store-b')
+      .collection('products').doc('receipt-integrity-product').get();
+    assert.equal(destination.data().quantity, 2);
+    await Promise.all([
+      org.collection('transfers').doc(transfer.transferId).delete(),
+      org.collection('transferIdempotency').doc(transfer.idempotencyKey).delete(),
+      org.collection('transferReceipts').doc(receipt.idempotencyKey).delete(),
+      org.collection('stockMovements').doc('dispatch_' + transfer.transferId).delete(),
+      org.collection('stores').doc('store-a').collection('products').doc('receipt-integrity-product').delete(),
+      org.collection('stores').doc('store-b').collection('products').doc('receipt-integrity-product').delete()
+    ]);
+  });
+
 });
