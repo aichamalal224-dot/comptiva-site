@@ -106,8 +106,8 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
   const docs = await query(env, "organizations/" + orgId + "/transfers", {
     where: [
-      { field: "toStoreId", op: "EQUAL", value: { stringValue: storeId } },
-      { field: "status", op: "IN", value: { arrayValue: { values: [
+      { fieldPath: "toStoreId", op: "EQUAL", value: { stringValue: storeId } },
+      { fieldPath: "status", op: "IN", value: { arrayValue: { values: [
         { stringValue: "in_transit" },
         { stringValue: "partially_received" }
       ] } } }
