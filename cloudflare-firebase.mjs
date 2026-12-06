@@ -237,6 +237,14 @@ async function firestoreTransactionFetch(env, endpoint, body) {
  * Begin a Firestore read-write transaction. The returned transaction token is
  * opaque and must remain server-side; never send it to the browser or logs.
  */
+/** Abort an open Firestore transaction when validation exits before commit. */
+export async function rollbackFirestoreTransaction(env, transaction) {
+  if (typeof transaction !== "string" || !transaction || transaction.length > 4096) {
+    throw new Error("Jeton de transaction Firestore invalide.");
+  }
+  await firestoreTransactionFetch(env, "rollback", { transaction });
+}
+
 export async function beginFirestoreTransaction(env) {
   const result = await firestoreTransactionFetch(env, "beginTransaction", { options: { readWrite: {} } });
   if (!result || typeof result.transaction !== "string" || !result.transaction) {
