@@ -70,9 +70,9 @@ Le dépôt exporte actuellement **29 fonctions : 28 fonctions appelables et 1 t�
 
 ## Blocage technique identifié
 
-Le transport Firestore Cloudflare actuel ne fournit que des opérations documentaires GET/PATCH/DELETE. Il ne couvre pas encore les requêtes Firestore, les transactions atomiques, les écritures groupées ni les lectures cohérentes nécessaires aux fonctions existantes. Plusieurs fonctions Firebase utilisent `runTransaction()` et `batch()`.
+Le socle Firestore Cloudflare fournit maintenant GET/PATCH/DELETE sur documents, des requêtes simples de collection (un filtre, tri et limite) et des primitives de transaction (lecture transactionnelle et commit atomique borné). Il ne couvre pas encore les filtres composites/pagination, toutes les transformations serveur, les batches hors transaction ni une politique de nouvelle tentative complète. Plusieurs fonctions Firebase utilisent `runTransaction()` et `batch()`.
 
-**Il est donc interdit de migrer les fonctions d'écriture avec une succession naïve de lectures et de PATCH.** Il faut d'abord ajouter et tester une couche Firestore REST prenant en charge les requêtes et les commits transactionnels, ou retenir une architecture alternative qui garantit les mêmes propriétés.
+**Il est donc interdit de migrer les fonctions d'écriture avec une succession naïve de lectures et de PATCH.** Il faut compléter et tester les opérations Firestore réellement requises par chaque fonction, puis raccorder les autorisations avant tout accès via compte de service.
 
 ## État à la date de préparation
 
