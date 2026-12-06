@@ -464,11 +464,34 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
       field: { fieldPath: item.fieldPath }, direction: item.direction
     }));
   }
-  if (options.limit !== undefined) {
-    if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100) {
-      throw new Error("Limite de requête Firestore invalide.");
+  const pageSize = options.limit === undefined ? 100 : options.limit;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new Error("Limite de requête Firestore invalide.");
+  }
+  if (options.pagination !== undefined && options.pagination !== true) {
+    throw new Error("Option de pagination Firestore invalide.");
+  }
+  if (options.pageToken !== undefined && options.pagination !== true) {
+    throw new Error("Le curseur Firestore exige la pagination activée.");
+  }
+  if (options.pagination === true) {
+    if (options.orderBy !== undefined &&
+        (options.orderBy.length !== 1 || options.orderBy[0].fieldPath !== "__name__")) {
+      throw new Error("La pagination Firestore exige un tri stable par identifiant.");
     }
-    structuredQuery.limit = options.limit;
+    structuredQuery.orderBy = [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }];
+    const queryHash = encodeBase64Url(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", new TextEncoder().encode(JSON.stringify(structuredQuery))
+    )));
+    if (options.pageToken !== undefined) {
+      const lastDocumentName = await verifyFirestoreCursor(
+        env.FIRESTORE_CURSOR_SECRET, options.pageToken, collectionPath, queryHash, env.FIREBASE_PROJECT_ID
+      );
+      structuredQuery.startAt = { values: [{ referenceValue: lastDocumentName }], before: false };
+    }
+    structuredQuery.limit = pageSize + 1;
+  } else if (options.limit !== undefined) {
+    structuredQuery.limit = pageSize;
   }
   const parentSegments = segments.slice(0, -1);
   const parent = parentSegments.length
@@ -491,5 +514,22 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
     throw error;
   }
   if (!Array.isArray(data)) throw new Error("Réponse de collection Firestore invalide.");
-  return data.filter(item => item && item.document).map(item => item.document);
+  const documents = data.filter(item => item && item.document).map(item => item.document);
+  if (options.pagination !== true) return documents;
+  const hasMore = documents.length > pageSize;
+  const page = documents.slice(0, pageSize);
+  if (hasMore) {
+    const last = page[page.length - 1];
+    if (!last || typeof last.name !== "string") throw new Error("Document de curseur Firestore invalide.");
+    const payload = {
+      v: 1, collectionPath, queryHash,
+      documentName: last.name,
+      exp: Math.floor(Date.now() / 1000) + 900
+    };
+    const signed = await firestoreCursorSignature(env.FIRESTORE_CURSOR_SECRET, payload);
+    page.nextPageToken = signed.encoded + "." + signed.signature;
+  } else {
+    page.nextPageToken = null;
+  }
+  return page;
 }
