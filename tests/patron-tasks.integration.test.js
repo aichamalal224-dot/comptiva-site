@@ -828,7 +828,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(debt.data().remaining, 4500);
 
     const receipt = await callable('receiveStockTransfer')({
-      orgId, transferId: 'seller-cross-store-transfer',
+      orgId, toStoreId: 'store-b', transferId: 'seller-cross-store-transfer',
       idempotencyKey: 'seller-cross-store-receipt',
       acceptedQuantity: 2, refusedQuantity: 1, damagedQuantity: 0
     });
@@ -931,7 +931,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await login(sellerBUid);
     await assert.rejects(
       callable('receiveStockTransfer')({
-        orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-denied',
+        orgId, toStoreId: 'store-b', transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-denied',
         acceptedQuantity: 3, refusedQuantity: 0, damagedQuantity: 0
       }),
       error => error.code === 'functions/permission-denied'
@@ -947,7 +947,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
     await login(sellerAUid);
     const received = await callable('receiveStockTransfer')({
-      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-authorized',
+      orgId, toStoreId: 'store-b', transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-authorized',
       acceptedQuantity: 3, refusedQuantity: 0, damagedQuantity: 0
     });
     assert.equal(received.data.ok, true);
@@ -1722,7 +1722,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       orgId, fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey
     });
     const receipt = {
-      orgId, fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: 'receipt-integrity-retry',
+      orgId, toStoreId: 'store-b', fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: 'receipt-integrity-retry',
       acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
     };
     await callable('receiveStockTransfer')(receipt);
