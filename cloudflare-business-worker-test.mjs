@@ -16,6 +16,7 @@ import { createComptivaStoreWriteOperations } from "./cloudflare-store-write.mjs
 import { handleComptivaPaymentRequest } from "./cloudflare-payment-request.mjs";
 import { handleComptivaPaymentReview } from "./cloudflare-payment-review.mjs";
 import { handleComptivaStartTrial, handleComptivaSetMultiStoreEntitlement } from "./cloudflare-subscriptions.mjs";
+import { handleComptivaSendSupportMessage, handleComptivaGetSupportTickets, handleComptivaGetSupportConversation, handleComptivaGetMerchantPaymentRequests } from "./cloudflare-support-payment-reads.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -75,6 +76,23 @@ export default {
     }
 
     const url = new URL(request.url);
+    const directHandlers = new Map([
+      ["/api/support/messages", handleComptivaSendSupportMessage],
+      ["/api/support/tickets", handleComptivaGetSupportTickets],
+      ["/api/support/conversation", handleComptivaGetSupportConversation],
+      ["/api/payments/requests", handleComptivaGetMerchantPaymentRequests]
+    ]);
+    const directHandler = directHandlers.get(url.pathname);
+    if (directHandler) {
+      const handled = await directHandler(request, env);
+      const headers = new Headers(handled.headers);
+      if (origin && allowedOrigin && origin === allowedOrigin) {
+        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+        headers.set("Vary", "Origin");
+      }
+      headers.set("X-Content-Type-Options", "nosniff");
+      return new Response(handled.body, { status: handled.status, statusText: handled.statusText, headers });
+    }
     if (url.pathname === "/api/subscriptions/start-trial") {
       const trialResponse = await handleComptivaStartTrial(request, env);
       const headers = new Headers(trialResponse.headers);
@@ -120,7 +138,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation"]
       }, 200, origin, allowedOrigin);
     }
 
