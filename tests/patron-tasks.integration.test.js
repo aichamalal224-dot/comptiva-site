@@ -1676,4 +1676,34 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     ]);
   });
 
+  it('refuses to treat an in-transit transfer without its stock movement as successfully dispatched', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('transfer-integrity-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'transfer-integrity-product', quantity: 9
+    });
+    await login(ownerUid);
+    const transfer = {
+      orgId, transferId: 'transfer-integrity-check', idempotencyKey: 'transfer-integrity-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'transfer-integrity-product', quantity: 2
+    };
+    await callable('createStockTransfer')(transfer);
+    // Simule une donnée incohérente : statut modifié sans mouvement comptable.
+    await org.collection('transfers').doc(transfer.transferId).update({ status: 'in_transit' });
+    await assert.rejects(
+      callable('dispatchStockTransfer')({
+        orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey
+      }),
+      error => error.code === 'functions/data-loss'
+    );
+    const source = await org.collection('stores').doc('store-a')
+      .collection('products').doc('transfer-integrity-product').get();
+    assert.equal(source.data().quantity, 9);
+    await Promise.all([
+      org.collection('transfers').doc(transfer.transferId).delete(),
+      org.collection('transferIdempotency').doc(transfer.idempotencyKey).delete(),
+      org.collection('stores').doc('store-a').collection('products').doc('transfer-integrity-product').delete()
+    ]);
+  });
+
 });
