@@ -31,9 +31,9 @@ function readFields(document) {
   return decodeFields(document.fields);
 }
 
-export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
+export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
-  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100 });
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100, ...(pageToken ? { pageToken } : {}) });
   const products = docs.map(document => {
     const productId = documentId(document);
     const p = readFields(document);
@@ -48,10 +48,10 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
       salePrice: p.salePrice
     };
   }).filter(Boolean);
-  return { products, truncated: docs.length === 100 };
+  return { products, truncated: docs.length === 100 && !docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
 }
 
-export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
+export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
   const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/debts", { limit: 100 });
   const debts = docs.map(document => {
@@ -73,7 +73,7 @@ export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query =
       status: d.status || (paid ? "partial" : "unpaid")
     };
   }).filter(Boolean);
-  return { debts, truncated: docs.length === 100 };
+  return { debts, truncated: docs.length === 100 && !docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
 }
 
 export function createComptivaReadOnlyStoreOperations(query = firestoreCollectionQuery) {
@@ -102,7 +102,7 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
 }
 
 
-export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
+export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
   const docs = await query(env, "organizations/" + orgId + "/transfers", {
     where: [
@@ -134,11 +134,11 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
       status: t.status
     };
   }).filter(Boolean);
-  return { transfers, truncated: docs.length === 100 };
+  return { transfers, truncated: docs.length === 100 && !docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
 }
 
 
-export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, access }, query = firestoreCollectionQuery) {
+export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, access }, query = firestoreCollectionQuery, pageToken) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
   if (!access || access.role !== "owner" || access.orgId !== orgId || access.storeId !== storeId) {
     const error = new Error("Seul le patron du magasin autorisé peut préparer un transfert.");
