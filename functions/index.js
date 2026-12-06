@@ -805,7 +805,24 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
       const prior=receipt.data();
       const same=prior.organizationId===orgId&&prior.transferId===transferId&&prior.toStoreId===t.toStoreId&&
         prior.acceptedQuantity===fromUnits(a)&&prior.refusedQuantity===fromUnits(r)&&prior.damagedQuantity===fromUnits(d);
-      if(same)return;
+      if(same) {
+        // Une répétition réseau n'est confirmée que si le mouvement de stock
+        // attendu existe et correspond au reçu original.
+        if (fromUnits(a) > 0) {
+          if (!movement.exists) fail('data-loss', 'Réception enregistrée sans mouvement de stock correspondant.');
+          const priorMovement = movement.data() || {};
+          if (priorMovement.organizationId !== orgId || priorMovement.storeId !== current.toStoreId ||
+              priorMovement.productId !== current.productId || priorMovement.movementType !== 'transfer_receipt' ||
+              priorMovement.operationId !== idempotencyKey ||
+              priorMovement.quantityDelta !== fromUnits(a) ||
+              priorMovement.idempotencyKey !== 'receipt_' + idempotencyKey) {
+            fail('data-loss', 'Le mouvement de stock ne correspond pas au reçu enregistré.');
+          }
+        } else if (movement.exists) {
+          fail('data-loss', 'Un mouvement de stock inattendu est associé à cette réception.');
+        }
+        return;
+      }
       fail('already-exists','Cette clé de réception a déjà servi pour une autre opération.');
     }
     if(movement.exists) fail('already-exists','Mouvement de stock déjà appliqué sans reçu correspondant.');
