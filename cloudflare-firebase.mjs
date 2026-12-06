@@ -352,7 +352,7 @@ function validateFirestoreValue(value, depth = 0) {
       key === "doubleValue" ? typeof item === "number" && Number.isFinite(item) :
       key === "integerValue" ? typeof item === "string" && /^-?\d+$/.test(item) :
       key === "stringValue" || key === "timestampValue" || key === "referenceValue" || key === "bytesValue" ? typeof item === "string" :
-      key === "geoPointValue" && item && Number.isFinite(item.latitude) && Number.isFinite(item.longitude);
+      key === "geoPointValue" && item && Number.isFinite(item.latitude) && Number.isFinite(item.longitude) &&\n        item.latitude >= -90 && item.latitude <= 90 && item.longitude >= -180 && item.longitude <= 180;
   }
   if (key === "arrayValue") return value.arrayValue && Array.isArray(value.arrayValue.values) &&
     value.arrayValue.values.length <= 100 && value.arrayValue.values.every(item => validateFirestoreValue(item, depth + 1));
