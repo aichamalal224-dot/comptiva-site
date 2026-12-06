@@ -632,7 +632,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'new-store-product', quantity: 3
     });
     await dispatch({
-      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key'
+      orgId, fromStoreId: 'store-a', transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key'
     });
     await receive({
       orgId, toStoreId: 'store-b', transferId: 'transfer-new-catalog', idempotencyKey: 'receipt-new-catalog',
@@ -729,7 +729,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'transfer-product', quantity: 2
     };
     await create(damagedTransfer);
-    await dispatch({ orgId, transferId: damagedTransfer.transferId, idempotencyKey: damagedTransfer.idempotencyKey });
+    await dispatch({ orgId, fromStoreId: 'store-a', transferId: damagedTransfer.transferId, idempotencyKey: damagedTransfer.idempotencyKey });
     const damagedReceipt = await receive({
       orgId, toStoreId: 'store-b', transferId: damagedTransfer.transferId, idempotencyKey: 'receipt-damaged-only',
       acceptedQuantity: 0, refusedQuantity: 0, damagedQuantity: 2
@@ -761,7 +761,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'list-product', quantity: 2
     });
     await callable('dispatchStockTransfer')({
-      orgId, transferId: 'list-transfer', idempotencyKey: 'list-transfer-key'
+      orgId, fromStoreId: 'store-a', transferId: 'list-transfer', idempotencyKey: 'list-transfer-key'
     });
 
     await login(sellerAUid);
@@ -806,7 +806,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       productId: 'seller-cross-store-product', quantity: 3
     });
     await callable('dispatchStockTransfer')({
-      orgId, transferId: 'seller-cross-store-transfer',
+      orgId, fromStoreId: 'store-a', transferId: 'seller-cross-store-transfer',
       idempotencyKey: 'seller-cross-store-transfer-key'
     });
 
