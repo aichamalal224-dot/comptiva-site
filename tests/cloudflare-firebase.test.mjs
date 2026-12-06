@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPair, sign } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { verifyFirebaseIdToken, authenticateFirebaseRequest, firestoreDocumentRequest } from "../cloudflare-firebase.mjs";
 
 const projectId = "comptiva-test";
 const now = Math.floor(Date.now() / 1000);
-const { publicKey, privateKey } = generateKeyPair("rsa", { modulusLength: 2048 });
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = publicKey.export({ format: "jwk" });
 jwk.kid = "test-kid";
 jwk.use = "sig";
