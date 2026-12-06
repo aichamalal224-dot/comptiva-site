@@ -116,6 +116,14 @@ test("incoming transfers query only the authorized destination and receivable st
       doc("transfer-invalid", {
         organizationId: orgId, toStoreId: storeId, fromStoreId: "../other",
         productId: "prod-5", quantity: 4, status: "in_transit"
+      }),
+      doc("transfer-zero-quantity", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-6", quantity: 0, status: "in_transit"
+      }),
+      doc("transfer-over-accounted", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-7", quantity: 4, accountedQuantity: 5, status: "partially_received"
       })
     ];
   };
