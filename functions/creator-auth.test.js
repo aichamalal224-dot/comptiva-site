@@ -6,6 +6,7 @@ const { isCreatorAuth } = require('./creator-auth');
 
 test('Creator authorization accepts only the legacy UID or the exact verified email', () => {
   assert.equal(isCreatorAuth(null), false);
+  assert.equal(isCreatorAuth({ token: { email: 'mamadoumalald214@gmail.com', email_verified: true } }), false);
   assert.equal(isCreatorAuth({ uid: 'merchant-a', token: { email: 'mamadoumalald214@gmail.com', email_verified: false } }), false);
   assert.equal(isCreatorAuth({ uid: 'merchant-a', token: { email: 'other@example.com', email_verified: true } }), false);
   assert.equal(isCreatorAuth({ uid: 'merchant-a', token: { email: 'mamadoumalald214@gmail.com', email_verified: 'true' } }), false);
