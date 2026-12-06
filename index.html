@@ -555,7 +555,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       <div class="notice">Accès réservé au compte Créateur autorisé. Le répertoire des commerçants et l’état des essais/abonnements sont consultés séparément. Les paiements Mobile Money ne sont pas encore connectés.</div>
       <div class="stats"><div class="card"><div class="stat-label">Commerçants répertoriés</div><div class="stat-number" id="creatorMerchantCount">—</div></div><div class="card"><div class="stat-label">Abonnements en attente</div><div class="stat-number" id="creatorPendingSubscriptionCount">—</div></div><div class="card"><div class="stat-label">État du répertoire</div><div class="stat-number" id="creatorDirectoryStatus">À charger</div></div></div>
       <div class="card"><h3>Comptes commerçants</h3><div id="creatorMerchantList" class="table-wrap"><div class="empty">Chargement du répertoire sécurisé…</div></div></div><div class="card" style="margin-top:16px"><h3>Suivi des essais et abonnements</h3><p>Un commerçant sans fiche d’abonnement est compté comme « En attente ».</p><div id="creatorSubscriptionList" class="table-wrap"><div class="empty">Chargement des abonnements…</div></div></div>
-      <div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes de paiement commerçants</h3><p>Demandes centralisées dans Firebase. Une référence ou une revue manuelle ne confirme jamais la réception d’argent.</p></div><button class="soft" type="button" onclick="loadCreatorPaymentRequests()">↻ Actualiser</button></div><div id="creatorPaymentRequestsStatus" class="notice">Chargement des demandes…</div><div id="creatorPaymentRequestsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes COMPTIVA PUB</h3><p>Demandes enregistrées dans Cloudflare D1. Le Créateur peut modifier le statut et ajouter une note. La publication et les paiements ne sont pas encore automatisés.</p></div><button class="soft" type="button" onclick="loadCreatorPublicAds()">↻ Actualiser les demandes</button></div><div id="creatorPublicAdsStatus" class="notice">Chargement des demandes…</div><div id="creatorPublicAdsList"><div class="empty">Aucune demande chargée.</div></div></div>
+      <div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes de paiement commerçants</h3><p>Demandes centralisées dans Firebase. Une référence ou une revue manuelle ne confirme jamais la réception d’argent.</p></div><button class="soft" type="button" onclick="loadCreatorPaymentRequests()">↻ Actualiser</button></div><div id="creatorPaymentAlert" class="notice" role="status" aria-live="polite">Les nouvelles demandes seront signalées ici lorsque Creator est connecté.</div><div class="actions" style="margin:8px 0"><button class="soft" type="button" onclick="enableCreatorPaymentNotifications()">Activer les notifications sur cet appareil</button></div><div id="creatorPaymentRequestsStatus" class="notice">Chargement des demandes…</div><div id="creatorPaymentRequestsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes COMPTIVA PUB</h3><p>Demandes enregistrées dans Cloudflare D1. Le Créateur peut modifier le statut et ajouter une note. La publication et les paiements ne sont pas encore automatisés.</p></div><button class="soft" type="button" onclick="loadCreatorPublicAds()">↻ Actualiser les demandes</button></div><div id="creatorPublicAdsStatus" class="notice">Chargement des demandes…</div><div id="creatorPublicAdsList"><div class="empty">Aucune demande chargée.</div></div></div>
     </section>
     <section id="page-form" class="hidden">
       <div class="pagehead"><div><h2 id="formTitle">Ajouter</h2><p id="formDesc">Saisissez les informations.</p></div><button class="soft" onclick="navigate('dashboard')">← Retour</button></div>
@@ -1080,6 +1080,72 @@ async function loadMyMerchantPaymentRequests(){
   history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Demande refusée':x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande enregistrée dans Firebase.</div>';
  }catch(error){history.innerHTML='<div class="notice">Historique indisponible : '+esc(error&&error.code||error&&error.message||'erreur')+'</div>'}
 }
+
+// Alertes de nouvelles demandes de paiement : contrôle périodique sécurisé du serveur.
+// Cette première version alerte lorsque Creator est connecté ; les notifications push
+// lorsque l'application est fermée nécessitent ensuite la configuration FCM/VAPID.
+let creatorPaymentAlertTimer=null;
+let creatorPaymentAlertSeen=null;
+let creatorPaymentAlertBusy=false;
+function stopCreatorPaymentAlerts(){
+ if(creatorPaymentAlertTimer){clearInterval(creatorPaymentAlertTimer);creatorPaymentAlertTimer=null}
+ creatorPaymentAlertSeen=null;creatorPaymentAlertBusy=false;
+}
+async function enableCreatorPaymentNotifications(){
+ if(!krediIsCreator()||!krediUser){flash('Réservé au compte Créateur.');return}
+ if(!('Notification' in window)){alert('Les notifications système ne sont pas prises en charge par ce navigateur.');return}
+ try{
+  const permission=await Notification.requestPermission();
+  const status=document.getElementById('creatorPaymentAlert');
+  if(status)status.textContent=permission==='granted'
+    ?'Notifications autorisées sur cet appareil. COMPTIVA signalera les nouvelles demandes pendant que Creator est connecté.'
+    :'Notifications non autorisées. Les alertes resteront visibles dans Creator.';
+  if(permission==='granted')flash('Notifications autorisées sur cet appareil.');
+ }catch(error){console.warn('[COMPTIVA] Permission de notification indisponible.',error)}
+}
+async function checkCreatorPaymentAlerts(){
+ if(!krediIsCreator()||!krediUser||creatorPaymentAlertBusy)return;
+ creatorPaymentAlertBusy=true;
+ try{
+  const result=await firebase.functions('europe-west9').httpsCallable('getMerchantPaymentRequests')({});
+  if(!krediIsCreator())return;
+  const rows=result.data&&Array.isArray(result.data.requests)?result.data.requests:[];
+  const pending=rows.filter(x=>x&&x.status==='pending_manual_verification');
+  const current=new Set(pending.map(x=>x.id).filter(Boolean));
+  const status=document.getElementById('creatorPaymentAlert');
+  if(creatorPaymentAlertSeen===null){
+   creatorPaymentAlertSeen=current;
+   if(status)status.textContent=pending.length
+    ?pending.length+' demande(s) de paiement en attente de vérification.'
+    :'Aucune nouvelle demande de paiement. COMPTIVA surveille les demandes lorsque Creator est connecté.';
+   return;
+  }
+  const fresh=pending.filter(x=>!creatorPaymentAlertSeen.has(x.id));
+  creatorPaymentAlertSeen=current;
+  if(!fresh.length)return;
+  if(status)status.textContent=fresh.length+' nouvelle(s) demande(s) de paiement reçue(s). Vérifie le transfert sur ton compte Orange Money ou MTN MoMo avant toute activation.';
+  fresh.forEach(x=>{
+   const title='Nouveau paiement déclaré sur COMPTIVA';
+   const body=(x.business||'Commerce')+' · '+(x.method||'Mobile Money')+' · '+Number(x.amount||0).toLocaleString('fr-FR')+' GNF. En attente de vérification.';
+   flash(title+' — '+body,7000);
+   if('Notification' in window&&Notification.permission==='granted'){
+    try{new Notification(title,{body,tag:'comptiva-payment-'+x.id,icon:'./comptiva-icon-192.png'})}catch(error){console.warn('[COMPTIVA] Notification système impossible.',error)}
+   }
+  });
+  if(!document.getElementById('page-creator')?.classList.contains('hidden'))loadCreatorPaymentRequests();
+ }catch(error){
+  console.warn('[COMPTIVA] Surveillance des paiements momentanément indisponible.',error);
+ }finally{creatorPaymentAlertBusy=false}
+}
+function startCreatorPaymentAlerts(){
+ if(!krediIsCreator()||!krediUser||creatorPaymentAlertTimer)return;
+ creatorPaymentAlertSeen=null;
+ checkCreatorPaymentAlerts();
+ creatorPaymentAlertTimer=setInterval(checkCreatorPaymentAlerts,20000);
+ document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&krediIsCreator())checkCreatorPaymentAlerts();
+ });
+}
 async function loadCreatorPaymentRequests(){
  const status=document.getElementById('creatorPaymentRequestsStatus'),list=document.getElementById('creatorPaymentRequestsList');
  if(!status||!list)return;
@@ -1264,8 +1330,8 @@ let krediAuthMode='signin';
 function krediSetAuthMode(mode){krediAuthMode=mode;const h=document.getElementById('authHeading'),sub=document.getElementById('authSubtitle'),submit=document.getElementById('authSubmit'),create=document.getElementById('authCreate'),form=document.getElementById('authForm');if(!h||!sub||!submit||!create||!form)return;submit.type='submit';if(mode==='signup'){h.textContent='Créer votre compte COMPTIVA';sub.textContent='Commencez à gérer votre commerce simplement.';submit.textContent='Créer mon compte';create.textContent='J’ai déjà un compte · Se connecter';create.onclick=()=>krediSetAuthMode('signin')}else{h.textContent='Bienvenue sur COMPTIVA';sub.textContent='Connectez-vous pour accéder à votre commerce.';submit.textContent='↪  Se connecter';create.textContent='＋  Première visite ? Créer un compte';create.onclick=()=>krediSetAuthMode('signup')}krediAuthMessage('')}
 const KREDI_CREATOR_UID='ELopCSbMMrSTDEMCzNhchqonGci2';
 function krediIsCreator(){return !!(krediUser&&krediUser.uid===KREDI_CREATOR_UID)}
-function krediShowApp(user){document.body.classList.add('auth-ready');const authScreen=document.getElementById('authScreen');if(authScreen)authScreen.setAttribute('aria-hidden','true');const allowed=!!(user&&user.uid===KREDI_CREATOR_UID);['creatorNav','creatorTopButton'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.toggle('hidden',!allowed)});const legacy=document.getElementById('legacyAdminDemo');if(legacy)legacy.classList.add('hidden');if(typeof navigate==='function')navigate('dashboard');const who=document.getElementById('topTitle');if(who)who.textContent='Tableau de bord';const subtitle=document.querySelector('.topbar .welcome-tagline');if(subtitle)subtitle.textContent='Votre commerce, toujours sous contrôle. · '+(user.email||'Compte connecté');}
-function krediShowLogin(){document.body.classList.remove('auth-ready');const authScreen=document.getElementById('authScreen');if(authScreen)authScreen.removeAttribute('aria-hidden');krediSetAuthMode('signin');}
+function krediShowApp(user){document.body.classList.add('auth-ready');const authScreen=document.getElementById('authScreen');if(authScreen)authScreen.setAttribute('aria-hidden','true');const allowed=!!(user&&user.uid===KREDI_CREATOR_UID);['creatorNav','creatorTopButton'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.toggle('hidden',!allowed)});const legacy=document.getElementById('legacyAdminDemo');if(legacy)legacy.classList.add('hidden');if(typeof navigate==='function')navigate('dashboard');if(allowed)startCreatorPaymentAlerts();else stopCreatorPaymentAlerts();const who=document.getElementById('topTitle');if(who)who.textContent='Tableau de bord';const subtitle=document.querySelector('.topbar .welcome-tagline');if(subtitle)subtitle.textContent='Votre commerce, toujours sous contrôle. · '+(user.email||'Compte connecté');}
+function krediShowLogin(){stopCreatorPaymentAlerts();document.body.classList.remove('auth-ready');const authScreen=document.getElementById('authScreen');if(authScreen)authScreen.removeAttribute('aria-hidden');krediSetAuthMode('signin');}
 async function loadCreatorDirectory(){
  const list=document.getElementById('creatorMerchantList'),subList=document.getElementById('creatorSubscriptionList');
  if(!list)return;
