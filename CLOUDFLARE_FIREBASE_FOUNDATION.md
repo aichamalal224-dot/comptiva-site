@@ -1,0 +1,26 @@
+# COMPTIVA — Socle Cloudflare / Firebase (branche de test)
+
+Cette branche prépare les briques techniques. Elle ne modifie ni le Worker actif, ni les appels de l'application, ni les règles Firestore, ni les données.
+
+## Fichiers
+- `cloudflare-firebase.mjs`: vérification cryptographique des Firebase ID tokens, échange OAuth du compte de service et transport REST pour les documents Firestore.
+- `tests/cloudflare-firebase.test.mjs`: tests unitaires avec une clé RSA de test générée localement.
+
+## Secrets requis plus tard (NE PAS ajouter au dépôt)
+- `FIREBASE_PROJECT_ID`: identifiant du projet de test.
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: JSON d'un compte de service dédié, enregistré uniquement comme secret Cloudflare Worker.
+
+Le compte de service devra être dédié à COMPTIVA TEST et disposer uniquement des autorisations nécessaires. Ne jamais réutiliser un compte de production pour les tests. Ne jamais transmettre son JSON dans une conversation.
+
+## Garanties et limites
+- Le jeton Firebase est vérifié avec la clé publique Secure Token Google (RS256), audience, émetteur, UID, expiration, date d'émission et date d'authentification.
+- Le jeton OAuth Google est de courte durée et conservé en mémoire dans l'isolate Worker.
+- Le chemin Firestore est limité à un chemin de document, et seules GET, PATCH et DELETE sont exposées par ce premier transport.
+- **Ce transport ne remplace pas l'autorisation métier.** Le code appelant doit vérifier l'UID, le propriétaire, le rôle vendeur, l'affectation magasin, l'abonnement et l'idempotence avant chaque opération. Le compte de service contourne les Firestore Security Rules.
+- Aucune opération Firestore n'est exécutée par les tests actuels. Aucun secret ni donnée réelle n'est inclus.
+
+## Prochaines étapes
+1. Exécuter les tests dans CI.
+2. Ajouter des tests de refus pour les rôles, abonnements, magasins et limites de tenant.
+3. Définir les autorisations IAM minimales du compte de service de test.
+4. Intégrer le socle dans un Worker de test séparé, puis migrer un premier callable de test. Ne basculer l'application qu'après validation.
