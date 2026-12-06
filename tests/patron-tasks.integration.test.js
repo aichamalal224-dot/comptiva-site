@@ -23,7 +23,7 @@ const orgId = 'it-org';
 let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
 
 async function login(uid) {
-  const email = uid + '@comptiva.test';
+  const email = uid === creatorUid ? 'mamadoumalald214@gmail.com' : uid + '@comptiva.test';
   await signOut(clientAuth).catch(() => {});
   await signInWithEmailAndPassword(clientAuth, email, 'TestPass123!');
 }
