@@ -207,7 +207,7 @@ test("Firestore collection query: filtre, tri, limite et parent de sous-collecti
     assert.deepEqual(body.structuredQuery.orderBy, [
       { field: { fieldPath: "metadata.createdAt" }, direction: "DESCENDING" }
     ]);
-    assert.equal(body.structuredQuery.limit, 26);
+    assert.equal(body.structuredQuery.limit, 25);
     await assert.doesNotReject(() => firestoreCollectionQuery(env, "organizations/org-1/stores", {
       where: { fieldPath: "metrics.salesCount", op: "GREATER_THAN", value: { integerValue: "123" } }
     }));
@@ -250,7 +250,7 @@ test("Firestore collection query: refuse chemins et paramètres dangereux avant 
   }), /Filtre de requête/);
   await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", { limit: 101 }), /Limite de requête/);
   await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
-    pageToken: "untrusted-cursor"
+    pagination: true, pageToken: "untrusted-cursor"
   }), /Option de requête Firestore non prise en charge/);
   await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
     orderBy: [{ fieldPath: "status", direction: "SIDEWAYS" }]
@@ -365,7 +365,7 @@ test("Firestore collection pagination: curseur HMAC lié à la collection et san
   try {
     const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
     const first = await firestoreCollectionQuery(env,
-      "organizations/org-1/stores/store-1/products", { limit: 100 });
+      "organizations/org-1/stores/store-1/products", { limit: 100, pagination: true });
     assert.equal(first.length, 100);
     assert.equal(typeof first.nextPageToken, "string");
     assert.equal(requests[0].limit, 101);
@@ -375,7 +375,7 @@ test("Firestore collection pagination: curseur HMAC lié à la collection et san
 
     const second = await firestoreCollectionQuery(env,
       "organizations/org-1/stores/store-1/products",
-      { limit: 100, pageToken: first.nextPageToken });
+      { limit: 100, pagination: true, pageToken: first.nextPageToken });
     assert.equal(second.length, 1);
     assert.equal(second[0].name.endsWith("/product-101"), true);
     assert.equal(requests[1].startAt.before, false);
