@@ -87,6 +87,45 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
       action: "debts:read",
       execute: ({ env, orgId, storeId }) =>
         getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query)
+    }),
+    "incoming-transfers": Object.freeze({
+      action: "transfers:receive",
+      execute: ({ env, orgId, storeId }) =>
+        getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query)
     })
   });
+}
+
+
+export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
+  if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
+  const docs = await query(env, "organizations/" + orgId + "/transfers", {
+    where: [
+      { field: "toStoreId", op: "EQUAL", value: { stringValue: storeId } },
+      { field: "status", op: "IN", value: { arrayValue: { values: [
+        { stringValue: "in_transit" },
+        { stringValue: "partially_received" }
+      ] } } }
+    ],
+    limit: 100
+  });
+  const transfers = docs.map(document => {
+    const transferId = documentId(document);
+    const t = readFields(document);
+    if (!safeId(transferId) || !t || t.organizationId !== orgId || t.toStoreId !== storeId ||
+        !safeId(t.fromStoreId) || !safeId(t.productId) ||
+        !nonNegativeQty(t.quantity) || !nonNegativeQty(t.accountedQuantity || 0) ||
+        !["in_transit", "partially_received"].includes(t.status)) return null;
+    const product = t.productSnapshot && typeof t.productSnapshot === "object" ? t.productSnapshot : {};
+    return {
+      transferId,
+      fromStoreId: t.fromStoreId,
+      productId: t.productId,
+      productName: typeof product.name === "string" ? product.name : t.productId,
+      quantity: t.quantity,
+      accountedQuantity: t.accountedQuantity || 0,
+      status: t.status
+    };
+  }).filter(Boolean);
+  return { transfers, truncated: docs.length === 100 };
 }
