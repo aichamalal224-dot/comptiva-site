@@ -7,6 +7,7 @@ on:
       - "cloudflare-firebase.mjs"
       - "cloudflare-authorization.mjs"
       - "cloudflare-request-auth.mjs"
+      - "cloudflare-store-api.mjs"
       - "cloudflare-worker.js"
       - "tests/cloudflare-*.mjs"
       - "tests/cloudflare-worker-config.test.js"
