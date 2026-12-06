@@ -52,7 +52,8 @@ jobs:
           npm view firebase-tools version
           npm view @firebase/rules-unit-testing version
           echo "Simulation de correction sans modification des fichiers :"
-          npm audit fix --dry-run --json > /tmp/comptiva-audit-fix-dry-run.json || true
-          node -e "const r=require('/tmp/comptiva-audit-fix-dry-run.json'); console.log(JSON.stringify({added:r.added,removed:r.removed,changed:r.changed,audit:r.audit?.metadata?.vulnerabilities},null,2))"
+          npm audit fix --dry-run > /tmp/comptiva-audit-fix-dry-run.txt 2>&1 || true
+          echo "Résumé de la simulation (aucun fichier du dépôt n'est modifié) :"
+          tail -n 100 /tmp/comptiva-audit-fix-dry-run.txt
       - name: Tester Firebase REST, transactions, autorisations et Worker
         run: npm run test:cloudflare-worker
