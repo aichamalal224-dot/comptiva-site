@@ -30,5 +30,9 @@ jobs:
           node-version: 20
       - name: Installer les dépendances
         run: npm install
+      - name: Examiner les vulnérabilités des dépendances
+        run: |
+          npm audit --json > /tmp/comptiva-npm-audit.json || true
+          node -e "const a=require('/tmp/comptiva-npm-audit.json'); console.log('Résumé npm audit:', JSON.stringify(a.metadata?.vulnerabilities || {})); for (const [name, item] of Object.entries(a.vulnerabilities || {})) console.log(name + ' | ' + item.severity + ' | direct=' + item.isDirect + ' | fix=' + JSON.stringify(item.fixAvailable));"
       - name: Tester Firebase REST, transactions, autorisations et Worker
         run: npm run test:cloudflare-worker
