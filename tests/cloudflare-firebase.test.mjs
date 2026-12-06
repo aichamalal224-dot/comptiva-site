@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
+import { firestoreDocumentRequest } from "../cloudflare-firebase.mjs";
 import { verifyFirebaseIdToken, authenticateFirebaseRequest, firestoreDocumentRequest } from "../cloudflare-firebase.mjs";
 
 const projectId = "comptiva-test";
@@ -49,4 +50,42 @@ test("Firestore REST: refuse les chemins non document et les méthodes non autor
   await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc/item", {
     method: "PATCH", body: { settings: { name: "Boutique" } }, updateMask: ["settings.name"]
   }), /Secret Firestore/);
+});
+
+test("Firestore REST PATCH: signe le compte de service et transmet un masque ciblé", async () => {
+  const originalFetch = globalThis.fetch;
+  const serviceKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const privatePem = serviceKeys.privateKey.export({ type: "pkcs8", format: "pem" });
+  const env = {
+    FIREBASE_PROJECT_ID: projectId,
+    FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      project_id: projectId,
+      client_email: "comptiva-test-worker@comptiva-test.iam.gserviceaccount.com",
+      private_key: privatePem
+    })
+  };
+  let firestoreRequest;
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url) === "https://oauth2.googleapis.com/token") {
+      assert.equal(options.method, "POST");
+      assert.match(options.body, /jwt-bearer/);
+      return new Response(JSON.stringify({ access_token: "test-access-token", expires_in: 3600 }), { status: 200 });
+    }
+    firestoreRequest = { url: String(url), options };
+    return new Response(JSON.stringify({ name: "projects/comptiva-test/databases/(default)/documents/organizations/org-1" }), { status: 200 });
+  };
+  try {
+    const result = await firestoreDocumentRequest(env, "organizations/org-1", {
+      method: "PATCH",
+      body: { settings: { name: "Boutique test" } },
+      updateMask: ["settings.name"]
+    });
+    assert.match(firestoreRequest.url, /updateMask\.fieldPaths=settings\.name/);
+    assert.equal(firestoreRequest.options.method, "PATCH");
+    assert.equal(firestoreRequest.options.headers.Authorization, "Bearer test-access-token");
+    assert.deepEqual(JSON.parse(firestoreRequest.options.body), { settings: { name: "Boutique test" } });
+    assert.match(result.name, /organizations\/org-1$/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
