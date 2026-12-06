@@ -191,8 +191,8 @@ test("Firestore collection query: filtre, tri, limite et parent de sous-collecti
   try {
     const { firestoreCollectionQuery } = await import("../cloudflare-firebase.mjs");
     const docs = await firestoreCollectionQuery(env, "organizations/org-1/stores", {
-      where: { fieldPath: "status", op: "EQUAL", value: { stringValue: "active" } },
-      orderBy: [{ fieldPath: "createdAt", direction: "DESCENDING" }],
+      where: { fieldPath: "settings.status", op: "EQUAL", value: { stringValue: "active" } },
+      orderBy: [{ fieldPath: "metadata.createdAt", direction: "DESCENDING" }],
       limit: 25
     });
     assert.equal(docs.length, 1);
@@ -202,12 +202,15 @@ test("Firestore collection query: filtre, tri, limite et parent de sous-collecti
     const body = JSON.parse(calls[1].options.body);
     assert.deepEqual(body.structuredQuery.from, [{ collectionId: "stores" }]);
     assert.deepEqual(body.structuredQuery.where.fieldFilter, {
-      field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "active" }
+      field: { fieldPath: "settings.status" }, op: "EQUAL", value: { stringValue: "active" }
     });
     assert.deepEqual(body.structuredQuery.orderBy, [
-      { field: { fieldPath: "createdAt" }, direction: "DESCENDING" }
+      { field: { fieldPath: "metadata.createdAt" }, direction: "DESCENDING" }
     ]);
     assert.equal(body.structuredQuery.limit, 25);
+    await assert.doesNotReject(() => firestoreCollectionQuery(env, "organizations/org-1/stores", {
+      where: { fieldPath: "metrics.salesCount", op: "GREATER_THAN", value: { integerValue: "123" } }
+    }));
   } finally {
     globalThis.fetch = originalFetch;
   }
