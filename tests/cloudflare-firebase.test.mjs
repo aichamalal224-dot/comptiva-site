@@ -67,7 +67,9 @@ test("Firestore REST PATCH: signe le compte de service et transmet un masque cib
   globalThis.fetch = async (url, options = {}) => {
     if (String(url) === "https://oauth2.googleapis.com/token") {
       assert.equal(options.method, "POST");
-      assert.match(options.body, /jwt-bearer/);
+      assert.ok(options.body instanceof URLSearchParams);
+      assert.match(options.body.toString(), /grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer/);
+      assert.ok(options.body.get("assertion"));
       return new Response(JSON.stringify({ access_token: "test-access-token", expires_in: 3600 }), { status: 200 });
     }
     firestoreRequest = { url: String(url), options };
