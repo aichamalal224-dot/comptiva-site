@@ -20,7 +20,7 @@ const {
 } = require('firebase/firestore');
 const assert = require('node:assert/strict');
 
-const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
+const CREATOR_UID = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
 let testEnv;
 
 describe('COMPTIVA backup restore safeguards', function () {
@@ -1341,7 +1341,7 @@ describe('COMPTIVA financial referential integrity parity', function () {
 
 
   it('keeps creator entitlement audit records inaccessible to all direct clients', async () => {
-    const creator = testEnv.authenticatedContext('ELopCSbMMrSTDEMCzNhchqonGci2').firestore();
+    const creator = testEnv.authenticatedContext('7w8Sc6k8pSahL4vhEgIu8BZ2UCs2').firestore();
     const merchant = testEnv.authenticatedContext('audit-merchant').firestore();
     const auditCollection = collection(creator, 'creatorAuditLog');
     await assertFails(getDocs(auditCollection));
