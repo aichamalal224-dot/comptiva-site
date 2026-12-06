@@ -51,7 +51,8 @@ test("sale catalog returns only valid products belonging to the authorized store
   assert.equal(requestedLimit, 100);
   assert.deepEqual(result, {
     products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, salePrice: 5000 }],
-    truncated: false
+    truncated: false,
+  nextPageToken: null
   });
 });
 
@@ -84,7 +85,8 @@ test("open debts computes remaining balances and excludes cancelled, invalid and
       { debtId: "debt-1", clientId: "client-1", amount: 1000, paidAmount: 250, remaining: 750, status: "partial" },
       { debtId: "debt-2", clientId: "client-2", amount: 500, paidAmount: 0, remaining: 500, status: "unpaid" }
     ],
-    truncated: false
+    truncated: false,
+  nextPageToken: null
   });
 });
 
@@ -158,7 +160,8 @@ test("incoming transfers query only the authorized destination and receivable st
       { transferId: "transfer-2", fromStoreId: "store-3", productId: "prod-2",
         productName: "prod-2", quantity: 4, accountedQuantity: 0, status: "in_transit" }
     ],
-    truncated: false
+    truncated: false,
+  nextPageToken: null
   });
 });
 
@@ -186,7 +189,8 @@ test("transfer product catalog is owner-only and returns only valid local stock"
   const result = await getStoreTransferProductsReadOnly(env, { orgId, storeId, access }, query);
   assert.deepEqual(result, {
     products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 5.5 }],
-    truncated: false
+    truncated: false,
+  nextPageToken: null
   });
   assert.equal(queried, true);
 });
