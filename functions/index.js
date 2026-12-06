@@ -5,11 +5,11 @@ const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
+const { isCreatorAuth } = require('./creator-auth');
 
 initializeApp();
 const db = getFirestore();
 const REGION = 'europe-west9';
-const CREATOR_UID = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
 const nowIso = () => new Date().toISOString();
 const snapshotVersion = snapshot => snapshot.updateTime.seconds + ':' + snapshot.updateTime.nanoseconds;
 const fail = (code, message) => { throw new HttpsError(code, message); };
@@ -24,7 +24,7 @@ const crypto = require('crypto');
 exports.submitMerchantPaymentRequest = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid === CREATOR_UID) fail('permission-denied', 'Le compte Créateur ne peut pas soumettre une demande commerçant.');
+  if (isCreatorAuth(request.auth)) fail('permission-denied', 'Le compte Créateur ne peut pas soumettre une demande commerçant.');
   const data = request.data || {};
   const business = typeof data.business === 'string' ? data.business.trim() : '';
   const phone = typeof data.phone === 'string' ? data.phone.trim() : '';
@@ -74,7 +74,7 @@ exports.submitMerchantPaymentRequest = onCall({ region: REGION }, async function
 exports.getMerchantPaymentRequests = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  const isCreator = uid === CREATOR_UID;
+  const isCreator = isCreatorAuth(request.auth);
   if (!isCreator) {
     const directorySnap = await db.collection('merchantDirectory').doc(uid).get();
     if (!directorySnap.exists || (directorySnap.data() || {}).uid !== uid) {
@@ -105,7 +105,7 @@ exports.getMerchantPaymentRequests = onCall({ region: REGION }, async function(r
 exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid !== CREATOR_UID) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  if (!isCreatorAuth(request.auth)) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
   const data = request.data || {};
   const requestId = data.requestId;
   const decision = data.decision;
@@ -223,7 +223,7 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
 exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid === CREATOR_UID) fail('permission-denied', 'Le compte Créateur ne peut pas démarrer un essai marchand.');
+  if (isCreatorAuth(request.auth)) fail('permission-denied', 'Le compte Créateur ne peut pas démarrer un essai marchand.');
   const directoryRef = db.collection('merchantDirectory').doc(uid);
   const subscriptionRef = db.collection('merchantSubscriptions').doc(uid);
   const result = await db.runTransaction(async tx => {
@@ -903,7 +903,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
 exports.setMerchantMultiStoreEntitlement = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid !== CREATOR_UID) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  if (!isCreatorAuth(request.auth)) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
   const { merchantUid, enabled } = request.data || {};
   if (!safeId(merchantUid) || typeof enabled !== 'boolean') {
     fail('invalid-argument', 'Commerçant ou autorisation multi-magasins invalide.');
@@ -1640,7 +1640,7 @@ exports.sendSupportMessage = onCall({ region: REGION }, async function(request) 
   const body = typeof data.body === 'string' ? data.body.trim() : '';
   if (!body || body.length > 3000) fail('invalid-argument', 'Le message doit contenir entre 1 et 3 000 caractères.');
   const ticketId = typeof data.ticketId === 'string' ? data.ticketId : '';
-  const isCreator = uid === CREATOR_UID;
+  const isCreator = isCreatorAuth(request.auth);
   if (!ticketId) {
     if (isCreator) fail('permission-denied', 'Le Créateur ne peut pas ouvrir une demande commerçant.');
     const subject = typeof data.subject === 'string' ? data.subject.trim() : '';
@@ -1679,7 +1679,7 @@ exports.getSupportTickets = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
   let query = db.collection('supportTickets');
-  if (uid !== CREATOR_UID) query = query.where('merchantUid', '==', uid);
+  if (!isCreatorAuth(request.auth)) query = query.where('merchantUid', '==', uid);
   const snap = await query.orderBy('updatedAt', 'desc').limit(100).get();
   return { ok: true, tickets: snap.docs.map(doc => {
     const d = doc.data() || {};
@@ -1697,7 +1697,7 @@ exports.getSupportConversation = onCall({ region: REGION }, async function(reque
   if (!safeId(ticketId)) fail('invalid-argument', 'Identifiant de demande invalide.');
   const ticket = await db.collection('supportTickets').doc(ticketId).get();
   if (!ticket.exists) fail('not-found', 'Demande introuvable.');
-  if (uid !== CREATOR_UID && ticket.data().merchantUid !== uid) fail('permission-denied', 'Cette conversation est privée.');
+  if (!isCreatorAuth(request.auth) && ticket.data().merchantUid !== uid) fail('permission-denied', 'Cette conversation est privée.');
   const snap = await ticket.ref.collection('messages').orderBy('createdAt', 'asc').limit(200).get();
   return { ok: true, messages: snap.docs.map(doc => {
     const d = doc.data() || {}, ms = d.createdAt && typeof d.createdAt.toMillis === 'function' ? d.createdAt.toMillis() : null;

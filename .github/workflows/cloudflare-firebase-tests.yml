@@ -1,0 +1,62 @@
+name: COMPTIVA Cloudflare Firebase foundation tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cloudflare-firebase.mjs"
+      - "cloudflare-authorization.mjs"
+      - "cloudflare-request-auth.mjs"
+      - "cloudflare-store-api.mjs"
+      - "cloudflare-store-read.mjs"
+      - "cloudflare-worker.js"
+      - "tests/cloudflare-*.mjs"
+      - "tests/cloudflare-worker-config.test.js"
+      - "package.json"
+      - ".github/workflows/cloudflare-firebase-tests.yml"
+  push:
+    branches:
+      - "test/cloudflare-firebase-foundation"
+
+permissions:
+  contents: read
+
+jobs:
+  cloudflare-firebase-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+      - name: Installer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Installer les dépendances
+        run: npm install
+      - name: Examiner les vulnérabilités des dépendances
+        run: |
+          npm audit --json > /tmp/comptiva-npm-audit.json || true
+          node <<'NODE'
+          const audit = require('/tmp/comptiva-npm-audit.json');
+          console.log('Résumé npm audit:', JSON.stringify(audit.metadata?.vulnerabilities || {}));
+          for (const [name, item] of Object.entries(audit.vulnerabilities || {})) {
+            const advisories = (item.via || []).filter(v => typeof v === 'object')
+              .map(v => ({ title: v.title, url: v.url, range: v.range }));
+            console.log(JSON.stringify({
+              package: name, severity: item.severity, direct: item.isDirect,
+              range: item.range, nodes: item.nodes, advisories,
+              fixAvailable: item.fixAvailable
+            }));
+          }
+          NODE
+          npm ls --depth=0 || true
+          echo "Versions stables proposées par npm :"
+          npm view firebase version
+          npm view firebase-tools version
+          npm view @firebase/rules-unit-testing version
+          echo "Simulation de correction sans modification des fichiers :"
+          npm audit fix --dry-run > /tmp/comptiva-audit-fix-dry-run.txt 2>&1 || true
+          echo "Résumé de la simulation (aucun fichier du dépôt n'est modifié) :"
+          tail -n 100 /tmp/comptiva-audit-fix-dry-run.txt
+      - name: Tester Firebase REST, transactions, autorisations et Worker
+        run: npm run test:cloudflare-worker

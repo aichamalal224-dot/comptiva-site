@@ -9,7 +9,9 @@ service cloud.firestore {
 
     function isCreator() {
       return signedIn()
-        && request.auth.uid == "ELopCSbMMrSTDEMCzNhchqonGci2";
+        && (request.auth.uid == "ELopCSbMMrSTDEMCzNhchqonGci2"
+          || (request.auth.token.email_verified == true
+            && request.auth.token.email == "mamadoumalald214@gmail.com"));
     }
 
     // Vérifier si l'essai ou l'abonnement est encore valide.

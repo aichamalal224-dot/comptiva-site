@@ -18,12 +18,12 @@ const sellerBUid = 'it-seller-b';
 const trialUid = 'it-trial-merchant';
 const unregisteredUid = 'it-unregistered-merchant';
 const otherOwnerUid = 'it-other-owner';
-const creatorUid = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
+const creatorUid = 'it-creator-email';
 const orgId = 'it-org';
 let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
 
 async function login(uid) {
-  const email = uid + '@comptiva.test';
+  const email = uid === creatorUid ? 'mamadoumalald214@gmail.com' : uid + '@comptiva.test';
   await signOut(clientAuth).catch(() => {});
   await signInWithEmailAndPassword(clientAuth, email, 'TestPass123!');
 }
@@ -58,7 +58,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid, trialUid, unregisteredUid, otherOwnerUid]) {
       try {
         await adminAuth.createUser({
-          uid, email: uid + '@comptiva.test', password: 'TestPass123!'
+          uid,
+          email: uid === creatorUid ? 'mamadoumalald214@gmail.com' : uid + '@comptiva.test',
+          emailVerified: uid === creatorUid,
+          password: 'TestPass123!'
         });
       } catch (error) {
         if (error.code !== 'auth/uid-already-exists' && error.code !== 'auth/email-already-exists') throw error;
@@ -303,6 +306,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       error => error.code === 'functions/unauthenticated'
     );
 
+    // Le compte de test utilise l'adresse Créateur déjà vérifiée par Firebase.
     await login(creatorUid);
     await assert.rejects(
       callable('startMerchantTrial')({}),
@@ -314,6 +318,60 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       callable('startMerchantTrial')({}),
       error => error.code === 'functions/failed-precondition'
     );
+  });
+
+  it('keeps merchant support conversations private and lets the verified Creator reply', async () => {
+    await adminDb.collection('merchantDirectory').doc(otherOwnerUid).set({
+      uid: otherOwnerUid, email: otherOwnerUid + '@comptiva.test', displayName: 'Autre boutique'
+    });
+
+    await login(ownerUid);
+    const opened = await callable('sendSupportMessage')({
+      subject: 'Aide COMPTIVA', category: 'Compte', body: 'Bonjour, j’ai besoin d’aide.'
+    });
+    assert.equal(opened.data.ok, true);
+    assert.ok(opened.data.ticketId);
+    const ticketRef = adminDb.collection('supportTickets').doc(opened.data.ticketId);
+    const initialTicket = await ticketRef.get();
+    assert.equal(initialTicket.data().merchantUid, ownerUid);
+    assert.equal(initialTicket.data().status, 'open');
+    let conversation = await ticketRef.collection('messages').get();
+    assert.equal(conversation.size, 1);
+    assert.equal(conversation.docs[0].data().authorRole, 'merchant');
+
+    await login(otherOwnerUid);
+    const otherList = await callable('getSupportTickets')({});
+    assert.equal(otherList.data.tickets.some(ticket => ticket.id === opened.data.ticketId), false);
+    await assert.rejects(
+      callable('getSupportConversation')({ ticketId: opened.data.ticketId }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await assert.rejects(
+      callable('sendSupportMessage')({
+        ticketId: opened.data.ticketId, body: 'Je tente de répondre à une autre boutique.'
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(creatorUid);
+    const creatorList = await callable('getSupportTickets')({});
+    assert.equal(creatorList.data.tickets.some(ticket => ticket.id === opened.data.ticketId), true);
+    const creatorConversation = await callable('getSupportConversation')({ ticketId: opened.data.ticketId });
+    assert.equal(creatorConversation.data.messages.length, 1);
+    await assert.rejects(
+      callable('sendSupportMessage')({ subject: 'Ticket interdit', category: 'Compte', body: 'Test' }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await callable('sendSupportMessage')({
+      ticketId: opened.data.ticketId, body: 'Bonjour, je prends votre demande en charge.'
+    });
+    assert.equal((await ticketRef.get()).data().status, 'answered');
+
+    await login(ownerUid);
+    conversation = await callable('getSupportConversation')({ ticketId: opened.data.ticketId });
+    assert.equal(conversation.data.messages.length, 2);
+    assert.equal(conversation.data.messages[1].authorRole, 'creator');
+    assert.equal(conversation.data.messages[1].body, 'Bonjour, je prends votre demande en charge.');
   });
 
   it('rejects a merchant directory record whose UID does not match the authenticated account', async () => {
@@ -947,6 +1005,26 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       uid: ownerUid, status: 'paid',
       paidUntil: Timestamp.fromMillis(Date.now() - 1000)
     });
+    const expiredStore = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const expiredProduct = expiredStore.collection('products').doc('expired-subscription-product');
+    await expiredProduct.set({
+      organizationId: orgId, storeId: 'store-a', productId: 'expired-subscription-product',
+      name: 'Produit test abonnement expiré', quantity: 3, salePrice: 1000, purchasePrice: 700
+    });
+    await login(sellerAUid);
+    await assert.rejects(
+      callable('recordStoreSale')({
+        orgId, storeId: 'store-a', saleId: 'expired-subscription-sale',
+        idempotencyKey: 'expired-subscription-sale-key',
+        productId: 'expired-subscription-product', quantity: 1,
+        method: 'Espèces', cashAmount: 1000, mobileAmount: 0
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+    assert.equal((await expiredProduct.get()).data().quantity, 3,
+      'Un vendeur ne peut pas diminuer le stock après expiration de l’abonnement du patron.');
+    assert.equal((await expiredStore.collection('sales').doc('expired-subscription-sale').get()).exists, false);
+    await expiredProduct.delete();
     await login(ownerUid);
     await assert.rejects(
       callable('createPatronTask')({
