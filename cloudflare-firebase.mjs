@@ -163,10 +163,27 @@ export async function firestoreDocumentRequest(env, documentPath, options = {}) 
   if (method === "PATCH" && (!options.body || typeof options.body !== "object" || Array.isArray(options.body))) {
     throw new Error("Corps de document Firestore invalide.");
   }
+  let updateMask = [];
+  if (method === "PATCH") {
+    updateMask = options.updateMask;
+    if (!Array.isArray(updateMask) || !updateMask.length ||
+        updateMask.length > 50 ||
+        updateMask.some(field => typeof field !== "string" ||
+          !/^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
+          !Object.prototype.hasOwnProperty.call(options.body, field.split(".")[0])) ||
+        new Set(updateMask).size !== updateMask.length) {
+      throw new Error("Masque de mise à jour Firestore invalide.");
+    }
+  }
   const token = await getFirestoreAccessToken(env);
   const encodedPath = segments.map(encodeURIComponent).join("/");
   const url = "https://firestore.googleapis.com/v1/projects/" +
     encodeURIComponent(env.FIREBASE_PROJECT_ID) + "/databases/(default)/documents/" + encodedPath;
+  if (method === "PATCH") {
+    const query = new URLSearchParams();
+    for (const field of updateMask) query.append("updateMask.fieldPaths", field);
+    url += "?" + query.toString();
+  }
   const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
   const response = await fetch(url, {
     method,
