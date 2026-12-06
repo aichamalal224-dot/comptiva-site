@@ -328,6 +328,60 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     );
   });
 
+  it('keeps merchant support conversations private and lets the verified Creator reply', async () => {
+    await adminDb.collection('merchantDirectory').doc(otherOwnerUid).set({
+      uid: otherOwnerUid, email: otherOwnerUid + '@comptiva.test', displayName: 'Autre boutique'
+    });
+
+    await login(ownerUid);
+    const opened = await callable('sendSupportMessage')({
+      subject: 'Aide COMPTIVA', category: 'Compte', body: 'Bonjour, j’ai besoin d’aide.'
+    });
+    assert.equal(opened.data.ok, true);
+    assert.ok(opened.data.ticketId);
+    const ticketRef = adminDb.collection('supportTickets').doc(opened.data.ticketId);
+    const initialTicket = await ticketRef.get();
+    assert.equal(initialTicket.data().merchantUid, ownerUid);
+    assert.equal(initialTicket.data().status, 'open');
+    let conversation = await ticketRef.collection('messages').get();
+    assert.equal(conversation.size, 1);
+    assert.equal(conversation.docs[0].data().authorRole, 'merchant');
+
+    await login(otherOwnerUid);
+    const otherList = await callable('getSupportTickets')({});
+    assert.equal(otherList.data.tickets.some(ticket => ticket.id === opened.data.ticketId), false);
+    await assert.rejects(
+      callable('getSupportConversation')({ ticketId: opened.data.ticketId }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await assert.rejects(
+      callable('sendSupportMessage')({
+        ticketId: opened.data.ticketId, body: 'Je tente de répondre à une autre boutique.'
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(creatorUid);
+    const creatorList = await callable('getSupportTickets')({});
+    assert.equal(creatorList.data.tickets.some(ticket => ticket.id === opened.data.ticketId), true);
+    const creatorConversation = await callable('getSupportConversation')({ ticketId: opened.data.ticketId });
+    assert.equal(creatorConversation.data.messages.length, 1);
+    await assert.rejects(
+      callable('sendSupportMessage')({ subject: 'Ticket interdit', category: 'Compte', body: 'Test' }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await callable('sendSupportMessage')({
+      ticketId: opened.data.ticketId, body: 'Bonjour, je prends votre demande en charge.'
+    });
+    assert.equal((await ticketRef.get()).data().status, 'answered');
+
+    await login(ownerUid);
+    conversation = await callable('getSupportConversation')({ ticketId: opened.data.ticketId });
+    assert.equal(conversation.data.messages.length, 2);
+    assert.equal(conversation.data.messages[1].authorRole, 'creator');
+    assert.equal(conversation.data.messages[1].body, 'Bonjour, je prends votre demande en charge.');
+  });
+
   it('rejects a merchant directory record whose UID does not match the authenticated account', async () => {
     await adminDb.collection('merchantDirectory').doc(unregisteredUid).set({
       uid: ownerUid, email: unregisteredUid + '@comptiva.test'
