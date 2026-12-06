@@ -246,6 +246,9 @@ test("Firestore collection query: refuse chemins et paramètres dangereux avant 
   }), /Filtre de requête/);
   await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", { limit: 101 }), /Limite de requête/);
   await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
+    pageToken: "untrusted-cursor"
+  }), /Option de requête Firestore non prise en charge/);
+  await assert.rejects(() => firestoreCollectionQuery({ FIREBASE_PROJECT_ID: projectId }, "stores", {
     orderBy: [{ fieldPath: "status", direction: "SIDEWAYS" }]
   }), /Tri de requête/);
 });
