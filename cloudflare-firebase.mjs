@@ -382,15 +382,20 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   }
   const structuredQuery = { from: [{ collectionId: segments[segments.length - 1] }] };
   if (options.where !== undefined) {
-    const where = options.where;
     const operators = ["EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "ARRAY_CONTAINS", "IN", "ARRAY_CONTAINS_ANY", "NOT_EQUAL", "NOT_IN"];
-    if (!where || typeof where !== "object" || !validateFirestoreFieldPath(where.fieldPath) ||
-        !operators.includes(where.op) || !validateFirestoreValue(where.value)) {
+    const validFilter = where => !!where && typeof where === "object" && !Array.isArray(where) &&
+      validateFirestoreFieldPath(where.fieldPath) && operators.includes(where.op) &&
+      validateFirestoreValue(where.value);
+    const filters = Array.isArray(options.where) ? options.where : [options.where];
+    if (!filters.length || filters.length > 5 || !filters.every(validFilter)) {
       throw new Error("Filtre de requête Firestore invalide.");
     }
-    structuredQuery.where = { fieldFilter: {
+    const fieldFilters = filters.map(where => ({ fieldFilter: {
       field: { fieldPath: where.fieldPath }, op: where.op, value: where.value
-    } };
+    } }));
+    structuredQuery.where = fieldFilters.length === 1
+      ? fieldFilters[0]
+      : { compositeFilter: { op: "AND", filters: fieldFilters } };
   }
   if (options.orderBy !== undefined) {
     if (!Array.isArray(options.orderBy) || options.orderBy.length > 5 ||
