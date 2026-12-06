@@ -18,7 +18,7 @@ const sellerBUid = 'it-seller-b';
 const trialUid = 'it-trial-merchant';
 const unregisteredUid = 'it-unregistered-merchant';
 const otherOwnerUid = 'it-other-owner';
-const creatorUid = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
+const creatorUid = 'it-creator-email';
 const orgId = 'it-org';
 let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
 
