@@ -282,11 +282,35 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
   const writes = operations.map(operation => {
     if (!operation || typeof operation !== "object") throw new Error("Écriture Firestore invalide.");
     const name = firestoreDocumentName(env, operation.path);
+    const transforms = operation.transforms;
+    let updateTransforms;
+    if (transforms !== undefined) {
+      if (!Array.isArray(transforms) || transforms.length > 20 ||
+          transforms.some(transform => !transform || typeof transform !== "object" ||
+            typeof transform.fieldPath !== "string" ||
+            !/^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(transform.fieldPath))) {
+        throw new Error("Transformations Firestore invalides.");
+      }
+      updateTransforms = transforms.map(transform => {
+        if (transform.setToServerValue === "REQUEST_TIME" &&
+            Object.keys(transform).every(key => ["fieldPath", "setToServerValue"].includes(key))) {
+          return { fieldPath: transform.fieldPath, setToServerValue: "REQUEST_TIME" };
+        }
+        if (transform.increment && typeof transform.increment === "object" &&
+            Object.keys(transform).every(key => ["fieldPath", "increment"].includes(key)) &&
+            (typeof transform.increment.integerValue === "string" ||
+             typeof transform.increment.doubleValue === "number")) {
+          return { fieldPath: transform.fieldPath, increment: transform.increment };
+        }
+        throw new Error("Transformation Firestore non autorisée.");
+      });
+    }
+    const withTransforms = write => updateTransforms ? { ...write, updateTransforms } : write;
     if (operation.type === "create") {
       if (!operation.fields || typeof operation.fields !== "object" || Array.isArray(operation.fields)) {
         throw new Error("Document Firestore à créer invalide.");
       }
-      return { update: { name, fields: operation.fields }, currentDocument: { exists: false } };
+      return withTransforms({ update: { name, fields: operation.fields }, currentDocument: { exists: false } });
     }
     if (operation.type === "update") {
       const mask = operation.updateMask;
@@ -298,9 +322,12 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
           new Set(mask).size !== mask.length) {
         throw new Error("Masque de mise à jour transactionnelle invalide.");
       }
-      return { update: { name, fields: operation.fields }, updateMask: { fieldPaths: mask } };
+      return withTransforms({ update: { name, fields: operation.fields }, updateMask: { fieldPaths: mask } });
     }
-    if (operation.type === "delete") return { delete: name };
+    if (operation.type === "delete") {
+      if (updateTransforms) throw new Error("Une suppression Firestore ne peut pas porter de transformation.");
+      return { delete: name };
+    }
     throw new Error("Type d'écriture Firestore non autorisé.");
   });
   const result = await firestoreTransactionFetch(env, "commit", { transaction, writes });
