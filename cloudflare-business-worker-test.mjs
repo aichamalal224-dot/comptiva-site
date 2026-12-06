@@ -12,6 +12,7 @@
  */
 import { dispatchComptivaStoreRequest } from "./cloudflare-store-api.mjs";
 import { createComptivaReadOnlyStoreOperations } from "./cloudflare-store-read.mjs";
+import { createComptivaStoreWriteOperations } from "./cloudflare-store-write.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -74,14 +75,14 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence"]
       }, 200, origin, allowedOrigin);
     }
 
     const result = await dispatchComptivaStoreRequest(
       request,
       env,
-      { operations: createComptivaReadOnlyStoreOperations() }
+      { operations: Object.freeze({ ...createComptivaReadOnlyStoreOperations(), ...createComptivaStoreWriteOperations() }) }
     );
     const headers = new Headers(result.headers);
     if (origin && allowedOrigin && origin === allowedOrigin) {
