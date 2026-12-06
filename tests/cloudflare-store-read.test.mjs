@@ -123,8 +123,8 @@ test("incoming transfers query only the authorized destination and receivable st
   assert.equal(requestedPath, "organizations/org-1/transfers");
   assert.equal(requestedOptions.limit, 100);
   assert.deepEqual(requestedOptions.where, [
-    { field: "toStoreId", op: "EQUAL", value: { stringValue: storeId } },
-    { field: "status", op: "IN", value: { arrayValue: { values: [
+    { fieldPath: "toStoreId", op: "EQUAL", value: { stringValue: storeId } },
+    { fieldPath: "status", op: "IN", value: { arrayValue: { values: [
       { stringValue: "in_transit" }, { stringValue: "partially_received" }
     ] } } }
   ]);
