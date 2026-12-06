@@ -52,10 +52,10 @@ export function createComptivaPatronTaskHandler(deps={}) {
     }
 
     let principal,access;
-    try {
-      principal=await auth(request,env.FIREBASE_PROJECT_ID);
-      access=await authorize(env,principal,orgId,storeId);
-    } catch (_) { return json({error:"Accès au magasin refusé."},403); }
+    try { principal=await auth(request,env.FIREBASE_PROJECT_ID); }
+    catch (_) { return json({error:"Authentification requise."},401); }
+    try { access=await authorize(env,principal,orgId,storeId); }
+    catch (_) { return json({error:"Accès au magasin refusé."},403); }
     if(!access||access.role!=="owner"||access.uid!==principal.uid) {
       return json({error:"Seul le patron peut créer et attribuer une commande."},403);
     }
