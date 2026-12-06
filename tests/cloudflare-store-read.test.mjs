@@ -17,6 +17,7 @@ function doc(id, fields) {
       if (typeof value === "string") return [key, { stringValue: value }];
       if (typeof value === "boolean") return [key, { booleanValue: value }];
       if (typeof value === "number" && Number.isInteger(value)) return [key, { integerValue: String(value) }];
+      if (typeof value === "number") return [key, { doubleValue: value }];
       if (value === null) return [key, { nullValue: null }];
       return [key, { stringValue: String(value) }];
     }))
