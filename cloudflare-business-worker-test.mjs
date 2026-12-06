@@ -18,6 +18,7 @@ import { handleComptivaPaymentReview } from "./cloudflare-payment-review.mjs";
 import { handleComptivaStartTrial, handleComptivaSetMultiStoreEntitlement } from "./cloudflare-subscriptions.mjs";
 import { handleComptivaSendSupportMessage, handleComptivaGetSupportTickets, handleComptivaGetSupportConversation, handleComptivaGetMerchantPaymentRequests } from "./cloudflare-support-payment-reads.mjs";
 import { handleComptivaGetSellerPatronTasks } from "./cloudflare-patron-task-reads.mjs";
+import { handleComptivaCreatePatronTask } from "./cloudflare-patron-task-write.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -82,7 +83,8 @@ export default {
       ["/api/support/tickets", handleComptivaGetSupportTickets],
       ["/api/support/conversation", handleComptivaGetSupportConversation],
       ["/api/payments/requests", handleComptivaGetMerchantPaymentRequests],
-      ["/api/orders/seller-tasks", handleComptivaGetSellerPatronTasks]
+      ["/api/orders/seller-tasks", handleComptivaGetSellerPatronTasks],
+      ["/api/orders/patron-task", handleComptivaCreatePatronTask]
     ]);
     const directHandler = directHandlers.get(url.pathname);
     if (directHandler) {
@@ -140,7 +142,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task"]
       }, 200, origin, allowedOrigin);
     }
 
