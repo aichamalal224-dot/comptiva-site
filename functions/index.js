@@ -703,37 +703,83 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
 
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
   const { orgId, transferId, idempotencyKey } = request.data || {};
-  if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de transfert invalide.');
+  if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) {
+    fail('invalid-argument', 'Référence de transfert invalide.');
+  }
   const transferRef = db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
   const first = await transferRef.get();
   if (!first.exists) fail('not-found', 'Transfert introuvable.');
-  const t = first.data();
-  const actor = await actorFor.call(request, orgId, t.fromStoreId, 'transfers:create');
-  if (t.idempotencyKey !== idempotencyKey || t.organizationId !== orgId ||
-      !safeId(t.productId) || !positiveInt(Math.round(t.quantity * 100))) {
+  const initial = first.data() || {};
+  const actor = await actorFor.call(request, orgId, initial.fromStoreId, 'transfers:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut expédier un transfert.');
+  if (initial.idempotencyKey !== idempotencyKey || initial.organizationId !== orgId ||
+      !safeId(initial.fromStoreId) || !safeId(initial.toStoreId) ||
+      !safeId(initial.productId) || initial.fromStoreId === initial.toStoreId ||
+      !nonNegativeQty(initial.quantity) || initial.quantity <= 0) {
     fail('failed-precondition', 'Transfert invalide ou clé incorrecte.');
   }
-  // Une réponse réseau perdue ne doit pas faire croire au client que l'expédition a échoué.
-  if (t.status === 'in_transit') return { ok:true, status:'in_transit', alreadyApplied:true };
-  if (t.status !== 'pending_dispatch') fail('failed-precondition', 'Transfert non expédiable dans son état actuel.');
-  const productRef = actor.storeRef.collection('products').doc(t.productId);
-  const movementRef = db.collection('organizations').doc(orgId).collection('stockMovements').doc('dispatch_'+transferId);
+
+  const productRef = actor.storeRef.collection('products').doc(initial.productId);
+  const movementRef = db.collection('organizations').doc(orgId)
+    .collection('stockMovements').doc('dispatch_' + transferId);
+  let alreadyApplied = false;
   await db.runTransaction(async tx => {
-    const [tr, product, movement] = await Promise.all([tx.get(transferRef),tx.get(productRef),tx.get(movementRef)]);
-    if (!tr.exists || !product.exists || movement.exists) fail('already-exists', 'Mouvement déjà appliqué ou stock absent.');
-    const current = tr.data(), p = product.data();
-    if (current.status !== 'pending_dispatch' || current.idempotencyKey !== idempotencyKey ||
-        p.organizationId !== orgId || p.storeId !== t.fromStoreId || p.productId && p.productId !== t.productId ||
-        !nonNegativeQty(p.quantity) || quantity(p.quantity) < quantity(current.quantity)) {
-      fail('failed-precondition', 'Stock insuffisant ou transfert modifié.');
+    alreadyApplied = false;
+    const [tr, product, movement] = await Promise.all([
+      tx.get(transferRef), tx.get(productRef), tx.get(movementRef)
+    ]);
+    if (!tr.exists) fail('not-found', 'Transfert introuvable.');
+    const current = tr.data() || {};
+    if (current.organizationId !== orgId || current.id !== transferId ||
+        current.fromStoreId !== initial.fromStoreId || current.toStoreId !== initial.toStoreId ||
+        current.productId !== initial.productId || current.idempotencyKey !== idempotencyKey ||
+        !nonNegativeQty(current.quantity) || current.quantity <= 0) {
+      fail('failed-precondition', 'Le transfert a changé ou ne correspond plus à la demande.');
     }
-    tx.update(productRef,{quantity:fromUnits(quantity(p.quantity)-quantity(current.quantity)),updatedAt:FieldValue.serverTimestamp()});
-    tx.create(movementRef,{id:movementRef.id,organizationId:orgId,storeId:t.fromStoreId,productId:t.productId,
-      movementType:'transfer_dispatch',operationId:transferId,quantityDelta:-current.quantity,
-      idempotencyKey:'dispatch_'+idempotencyKey,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
-    tx.update(transferRef,{status:'in_transit',dispatchedBy:actor.uid,dispatchedAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
+
+    // Un rejeu n'est accepté que si le mouvement comptable correspondant existe
+    // et correspond exactement au transfert : un statut seul ne prouve pas l'expédition.
+    if (current.status === 'in_transit') {
+      if (!movement.exists) {
+        fail('data-loss', 'Transfert marqué expédié sans mouvement de stock correspondant.');
+      }
+      const prior = movement.data() || {};
+      if (prior.organizationId !== orgId || prior.storeId !== current.fromStoreId ||
+          prior.productId !== current.productId || prior.movementType !== 'transfer_dispatch' ||
+          prior.operationId !== transferId || prior.quantityDelta !== -current.quantity ||
+          prior.idempotencyKey !== 'dispatch_' + idempotencyKey) {
+        fail('data-loss', 'Le mouvement de stock ne correspond pas au transfert.');
+      }
+      alreadyApplied = true;
+      return;
+    }
+    if (current.status !== 'pending_dispatch' || movement.exists) {
+      fail('failed-precondition', 'Transfert non expédiable ou mouvement déjà présent.');
+    }
+    if (!product.exists) fail('not-found', 'Produit source introuvable.');
+    const p = product.data() || {};
+    if (p.organizationId !== orgId || p.storeId !== current.fromStoreId ||
+        (p.productId && p.productId !== current.productId) || !nonNegativeQty(p.quantity) ||
+        quantity(p.quantity) < quantity(current.quantity)) {
+      fail('failed-precondition', 'Stock insuffisant ou fiche produit source invalide.');
+    }
+    tx.update(productRef, {
+      quantity: fromUnits(quantity(p.quantity) - quantity(current.quantity)),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(movementRef, {
+      id: movementRef.id, organizationId: orgId, storeId: current.fromStoreId,
+      productId: current.productId, movementType: 'transfer_dispatch',
+      operationId: transferId, quantityDelta: -current.quantity,
+      idempotencyKey: 'dispatch_' + idempotencyKey, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.update(transferRef, {
+      status: 'in_transit', dispatchedBy: actor.uid,
+      dispatchedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    });
   });
-  return { ok:true, status:'in_transit' };
+  return { ok: true, status: 'in_transit', ...(alreadyApplied ? { alreadyApplied: true } : {}) };
 });
 
 exports.receiveStockTransfer = onCall({ region: REGION }, async function(request) {
