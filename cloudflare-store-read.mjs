@@ -48,7 +48,7 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
       salePrice: p.salePrice
     };
   }).filter(Boolean);
-  return { products, truncated: docs.length === 100 && !docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
+  return { products, truncated: docs.length === 100 && !Object.prototype.hasOwnProperty.call(docs, "nextPageToken"), nextPageToken: docs.nextPageToken || null };
 }
 
 export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
@@ -73,7 +73,7 @@ export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query =
       status: d.status || (paid ? "partial" : "unpaid")
     };
   }).filter(Boolean);
-  return { debts, truncated: docs.length === 100 && !docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
+  return { debts, truncated: docs.length === 100 && !Object.prototype.hasOwnProperty.call(docs, "nextPageToken"), nextPageToken: docs.nextPageToken || null };
 }
 
 export function createComptivaReadOnlyStoreOperations(query = firestoreCollectionQuery) {
@@ -134,7 +134,7 @@ export async function getStoreIncomingTransfersReadOnly(env, { orgId, storeId },
       status: t.status
     };
   }).filter(Boolean);
-  return { transfers, truncated: docs.length === 100 && !docs.nextPageToken, nextPageToken: docs.nextPageToken || null };
+  return { transfers, truncated: docs.length === 100 && !Object.prototype.hasOwnProperty.call(docs, "nextPageToken"), nextPageToken: docs.nextPageToken || null };
 }
 
 
