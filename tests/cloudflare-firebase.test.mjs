@@ -386,7 +386,7 @@ test("Firestore collection pagination: curseur HMAC lié à la collection et san
       { limit: 100, pagination: true, pageToken: first.nextPageToken }), /incompatible|invalide/);
     await assert.rejects(() => firestoreCollectionQuery({ ...env, FIRESTORE_CURSOR_SECRET: "different-secret-with-at-least-32-characters" },
       "organizations/org-1/stores/store-1/products",
-      { limit: 100, pageToken: first.nextPageToken }), /Signature/);
+      { limit: 100, pagination: true, pageToken: first.nextPageToken }), /Signature/);
   } finally {
     globalThis.fetch = originalFetch;
   }
