@@ -90,3 +90,73 @@ test("Firestore REST PATCH: signe le compte de service et transmet un masque cib
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Firestore REST transactions: begin, read in transaction and atomic commit", async () => {
+  const originalFetch = globalThis.fetch;
+  const serviceKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const privatePem = serviceKeys.privateKey.export({ type: "pkcs8", format: "pem" });
+  const env = {
+    FIREBASE_PROJECT_ID: projectId,
+    FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      project_id: projectId,
+      client_email: "transaction-test-worker@comptiva-test.iam.gserviceaccount.com",
+      private_key: privatePem
+    })
+  };
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    calls.push({ target, options });
+    if (target === "https://oauth2.googleapis.com/token") {
+      return new Response(JSON.stringify({ access_token: "transaction-access-token", expires_in: 3600 }), { status: 200 });
+    }
+    if (target.endsWith(":beginTransaction")) {
+      return new Response(JSON.stringify({ transaction: "opaque-transaction-token" }), { status: 200 });
+    }
+    if (target.includes("/organizations/org-1?transaction=")) {
+      return new Response(JSON.stringify({ name: "projects/comptiva-test/databases/(default)/documents/organizations/org-1", fields: { status: { stringValue: "active" } } }), { status: 200 });
+    }
+    if (target.endsWith(":commit")) {
+      return new Response(JSON.stringify({ commitTime: "2026-12-06T12:00:00Z" }), { status: 200 });
+    }
+    throw new Error("Unexpected test URL: " + target);
+  };
+  try {
+    const { beginFirestoreTransaction, getFirestoreDocumentInTransaction, commitFirestoreTransaction } =
+      await import("../cloudflare-firebase.mjs");
+    const transaction = await beginFirestoreTransaction(env);
+    assert.equal(transaction, "opaque-transaction-token");
+    const document = await getFirestoreDocumentInTransaction(env, "organizations/org-1", transaction);
+    assert.equal(document.fields.status.stringValue, "active");
+    const result = await commitFirestoreTransaction(env, transaction, [
+      { type: "create", path: "organizations/org-1/transfers/transfer-1", fields: { status: { stringValue: "pending" } } },
+      { type: "update", path: "organizations/org-1/stores/store-a", fields: { stockVersion: { integerValue: "2" } }, updateMask: ["stockVersion"] },
+      { type: "delete", path: "organizations/org-1/idempotency/old-key" }
+    ]);
+    assert.equal(result.commitTime, "2026-12-06T12:00:00Z");
+    const readCall = calls.find(call => call.target.includes("/organizations/org-1?transaction="));
+    assert.equal(new URL(readCall.target).searchParams.get("transaction"), transaction);
+    const commitCall = calls.find(call => call.target.endsWith(":commit"));
+    const body = JSON.parse(commitCall.options.body);
+    assert.equal(body.transaction, transaction);
+    assert.equal(body.writes.length, 3);
+    assert.deepEqual(body.writes[0].currentDocument, { exists: false });
+    assert.deepEqual(body.writes[1].updateMask.fieldPaths, ["stockVersion"]);
+    assert.equal(body.writes[2].delete.endsWith("/idempotency/old-key"), true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Firestore REST transaction: rejects invalid writes before network calls", async () => {
+  const { commitFirestoreTransaction } = await import("../cloudflare-firebase.mjs");
+  await assert.rejects(() => commitFirestoreTransaction({ FIREBASE_PROJECT_ID: projectId }, "tx", [
+    { type: "create", path: "organizations/org-1/doc/one", fields: {} }
+  ]), /Secret Firestore/);
+  await assert.rejects(() => commitFirestoreTransaction({ FIREBASE_PROJECT_ID: projectId }, "tx", [
+    { type: "update", path: "organizations/org-1/doc/one", fields: { status: { stringValue: "ok" } }, updateMask: ["status;drop"] }
+  ]), /Masque de mise à jour/);
+  await assert.rejects(() => commitFirestoreTransaction({ FIREBASE_PROJECT_ID: projectId }, "tx", [
+    { type: "overwrite", path: "organizations/org-1/doc/one", fields: {} }
+  ]), /Type d'écriture/);
+});
