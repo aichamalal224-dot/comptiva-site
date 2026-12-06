@@ -418,7 +418,7 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new Error("Options de requête Firestore invalides.");
   }
-  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken"]);
+  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken", "pagination"]);
   if (Object.keys(options).some(key => !supportedOptions.has(key))) {
     throw new Error("Option de requête Firestore non prise en charge.");
   }
