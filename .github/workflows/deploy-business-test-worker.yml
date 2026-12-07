@@ -30,6 +30,7 @@ jobs:
           test "${#FIREBASE_CURSOR_SECRET}" -ge 32
           test -n "$COMPTIVA_ALLOWED_ORIGIN"
           node -e 'const u=new URL(process.env.COMPTIVA_ALLOWED_ORIGIN); if(u.protocol!=="https:" || u.origin==="https://aichamalal224-dot.github.io") process.exit(1)'
+          node -e 'const a=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON); if(a.type!=="service_account" || a.project_id!=="comptiva-test" || !/^[^\\s@]+@[^\\s@]+$/.test(a.client_email||"") || typeof a.private_key!=="string" || !a.private_key.includes("BEGIN PRIVATE KEY")) process.exit(1)'
           node --check cloudflare-business-worker-test.mjs
 
       - name: Installer Wrangler
