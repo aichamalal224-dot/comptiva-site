@@ -68,47 +68,46 @@ jobs:
 
   npm-dependency-audit:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - directory: "."
+            node-version: "24.12.0"
+          - directory: "functions"
+            node-version: "22"
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v4
-      - name: Installer Node.js 22 (version requise par Cloud Functions)
+      - name: Installer Node.js adapté au dossier
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - name: Analyser les dépendances résolues sans modifier le dépôt
+          node-version: ${{ matrix.node-version }}
+      - name: Auditer les dépendances et afficher le plan sans appliquer de correctif
         shell: bash
+        env:
+          AUDIT_DIRECTORY: ${{ matrix.directory }}
         run: |
           set -e
-          for directory in . functions; do
-            echo "=== AUDIT: ${directory} ==="
-            (
-              cd "${directory}"
-              npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-              npm audit fix --dry-run --json > /tmp/comptiva-npm-audit-fix.json || true
-              node -e '
-                const plan = require("/tmp/comptiva-npm-audit-fix.json");
-                console.log("Dry-run remediation plan:", JSON.stringify({
-                  added: plan.added,
-                  removed: plan.removed,
-                  changed: plan.changed,
-                  auditCounts: plan.audit && plan.audit.metadata && plan.audit.metadata.vulnerabilities
-                }));
-              '
-              npm audit --json > /tmp/comptiva-npm-audit.json || true
-              node -e '
-                const report = require("/tmp/comptiva-npm-audit.json");
-                const counts = report.metadata && report.metadata.vulnerabilities || {};
-                console.log("Counts:", JSON.stringify(counts));
-                for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
-                  console.log(JSON.stringify({
-                    package: name,
-                    severity: item.severity,
-                    direct: item.isDirect,
-                    range: item.range,
-                    via: item.via,
-                    fixAvailable: item.fixAvailable
-                  }));
-                }
-              '
-            )
-          done
+          cd "${AUDIT_DIRECTORY}"
+          echo "=== AUDIT: ${AUDIT_DIRECTORY} / Node $(node --version) ==="
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit fix --dry-run > /tmp/comptiva-npm-audit-fix.txt 2>&1 || true
+          echo "=== PLAN DE CORRECTION À BLANC (aucun changement appliqué) ==="
+          sed -n '1,160p' /tmp/comptiva-npm-audit-fix.txt
+          npm audit --json > /tmp/comptiva-npm-audit.json || true
+          node -e '
+            const report = require("/tmp/comptiva-npm-audit.json");
+            const counts = report.metadata && report.metadata.vulnerabilities || {};
+            console.log("Counts:", JSON.stringify(counts));
+            for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+              console.log(JSON.stringify({
+                package: name,
+                severity: item.severity,
+                direct: item.isDirect,
+                range: item.range,
+                via: item.via,
+                fixAvailable: item.fixAvailable
+              }));
+            }
+          '
