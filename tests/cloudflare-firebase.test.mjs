@@ -47,7 +47,7 @@ test("Firestore REST: refuse les chemins non document et les méthodes non autor
     method: "PATCH", body: { status: "active" }, updateMask: ["status;deleteAll"]
   }), /Masque de mise à jour Firestore/);
   await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc/item", {
-    method: "PATCH", body: { fields: { settings: { mapValue: { fields: { name: { stringValue: "Boutique" } } } } }, updateMask: ["settings.name"]
+    method: "PATCH", body: { fields: { settings: { mapValue: { fields: { name: { stringValue: "Boutique" } } } } }, updateMask: ["settings.name"] }
   }), /Secret Firestore/);
 });
 
