@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createComptivaSupportHandlers } from "../cloudflare-support-payment-reads.mjs";
+import { createComptivaSupportHandlers, createComptivaPaymentRequestListHandler } from "../cloudflare-support-payment-reads.mjs";
 
 const env={COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"};
 const principal={uid:"merchant-1",claims:{sub:"merchant-1",email:"merchant@example.test"}};
@@ -45,4 +45,32 @@ test("support conversation returns only Firebase-compatible message fields",asyn
  assert.deepEqual(body,{ok:true,messages:[{
   authorRole:"creator",body:"Bien reçu",createdAt:new Date(1765000000000).toLocaleString("fr-FR")
  }]});
+});
+
+test("merchant payment request list matches Firebase 200-row response contract",async()=>{
+ let options;
+ const handler=createComptivaPaymentRequestListHandler({
+  authenticate:async()=>principal,
+  readDocument:async()=>({uid:"merchant-1"}),
+  query:async(_env,path,opts)=>{
+   assert.equal(path,"merchantPaymentRequests");options=opts;
+   return[
+    doc("merchantPaymentRequests/older",{merchantUid:"merchant-1",business:"Boutique A",amount:75000,currency:"GNF",status:"pending_manual_verification",createdAt:1765000000000}),
+    doc("merchantPaymentRequests/newer",{merchantUid:"merchant-1",business:"Boutique B",amount:75000,currency:"GNF",status:"pending_manual_verification",createdAt:1766000000000})
+   ];
+  }
+ });
+ const response=await handler(req("https://worker.test/api/payments/requests"),env);
+ const body=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(options.limit,200);
+ assert.equal(options.orderBy,undefined);
+ assert.deepEqual(body,{ok:true,requests:[
+  {id:"newer",merchantUid:"merchant-1",merchantEmail:"",business:"Boutique B",phone:"",reference:"",method:"",
+   amount:75000,currency:"GNF",status:"pending_manual_verification",paymentConfirmed:false,reviewNote:"",
+   createdAt:new Date(1766000000000).toISOString()},
+  {id:"older",merchantUid:"merchant-1",merchantEmail:"",business:"Boutique A",phone:"",reference:"",method:"",
+   amount:75000,currency:"GNF",status:"pending_manual_verification",paymentConfirmed:false,reviewNote:"",
+   createdAt:new Date(1765000000000).toISOString()}
+ ]});
 });
