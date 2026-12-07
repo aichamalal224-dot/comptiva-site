@@ -46,7 +46,7 @@ export function createComptivaStockTransferDispatchHandler(deps={}) {
    if(!current||current.id!==transferId||current.organizationId!==orgId||current.fromStoreId!==first.fromStoreId||current.toStoreId!==first.toStoreId||current.productId!==first.productId||current.idempotencyKey!==idempotencyKey||!nonNegativeQty(current.quantity)||current.quantity<=0)return json({error:"Le transfert a changé ou ne correspond plus à la demande."},409);
    if(current.status==="in_transit"){
     if(!movement||movement.organizationId!==orgId||movement.storeId!==current.fromStoreId||movement.productId!==current.productId||movement.movementType!=="transfer_dispatch"||movement.operationId!==transferId||movement.quantityDelta!==-current.quantity||movement.idempotencyKey!=="dispatch_"+idempotencyKey)return json({error:"Transfert expédié sans mouvement de stock conforme."},409);
-    done=true;return json({ok:true,status:"in_transit",alreadyApplied:true});
+    return json({ok:true,status:"in_transit",alreadyApplied:true});
    }
    if(current.status!=="pending_dispatch"||movement)return json({error:"Transfert non expédiable ou mouvement déjà présent."},409);
    if(!product||product.organizationId!==orgId||product.storeId!==current.fromStoreId||(product.productId&&product.productId!==current.productId)||!nonNegativeQty(product.quantity)||units(product.quantity)<units(current.quantity))return json({error:"Stock insuffisant ou fiche produit source invalide."},409);
