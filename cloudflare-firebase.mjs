@@ -197,6 +197,9 @@ export async function firestoreDocumentRequest(env, documentPath, options = {}) 
   if (!response.ok) {
     const error = new Error("Opération Firestore refusée (HTTP " + response.status + ").");
     error.status = response.status;
+    error.code = data && data.error && typeof data.error.status === "string" ? data.error.status : "UNKNOWN";
+    error.reason = data && data.error && typeof data.error.message === "string"
+      ? data.error.message.slice(0, 240) : undefined;
     throw error;
   }
   return data;
