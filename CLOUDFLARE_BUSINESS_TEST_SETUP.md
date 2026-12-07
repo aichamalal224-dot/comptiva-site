@@ -9,7 +9,8 @@ Le Worker métier TEST est un point d'entrée séparé de l'API publique actuell
 - Nom Worker prévu : `comptiva-business-test`.
 - Aucun binding D1 : la base `comptiva-ads` reste réservée à l'API publicitaire existante.
 - Le Worker refuse les configurations autres que `COMPTIVA_ENVIRONMENT=test` et `FIREBASE_PROJECT_ID=comptiva-test`.
-- L'origine publique de production est refusée ; `COMPTIVA_ALLOWED_ORIGIN` doit désigner l'origine du front de test.
+- Le compte de service JSON est analysé au démarrage : `type=service_account`, `project_id=comptiva-test`, adresse de compte de service valide et clé privée PEM requise. Un compte de service de production ou un JSON mal formé provoque un refus de service.
+- L'origine publique de production est refusée ; `COMPTIVA_ALLOWED_ORIGIN` doit désigner l'origine HTTPS du front de test.
 - Le contrôle automatisé du Worker expose 29 opérations activées, dont le déclencheur quotidien des rappels.
 
 ### Opérations portées dans le Worker TEST
@@ -48,20 +49,24 @@ Le portage du code et les tests automatisés ne signifient pas que chaque opéra
 
 ## Vérifications automatisées
 
-Sur le commit `1f87a700ab5c949d31167a52282eb34888b28c0f`, les contrôles automatisés ont validé 122 tests Cloudflare/Firebase avec 0 échec. La validation couvre aussi le refus d'une origine TEST absente, mal formée ou correspondant au site de production. Les deux audits npm (racine et `functions/`) ont chacun signalé 0 vulnérabilité. Le workflow patron-vendeur a également validé 32 tests d'intégration avec les émulateurs Firebase.
+Sur le commit `26e06c76e2089e9496d8ef2d826b93719242f55c`, le contrôle Cloudflare/Firebase a validé 127 tests avec 0 échec. Les audits npm racine et `functions/` ont chacun signalé 0 vulnérabilité. Les contrôles PWA, Firestore et patron-vendeur ont également été exécutés dans les workflows de la PR de test.
 
-**Limite à retenir :** dans ce dernier passage CI, l'étape de connexion directe au vrai projet Firebase `comptiva-test` a été ignorée (skipped). La connexion réelle et la validation de toutes les opérations contre ce projet restent donc à effectuer ; les tests émulateurs ne les remplacent pas.
+**Blocage réel restant :** le contrôle d'intégration direct Firebase TEST a été lancé sur le push, mais a échoué avant toute requête Firestore car le secret GitHub `FIREBASE_SERVICE_ACCOUNT_JSON` était absent (valeur vide). Aucun document de test n'a donc été écrit. Dès que ce secret dédié à `comptiva-test` sera enregistré, le contrôle fera une écriture, une lecture et une suppression d'un document temporaire. Les tests émulateurs ne remplacent pas cette validation réelle.
 
 ## Configuration Cloudflare requise avant tout déploiement TEST
 
-1. Créer/configurer uniquement le Worker `comptiva-business-test` avec `wrangler.business-test.toml`.
-2. Ajouter le secret `FIREBASE_SERVICE_ACCOUNT_JSON` depuis un compte de service dédié au projet Firebase TEST, avec les permissions minimales nécessaires.
-3. Ajouter `FIREBASE_CURSOR_SECRET` (au moins 32 caractères aléatoires), uniquement dans les secrets du Worker TEST.
-4. Définir `COMPTIVA_ALLOWED_ORIGIN` sur l'origine réelle du front de test ; ne pas utiliser le domaine GitHub Pages de production.
-5. Vérifier que le compte de service appartient bien au projet `comptiva-test`.
-6. Avant tout déploiement, vérifier les secrets et les permissions, puis exécuter les essais d'intégration sur des données de test isolées.
+Secrets GitHub Actions requis :
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+- `FIREBASE_SERVICE_ACCOUNT_JSON` : compte de service du projet `comptiva-test` uniquement.
+- `FIREBASE_CURSOR_SECRET` : au moins 32 caractères aléatoires.
 
-Ne jamais committer ces secrets ni les communiquer dans le chat. Le déploiement du Worker TEST doit être déclenché séparément et volontairement depuis la branche `test/cloudflare-firebase-foundation`, après configuration des secrets et de l'origine autorisée. Le workflow de déploiement de l'API publique reste limité à `main` et n'est pas utilisé pour le Worker TEST.
+Variable GitHub Actions requise :
+- `COMPTIVA_TEST_ALLOWED_ORIGIN` : origine HTTPS du frontend TEST, jamais le domaine GitHub Pages public.
+
+Le workflow manuel crée d'abord le Worker (nécessaire avant l'ajout de secrets), configure ensuite les trois secrets du Worker, puis vérifie réellement `/health` et exige `environment=test` ainsi que les 29 opérations déclarées. Le workflow de tests réutilise le même secret `FIREBASE_SERVICE_ACCOUNT_JSON` pour l'intégration directe Firestore.
+
+Ne jamais committer ces secrets ni les communiquer dans le chat. Déclencher le workflow uniquement depuis `test/cloudflare-firebase-foundation`. Le workflow de déploiement de l'API publique reste indépendant et n'est pas utilisé pour le Worker TEST.
 
 ## Protection de la production
 
