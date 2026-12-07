@@ -80,22 +80,8 @@ jobs:
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           npm audit fix --dry-run --ignore-scripts --json > /tmp/comptiva-npm-audit-fix.json 2>&1 || true
           echo "=== PLAN DE CORRECTION À BLANC (aucun changement appliqué) ==="
-          node -e '
-            const fs = require("node:fs");
-            const raw = fs.readFileSync("/tmp/comptiva-npm-audit-fix.json", "utf8");
-            try {
-              const plan = JSON.parse(raw);
-              console.log(JSON.stringify({
-                added: plan.added,
-                removed: plan.removed,
-                changed: plan.changed,
-                audited: plan.audited,
-                vulnerabilities: plan.audit && plan.audit.metadata && plan.audit.metadata.vulnerabilities
-              }));
-            } catch {
-              console.log(raw.slice(0, 8000));
-            }
-          '
+          echo "=== PLAN DE CORRECTION À BLANC (aucun changement appliqué) ==="
+          tail -n 35 /tmp/comptiva-npm-audit-fix.json
           npm audit --json > /tmp/comptiva-npm-audit.json || true
           node -e '
             const report = require("/tmp/comptiva-npm-audit.json");
