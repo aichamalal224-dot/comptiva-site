@@ -7,3 +7,4 @@ workers_dev = true
 [vars]
 COMPTIVA_ENVIRONMENT = "test"
 FIREBASE_PROJECT_ID = "comptiva-test"
+\n[triggers]\ncrons = ["0 9 * * *"]\n
