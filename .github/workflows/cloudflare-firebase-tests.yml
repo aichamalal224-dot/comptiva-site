@@ -24,6 +24,7 @@ on:
       - "cloudflare-stock-transfer-receive.mjs"
       - "cloudflare-sale-record.mjs"
       - "cloudflare-patron-task-transition.mjs"
+      - "cloudflare-patron-dashboard.mjs"
       - "cloudflare-worker.js"
       - "cloudflare-business-worker-test.mjs"
       - "wrangler.business-test.toml"
