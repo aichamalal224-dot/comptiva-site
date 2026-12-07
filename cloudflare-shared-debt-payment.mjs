@@ -52,7 +52,7 @@ export function createComptivaSharedDebtPaymentHandler(deps={}) {
      prior.id===paymentId&&prior.idempotencyKey===idempotencyKey&&prior.organizationId===orgId&&prior.storeId===storeId&&
      prior.debtStoreId===debtStoreId&&prior.debtId===debtId&&prior.clientId===debt.clientId&&prior.amount===amount&&
      prior.method===method&&prior.createdBy===paymentActor.uid&&prior.status==="posted";
-    if(same){return json({ok:true,debtStoreId,paymentStoreId:storeId,duplicate:true},200);}
+    if(same){return json({ok:true,debtStoreId,paymentStoreId:storeId},200);}
     return json({error:"Cette clé ou référence de remboursement a déjà servi pour une autre opération."},409);
    }
    if(!debt||debt.organizationId!==orgId||debt.storeId!==debtStoreId||!safeId(debt.clientId)||!positiveInt(debt.amount))
