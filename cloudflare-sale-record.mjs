@@ -41,7 +41,7 @@ export function createComptivaRecordSaleHandler(deps={}) {
    const [productDoc,saleDoc,debtDoc,idemDoc,movementDoc]=await Promise.all([getTx(env,productPath,tx),getTx(env,salePath,tx),getTx(env,debtPath,tx),getTx(env,idemPath,tx),getTx(env,movementPath,tx)]);
    const product=decode(productDoc),sale=decode(saleDoc),debt=decode(debtDoc),idem=decode(idemDoc),movement=decode(movementDoc);
    if(idem||sale||movement){
-    if(idem&&idem.signature===signature&&sale&&movement){done=true;return json({ok:true,saleId,total:idem.total,debtId:idem.debtId||null,alreadyApplied:true});}
+    if(idem&&idem.signature===signature&&sale&&movement){return json({ok:true,saleId,total:idem.total,debtId:idem.debtId||null,alreadyApplied:true});}
     return json({error:"Cette vente ou sa clé d’idempotence est déjà utilisée."},409);
    }
    if(!product)return json({error:"Produit introuvable dans ce magasin."},404);
