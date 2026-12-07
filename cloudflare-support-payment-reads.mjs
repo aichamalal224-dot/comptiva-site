@@ -112,10 +112,17 @@ export function createComptivaSupportHandlers(deps={}) {
     try {
       const docs=await query(env,"supportTickets",{
         ...(creator?{}:{where:{fieldPath:"merchantUid",op:"EQUAL",value:s(p.uid)}}),
-        orderBy:[{fieldPath:"__name__",direction:"ASCENDING"}],limit:100
+        orderBy:[{fieldPath:"updatedAt",direction:"DESCENDING"}],limit:100
       });
-      const rows=docs.map(d=>({id:d.name.split("/").pop(),...decode(d)}));
-      return json({ok:true,tickets:rows,truncated:docs.length===100});
+      const rows=docs.map(d=>{
+        const v=decode(d)||{};
+        return {id:d.name.split("/").pop(),subject:v.subject||"",category:v.category||"",
+          status:v.status||"open",
+          statusLabel:v.status==="answered"?"Répondu":v.status==="resolved"?"Résolu":"En cours",
+          merchantUid:v.merchantUid||"",merchantEmail:v.merchantEmail||"",
+          updatedAt:Number.isFinite(v.updatedAt)&&v.updatedAt?new Date(v.updatedAt).toLocaleString("fr-FR"):""};
+      });
+      return json({ok:true,tickets:rows});
     } catch(_){return json({error:"Lecture des demandes impossible."},500);}
   }
 
@@ -128,9 +135,13 @@ export function createComptivaSupportHandlers(deps={}) {
       const ticket=await read(env,"supportTickets/"+id);
       if(!ticket) return json({error:"Demande introuvable."},404);
       if(!isCreator(p) && ticket.merchantUid!==p.uid) return json({error:"Accès refusé."},403);
-      const docs=await query(env,"supportTickets/"+id+"/messages",{orderBy:[{fieldPath:"__name__",direction:"ASCENDING"}],limit:200});
-      const messages=docs.map(d=>({id:d.name.split("/").pop(),...decode(d)}));
-      return json({ok:true,ticket,messages,truncated:docs.length===200});
+      const docs=await query(env,"supportTickets/"+id+"/messages",{orderBy:[{fieldPath:"createdAt",direction:"ASCENDING"}],limit:200});
+      const messages=docs.map(d=>{
+        const v=decode(d)||{};
+        return {authorRole:v.authorRole==="creator"?"creator":"merchant",body:v.body||"",
+          createdAt:Number.isFinite(v.createdAt)&&v.createdAt?new Date(v.createdAt).toLocaleString("fr-FR"):""};
+      });
+      return json({ok:true,messages});
     }catch(_){return json({error:"Lecture de la conversation impossible."},500);}
   }
   return Object.freeze({send,tickets,conversation});
