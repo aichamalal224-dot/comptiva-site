@@ -1,6 +1,8 @@
 name: COMPTIVA Cloudflare Firebase foundation tests
 
 on:
+  push:
+    branches: [test/cloudflare-business-worker-isolated]
   pull_request:
     branches: [main, test/cloudflare-firebase-foundation]
     paths:
