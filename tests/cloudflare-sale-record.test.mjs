@@ -31,7 +31,7 @@ test("replay requires matching signature and both sale and movement",async()=>{
  const idem={fields:{signature:s(signature),total:i(10000),debtId:{nullValue:null}}};
  const sale={fields:{id:s("sale-1")}},movement={fields:{id:s("sale_sale-1")}};
  const h=harness({"organizations/org-1/saleIdempotency/idem-1":idem,"organizations/org-1/stores/store-1/sales/sale-1":sale,"organizations/org-1/stockMovements/sale_sale-1":movement});
- const res=await h.handler(req(),env);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,debtId:null,alreadyApplied:true});assert.equal(h.writes,undefined);
+ const res=await h.handler(req(),env);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,debtId:null,alreadyApplied:true});assert.equal(h.writes,undefined);assert.equal(h.rolled,true);
 });
 test("rejects production environment and missing debt permission",async()=>{
  assert.equal((await createComptivaRecordSaleHandler()(req(),{COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva"})).status,503);
