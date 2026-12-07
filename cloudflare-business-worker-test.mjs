@@ -66,6 +66,10 @@ function isolatedTestConfig(env) {
 }
 
 export default {
+  async scheduled(_event, env, ctx) {
+    if (!isolatedTestConfig(env)) throw new Error("Worker métier TEST non configuré pour les rappels.");
+    ctx.waitUntil(processComptivaSubscriptionReminders(env));
+  },
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     const allowedOrigin = env && env.COMPTIVA_ALLOWED_ORIGIN || "";
