@@ -204,12 +204,26 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
       const sourceDoc=await read(env,sourcePath), source=decode(sourceDoc)?.db;
       if(!source||sourceDoc.updateTime!==expectedVersion) return json({error:"Les données ont changé depuis la prévisualisation. Relancez la vérification.",},409);
       const records=[];
+      const rawDbFields=sourceDoc?.fields?.db?.mapValue?.fields;
       for(const table of TABLES) {
         const rows=source[table]===undefined&&OPTIONAL.has(table)?[]:source[table];
         if(!Array.isArray(rows)) return json({error:"Le tableau historique "+table+" est invalide."},409);
-        for(const row of rows) records.push({table,id:row.id,data:row});
+        const rawRows=rawDbFields?.[table]?.arrayValue?.values;
+        for(let i=0;i<rows.length;i++) {
+          const row=rows[i];
+          const rawFields=rawRows?.[i]?.mapValue?.fields;
+          if(!rawFields||typeof rawFields!=="object"||Array.isArray(rawFields)) {
+            return json({error:"Structure Firestore historique invalide pour "+table+"."},409);
+          }
+          records.push({table,id:row.id,data:row,rawFields});
+        }
       }
-      if(source.profile!==undefined) records.push({table:"settings",id:"profile",data:source.profile});
+      if(source.profile!==undefined) {
+        const rawProfileFields=rawDbFields?.profile?.mapValue?.fields;
+        if(!rawProfileFields||typeof rawProfileFields!=="object"||Array.isArray(rawProfileFields))
+          return json({error:"Structure Firestore du profil historique invalide."},409);
+        records.push({table:"settings",id:"profile",data:source.profile,rawFields:rawProfileFields});
+      }
       const total=records.length;
       tx=await begin(env);
       const [current,job,org,store,sub]=await Promise.all([
@@ -236,7 +250,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
         status:str(done?"completed":"in_progress")
       };
       const ops=chunk.map((r)=>({type:"create",path:storePath+"/"+r.table+"/"+r.id,fields:{
-        ...encodeFields(r.data),organizationId:str(ctx.orgId),storeId:str(ctx.storeId),legacyMigrationId:str("legacy-main-v1")
+        ...r.rawFields,organizationId:str(ctx.orgId),storeId:str(ctx.storeId),legacyMigrationId:str("legacy-main-v1")
       },transforms:[{fieldPath:"migratedAt",setToServerValue:"REQUEST_TIME"}]}));
       if(jd) ops.push({type:"update",path:jobPath,fields,updateMask:Object.keys(fields),transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
       else ops.push({type:"create",path:jobPath,fields:{...fields,createdBy:str(ctx.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
