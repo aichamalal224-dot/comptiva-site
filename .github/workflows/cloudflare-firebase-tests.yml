@@ -26,7 +26,7 @@ on:
       - "cloudflare-patron-task-transition.mjs"
       - "cloudflare-patron-dashboard.mjs"
       - "cloudflare-organization-store-create.mjs"
-      - "cloudflare-shared-debt-payment.mjs"
+      - "cloudflare-shared-debt-payment.mjs"\n      - "cloudflare-subscription-reminders.mjs"
       - "cloudflare-worker.js"
       - "cloudflare-business-worker-test.mjs"
       - "wrangler.business-test.toml"
