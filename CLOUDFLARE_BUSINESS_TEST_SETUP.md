@@ -48,9 +48,9 @@ Le portage du code et les tests automatisés ne signifient pas que chaque opéra
 
 ## Vérifications automatisées
 
-Le dernier workflow connu a validé 115 tests avec 0 échec. Les tests couvrent notamment l'isolation TEST, les routes, les contrôles d'accès simulés, les transactions/idempotences et le déclencheur planifié. L'audit des dépendances du dossier Firebase Functions était à 0 vulnérabilité ; l'audit du projet racine signalait encore 24 alertes (7 hautes, 16 modérées, 1 basse).
+Sur le commit `e91e2f79ae1a5d6cace01747b9468c2cd1e2e6f6`, les contrôles automatisés ont validé 122 tests Cloudflare/Firebase avec 0 échec. Les deux audits npm (racine et `functions/`) ont chacun signalé 0 vulnérabilité. Le workflow patron-vendeur a également validé 32 tests d'intégration avec les émulateurs Firebase.
 
-**À ne pas confondre :** ces résultats CI ne remplacent pas une validation intégrée contre le vrai projet Firebase `comptiva-test`.
+**Limite à retenir :** dans ce dernier passage CI, l'étape de connexion directe au vrai projet Firebase `comptiva-test` a été ignorée (skipped). La connexion réelle et la validation de toutes les opérations contre ce projet restent donc à effectuer ; les tests émulateurs ne les remplacent pas.
 
 ## Configuration Cloudflare requise avant tout déploiement TEST
 
