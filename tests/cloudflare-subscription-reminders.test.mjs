@@ -41,3 +41,34 @@ test("rappels TEST idempotents, saute le compte Créateur et refuse la productio
   assert.equal(rolledBack, 0);
   await assert.rejects(() => processor({ COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva" }));
 });
+
+test("parcourt plusieurs pages et ne recrée pas une notification existante", async () => {
+  const expiryA=1000+3*86400000, expiryB=1000+7*86400000;
+  const paths=new Set();
+  let calls=0, commits=0;
+  const processor=createComptivaSubscriptionReminderProcessor({
+    now:()=>1000,
+    query:async(_env,_path,options)=>{
+      calls++;
+      if(!options.pageToken) return Object.assign([
+        {name:"projects/comptiva-test/databases/(default)/documents/merchantSubscriptions/a",
+         fields:{status:{stringValue:"trial"},trialEnd:{integerValue:String(expiryA)}}}
+      ],{nextPageToken:"cursor-2"});
+      return Object.assign([
+        {name:"projects/comptiva-test/databases/(default)/documents/merchantSubscriptions/b",
+         fields:{status:{stringValue:"paid"},paidUntil:{integerValue:String(expiryB)}}}
+      ],{nextPageToken:null});
+    },
+    begin:async()=> "tx",
+    get:async(_env,path)=>paths.has(path)?{exists:true}:null,
+    commit:async(_env,_tx,ops)=>{paths.add(ops[0].path);commits++;},
+    rollback:async()=>{}
+  });
+  const result=await processor({COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"});
+  assert.deepEqual(result,{scanned:2,created:2});
+  assert.equal(calls,2);
+  assert.equal(commits,2);
+  const replay=await processor({COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"});
+  assert.deepEqual(replay,{scanned:2,created:0});
+  assert.equal(commits,2);
+});
