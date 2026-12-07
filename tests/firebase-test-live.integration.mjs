@@ -30,6 +30,10 @@ try {
   }
 
   console.log("Firebase TEST réel : authentification Google, écriture et lecture Firestore confirmées.");
+} catch (error) {
+  console.error("Diagnostic Firebase TEST :", error.status || "n/a", error.code || "UNKNOWN",
+    error.reason || error.message || "Erreur sans détail.");
+  throw error;
 } finally {
   if (created) {
     await firestoreDocumentRequest(env, documentPath, { method: "DELETE" });
