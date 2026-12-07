@@ -16,7 +16,7 @@ function harness(overrides={},access={uid:"seller-1",role:"seller",permissions:[
 }
 test("records paid sale, stock decrement, movement and idempotency atomically",async()=>{
  const h=harness();const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,debtId:null,alreadyApplied:false});
- assert.equal(h.writes.length,4);assert.equal(h.writes[0].fields.quantity.doubleValue,8);assert.equal(h.writes[1].fields.saleType.stringValue,"paid");assert.equal(h.writes[2].fields.movementType.stringValue,"sale");assert.equal(h.writes[3].fields.signature.stringValue.includes('"qtyUnits":200'),true);
+ assert.equal(h.writes.length,4);assert.equal(h.writes[0].fields.quantity.integerValue,"8");assert.equal(h.writes[1].fields.saleType.stringValue,"paid");assert.equal(h.writes[2].fields.movementType.stringValue,"sale");assert.equal(h.writes[3].fields.signature.stringValue.includes('"qtyUnits":200'),true);
 });
 test("creates client and debt for partial payment",async()=>{
  const h=harness();const res=await h.handler(req({...body,method:"Mixte",cashAmount:3000,mobileAmount:2000,clientName:"Client"}),env);assert.equal(res.status,200);const out=await res.json();assert.equal(out.debtId,"debt_sale-1");assert.equal(h.writes.length,6);assert.equal(h.writes[1].fields.name.stringValue,"Client");assert.equal(h.writes[2].fields.remaining.integerValue,"5000");assert.equal(h.writes[3].fields.saleType.stringValue,"credit");
