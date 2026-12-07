@@ -81,7 +81,23 @@ jobs:
           npm audit fix --dry-run --ignore-scripts --json > /tmp/comptiva-npm-audit-fix.json 2>&1 || true
           echo "=== PLAN DE CORRECTION À BLANC (aucun changement appliqué) ==="
           echo "=== PLAN DE CORRECTION À BLANC (aucun changement appliqué) ==="
-          tail -n 35 /tmp/comptiva-npm-audit-fix.json
+          node -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync("/tmp/comptiva-npm-audit-fix.json", "utf8");
+            const start = raw.indexOf("{");
+            try {
+              const plan = JSON.parse(start >= 0 ? raw.slice(start) : raw);
+              console.log(JSON.stringify({
+                added: plan.added,
+                removed: plan.removed,
+                changed: plan.changed,
+                audited: plan.audited,
+                vulnerabilities: plan.audit && plan.audit.metadata && plan.audit.metadata.vulnerabilities
+              }));
+            } catch {
+              console.log(raw.slice(-8000));
+            }
+          '
           npm audit --json > /tmp/comptiva-npm-audit.json || true
           node -e '
             const report = require("/tmp/comptiva-npm-audit.json");
@@ -93,6 +109,11 @@ jobs:
                 severity: item.severity,
                 direct: item.isDirect,
                 range: item.range,
+                via: (item.via || []).map(v => typeof v === "string" ? v : {
+                  name: v.name, title: v.title, url: v.url, range: v.range, severity: v.severity
+                }),
+                nodes: item.nodes,
+                effects: item.effects,
                 fixAvailable: item.fixAvailable
               }));
             }
