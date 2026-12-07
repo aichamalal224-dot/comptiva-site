@@ -75,7 +75,7 @@ jobs:
         if: github.event_name == 'push' && (github.ref == 'refs/heads/test/cloudflare-business-worker-isolated-v2' || github.ref == 'refs/heads/test/cloudflare-firebase-foundation')
         env:
           FIREBASE_PROJECT_ID: comptiva-test
-          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
         run: node tests/firebase-test-live.integration.mjs
 
   npm-dependency-audit:
