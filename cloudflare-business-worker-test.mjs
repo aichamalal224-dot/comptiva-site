@@ -4,11 +4,13 @@
  * This entrypoint is intentionally separate from cloudflare-worker.js:
  * - no production D1 binding;
  * - refuses any environment other than comptiva-test;
- * - exposes only the already implemented read-only store operations;
- * - never accepts a UID/role from request JSON as identity.
+ * - exposes only explicitly mounted TEST routes with server-side identity,
+ *   tenant/store authorization and bounded Firestore transactions;
+ * - never accepts a UID/role from request JSON as identity;
+ * - runs subscription reminders only through the TEST scheduled handler.
  *
- * Mutating, payment, Creator and scheduled operations remain disabled until
- * their transaction semantics and authorization have dedicated tests.
+ * This Worker is not the production entrypoint and must not be published
+ * or connected to the production COMPTIVA origin.
  */
 import { dispatchComptivaStoreRequest } from "./cloudflare-store-api.mjs";
 import { createComptivaReadOnlyStoreOperations } from "./cloudflare-store-read.mjs";
