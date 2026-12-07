@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   deploy:
+    # La configuration Wrangler référence la base D1 de production.
+    # Interdire tout lancement depuis une branche de test ou une PR.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt

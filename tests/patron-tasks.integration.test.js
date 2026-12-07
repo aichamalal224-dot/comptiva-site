@@ -18,12 +18,12 @@ const sellerBUid = 'it-seller-b';
 const trialUid = 'it-trial-merchant';
 const unregisteredUid = 'it-unregistered-merchant';
 const otherOwnerUid = 'it-other-owner';
-const creatorUid = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
+const creatorUid = 'it-creator-email';
 const orgId = 'it-org';
 let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
 
 async function login(uid) {
-  const email = uid + '@comptiva.test';
+  const email = uid === creatorUid ? 'mamadoumalald214@gmail.com' : uid + '@comptiva.test';
   await signOut(clientAuth).catch(() => {});
   await signInWithEmailAndPassword(clientAuth, email, 'TestPass123!');
 }
@@ -58,7 +58,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     for (const uid of [ownerUid, sellerAUid, sellerBUid, creatorUid, trialUid, unregisteredUid, otherOwnerUid]) {
       try {
         await adminAuth.createUser({
-          uid, email: uid + '@comptiva.test', password: 'TestPass123!'
+          uid,
+          email: uid === creatorUid ? 'mamadoumalald214@gmail.com' : uid + '@comptiva.test',
+          emailVerified: uid === creatorUid,
+          password: 'TestPass123!'
         });
       } catch (error) {
         if (error.code !== 'auth/uid-already-exists' && error.code !== 'auth/email-already-exists') throw error;
@@ -303,6 +306,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       error => error.code === 'functions/unauthenticated'
     );
 
+    // Le compte de test utilise l'adresse Créateur déjà vérifiée par Firebase.
     await login(creatorUid);
     await assert.rejects(
       callable('startMerchantTrial')({}),
@@ -314,6 +318,60 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       callable('startMerchantTrial')({}),
       error => error.code === 'functions/failed-precondition'
     );
+  });
+
+  it('keeps merchant support conversations private and lets the verified Creator reply', async () => {
+    await adminDb.collection('merchantDirectory').doc(otherOwnerUid).set({
+      uid: otherOwnerUid, email: otherOwnerUid + '@comptiva.test', displayName: 'Autre boutique'
+    });
+
+    await login(ownerUid);
+    const opened = await callable('sendSupportMessage')({
+      subject: 'Aide COMPTIVA', category: 'Compte', body: 'Bonjour, j’ai besoin d’aide.'
+    });
+    assert.equal(opened.data.ok, true);
+    assert.ok(opened.data.ticketId);
+    const ticketRef = adminDb.collection('supportTickets').doc(opened.data.ticketId);
+    const initialTicket = await ticketRef.get();
+    assert.equal(initialTicket.data().merchantUid, ownerUid);
+    assert.equal(initialTicket.data().status, 'open');
+    let conversation = await ticketRef.collection('messages').get();
+    assert.equal(conversation.size, 1);
+    assert.equal(conversation.docs[0].data().authorRole, 'merchant');
+
+    await login(otherOwnerUid);
+    const otherList = await callable('getSupportTickets')({});
+    assert.equal(otherList.data.tickets.some(ticket => ticket.id === opened.data.ticketId), false);
+    await assert.rejects(
+      callable('getSupportConversation')({ ticketId: opened.data.ticketId }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await assert.rejects(
+      callable('sendSupportMessage')({
+        ticketId: opened.data.ticketId, body: 'Je tente de répondre à une autre boutique.'
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+
+    await login(creatorUid);
+    const creatorList = await callable('getSupportTickets')({});
+    assert.equal(creatorList.data.tickets.some(ticket => ticket.id === opened.data.ticketId), true);
+    const creatorConversation = await callable('getSupportConversation')({ ticketId: opened.data.ticketId });
+    assert.equal(creatorConversation.data.messages.length, 1);
+    await assert.rejects(
+      callable('sendSupportMessage')({ subject: 'Ticket interdit', category: 'Compte', body: 'Test' }),
+      error => error.code === 'functions/permission-denied'
+    );
+    await callable('sendSupportMessage')({
+      ticketId: opened.data.ticketId, body: 'Bonjour, je prends votre demande en charge.'
+    });
+    assert.equal((await ticketRef.get()).data().status, 'answered');
+
+    await login(ownerUid);
+    conversation = await callable('getSupportConversation')({ ticketId: opened.data.ticketId });
+    assert.equal(conversation.data.messages.length, 2);
+    assert.equal(conversation.data.messages[1].authorRole, 'creator');
+    assert.equal(conversation.data.messages[1].body, 'Bonjour, je prends votre demande en charge.');
   });
 
   it('rejects a merchant directory record whose UID does not match the authenticated account', async () => {
@@ -570,14 +628,14 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const dispatch = callable('dispatchStockTransfer');
     const receive = callable('receiveStockTransfer');
     await create({
-      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key',
+      orgId, fromStoreId: 'store-a', transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key',
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'new-store-product', quantity: 3
     });
     await dispatch({
-      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key'
+      orgId, fromStoreId: 'store-a', transferId: 'transfer-new-catalog', idempotencyKey: 'transfer-new-catalog-key'
     });
     await receive({
-      orgId, transferId: 'transfer-new-catalog', idempotencyKey: 'receipt-new-catalog',
+      orgId, toStoreId: 'store-b', transferId: 'transfer-new-catalog', idempotencyKey: 'receipt-new-catalog',
       acceptedQuantity: 2, refusedQuantity: 1, damagedQuantity: 0
     });
     const destinationProduct = await org.collection('stores').doc('store-b')
@@ -608,16 +666,16 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'transfer-product', quantity: 5
     };
     await create(transfer);
-    const sent = await dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
+    const sent = await dispatch({ orgId, fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
     assert.equal(sent.data.status, 'in_transit');
-    const dispatchRetry = await dispatch({ orgId, transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
+    const dispatchRetry = await dispatch({ orgId, fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey });
     assert.equal(dispatchRetry.data.status, 'in_transit');
     assert.equal(dispatchRetry.data.alreadyApplied, true);
     let source = await org.collection('stores').doc('store-a').collection('products').doc('transfer-product').get();
     assert.equal(source.data().quantity, 15);
 
     const first = await receive({
-      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+      orgId, toStoreId: 'store-b', fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
       acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
     });
     assert.equal(first.data.ok, true);
@@ -627,20 +685,20 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     let destination = await org.collection('stores').doc('store-b').collection('products').doc('transfer-product').get();
     assert.equal(destination.data().quantity, 6);
     const receiptRetry = await receive({
-      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+      orgId, toStoreId: 'store-b', fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
       acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
     });
     assert.equal(receiptRetry.data.ok, true);
     await assert.rejects(
       receive({
-        orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
+        orgId, toStoreId: 'store-b', fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: 'receipt-part-1',
         acceptedQuantity: 1, refusedQuantity: 0, damagedQuantity: 0
       }),
       error => error.code === 'functions/already-exists'
     );
 
     await receive({
-      orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-part-2',
+      orgId, toStoreId: 'store-b', fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: 'receipt-part-2',
       acceptedQuantity: 1, refusedQuantity: 1, damagedQuantity: 1
     });
     transferDoc = await org.collection('transfers').doc(transfer.transferId).get();
@@ -653,7 +711,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(destination.data().quantity, 7);
     await assert.rejects(
       receive({
-        orgId, transferId: transfer.transferId, idempotencyKey: 'receipt-overflow',
+        orgId, toStoreId: 'store-b', fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: 'receipt-overflow',
         acceptedQuantity: 1, refusedQuantity: 0, damagedQuantity: 0
       }),
       error => error.code === 'functions/failed-precondition'
@@ -671,9 +729,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'transfer-product', quantity: 2
     };
     await create(damagedTransfer);
-    await dispatch({ orgId, transferId: damagedTransfer.transferId, idempotencyKey: damagedTransfer.idempotencyKey });
+    await dispatch({ orgId, fromStoreId: 'store-a', transferId: damagedTransfer.transferId, idempotencyKey: damagedTransfer.idempotencyKey });
     const damagedReceipt = await receive({
-      orgId, transferId: damagedTransfer.transferId, idempotencyKey: 'receipt-damaged-only',
+      orgId, toStoreId: 'store-b', transferId: damagedTransfer.transferId, idempotencyKey: 'receipt-damaged-only',
       acceptedQuantity: 0, refusedQuantity: 0, damagedQuantity: 2
     });
     assert.equal(damagedReceipt.data.ok, true);
@@ -699,11 +757,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     });
     await login(ownerUid);
     await callable('createStockTransfer')({
-      orgId, transferId: 'list-transfer', idempotencyKey: 'list-transfer-key',
+      orgId, fromStoreId: 'store-a', transferId: 'list-transfer', idempotencyKey: 'list-transfer-key',
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'list-product', quantity: 2
     });
     await callable('dispatchStockTransfer')({
-      orgId, transferId: 'list-transfer', idempotencyKey: 'list-transfer-key'
+      orgId, fromStoreId: 'store-a', transferId: 'list-transfer', idempotencyKey: 'list-transfer-key'
     });
 
     await login(sellerAUid);
@@ -742,13 +800,13 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     });
     await login(ownerUid);
     await callable('createStockTransfer')({
-      orgId, transferId: 'seller-cross-store-transfer',
+      orgId, fromStoreId: 'store-a', transferId: 'seller-cross-store-transfer',
       idempotencyKey: 'seller-cross-store-transfer-key',
       fromStoreId: 'store-a', toStoreId: 'store-b',
       productId: 'seller-cross-store-product', quantity: 3
     });
     await callable('dispatchStockTransfer')({
-      orgId, transferId: 'seller-cross-store-transfer',
+      orgId, fromStoreId: 'store-a', transferId: 'seller-cross-store-transfer',
       idempotencyKey: 'seller-cross-store-transfer-key'
     });
 
@@ -770,7 +828,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(debt.data().remaining, 4500);
 
     const receipt = await callable('receiveStockTransfer')({
-      orgId, transferId: 'seller-cross-store-transfer',
+      orgId, toStoreId: 'store-b', transferId: 'seller-cross-store-transfer',
       idempotencyKey: 'seller-cross-store-receipt',
       acceptedQuantity: 2, refusedQuantity: 1, damagedQuantity: 0
     });
@@ -863,17 +921,17 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     });
     await login(ownerUid);
     await callable('createStockTransfer')({
-      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key',
+      orgId, fromStoreId: 'store-a', transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key',
       fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'seller-transfer-product', quantity: 3
     });
     await callable('dispatchStockTransfer')({
-      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key'
+      orgId, fromStoreId: 'store-a', transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-transfer-key'
     });
 
     await login(sellerBUid);
     await assert.rejects(
       callable('receiveStockTransfer')({
-        orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-denied',
+        orgId, toStoreId: 'store-b', transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-denied',
         acceptedQuantity: 3, refusedQuantity: 0, damagedQuantity: 0
       }),
       error => error.code === 'functions/permission-denied'
@@ -889,7 +947,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
     await login(sellerAUid);
     const received = await callable('receiveStockTransfer')({
-      orgId, transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-authorized',
+      orgId, toStoreId: 'store-b', transferId: 'seller-receipt-transfer', idempotencyKey: 'seller-receipt-authorized',
       acceptedQuantity: 3, refusedQuantity: 0, damagedQuantity: 0
     });
     assert.equal(received.data.ok, true);
@@ -947,6 +1005,26 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       uid: ownerUid, status: 'paid',
       paidUntil: Timestamp.fromMillis(Date.now() - 1000)
     });
+    const expiredStore = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const expiredProduct = expiredStore.collection('products').doc('expired-subscription-product');
+    await expiredProduct.set({
+      organizationId: orgId, storeId: 'store-a', productId: 'expired-subscription-product',
+      name: 'Produit test abonnement expiré', quantity: 3, salePrice: 1000, purchasePrice: 700
+    });
+    await login(sellerAUid);
+    await assert.rejects(
+      callable('recordStoreSale')({
+        orgId, storeId: 'store-a', saleId: 'expired-subscription-sale',
+        idempotencyKey: 'expired-subscription-sale-key',
+        productId: 'expired-subscription-product', quantity: 1,
+        method: 'Espèces', cashAmount: 1000, mobileAmount: 0
+      }),
+      error => error.code === 'functions/permission-denied'
+    );
+    assert.equal((await expiredProduct.get()).data().quantity, 3,
+      'Un vendeur ne peut pas diminuer le stock après expiration de l’abonnement du patron.');
+    assert.equal((await expiredStore.collection('sales').doc('expired-subscription-sale').get()).exists, false);
+    await expiredProduct.delete();
     await login(ownerUid);
     await assert.rejects(
       callable('createPatronTask')({
@@ -1595,6 +1673,74 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-001_supplier-rice').delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-002_supplier-rice').delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-003_supplier-oil').delete()
+    ]);
+  });
+
+  it('refuses to treat an in-transit transfer without its stock movement as successfully dispatched', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('transfer-integrity-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'transfer-integrity-product', quantity: 9
+    });
+    await login(ownerUid);
+    const transfer = {
+      orgId, transferId: 'transfer-integrity-check', idempotencyKey: 'transfer-integrity-key',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'transfer-integrity-product', quantity: 2
+    };
+    await callable('createStockTransfer')(transfer);
+    // Simule une donnée incohérente : statut modifié sans mouvement comptable.
+    await org.collection('transfers').doc(transfer.transferId).update({ status: 'in_transit' });
+    await assert.rejects(
+      callable('dispatchStockTransfer')({
+        orgId, fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey
+      }),
+      error => error.code === 'functions/data-loss'
+    );
+    const source = await org.collection('stores').doc('store-a')
+      .collection('products').doc('transfer-integrity-product').get();
+    assert.equal(source.data().quantity, 9);
+    await Promise.all([
+      org.collection('transfers').doc(transfer.transferId).delete(),
+      org.collection('transferIdempotency').doc(transfer.idempotencyKey).delete(),
+      org.collection('stores').doc('store-a').collection('products').doc('transfer-integrity-product').delete()
+    ]);
+  });
+
+  it('detects a missing stock movement when an accepted receipt is retried', async () => {
+    const org = adminDb.collection('organizations').doc(orgId);
+    await org.collection('stores').doc('store-b').set({ name: 'Boutique B', status: 'active' });
+    await org.collection('stores').doc('store-a').collection('products').doc('receipt-integrity-product').set({
+      organizationId: orgId, storeId: 'store-a', productId: 'receipt-integrity-product', quantity: 8
+    });
+    await login(ownerUid);
+    const transfer = {
+      orgId, transferId: 'receipt-integrity-transfer', idempotencyKey: 'receipt-integrity-create',
+      fromStoreId: 'store-a', toStoreId: 'store-b', productId: 'receipt-integrity-product', quantity: 3
+    };
+    await callable('createStockTransfer')(transfer);
+    await callable('dispatchStockTransfer')({
+      orgId, fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: transfer.idempotencyKey
+    });
+    const receipt = {
+      orgId, toStoreId: 'store-b', fromStoreId: 'store-a', transferId: transfer.transferId, idempotencyKey: 'receipt-integrity-retry',
+      acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
+    };
+    await callable('receiveStockTransfer')(receipt);
+    await org.collection('stockMovements').doc('receipt_' + receipt.idempotencyKey).delete();
+    await assert.rejects(
+      callable('receiveStockTransfer')(receipt),
+      error => error.code === 'functions/data-loss'
+    );
+    const destination = await org.collection('stores').doc('store-b')
+      .collection('products').doc('receipt-integrity-product').get();
+    assert.equal(destination.data().quantity, 2);
+    await Promise.all([
+      org.collection('transfers').doc(transfer.transferId).delete(),
+      org.collection('transferIdempotency').doc(transfer.idempotencyKey).delete(),
+      org.collection('transferReceipts').doc(receipt.idempotencyKey).delete(),
+      org.collection('stockMovements').doc('dispatch_' + transfer.transferId).delete(),
+      org.collection('stores').doc('store-a').collection('products').doc('receipt-integrity-product').delete(),
+      org.collection('stores').doc('store-b').collection('products').doc('receipt-integrity-product').delete()
     ]);
   });
 

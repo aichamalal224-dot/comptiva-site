@@ -1,0 +1,79 @@
+name: Deploy COMPTIVA business Worker TEST
+
+on:
+  push:
+    branches:
+      - test/cloudflare-firebase-foundation
+    paths:
+      - '.github/workflows/deploy-business-test-worker.yml'
+      - 'cloudflare-business-worker-test.mjs'
+      - 'wrangler.business-test.toml'
+      - 'functions/**'
+      - 'cloudflare-*.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-test:
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Vérifier les paramètres TEST
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          FIREBASE_CURSOR_SECRET: ${{ secrets.FIREBASE_CURSOR_SECRET }}
+          COMPTIVA_ALLOWED_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          test -n "$FIREBASE_CURSOR_SECRET"
+          test "${#FIREBASE_CURSOR_SECRET}" -ge 32
+          test -n "$COMPTIVA_ALLOWED_ORIGIN"
+          node -e 'const u=new URL(process.env.COMPTIVA_ALLOWED_ORIGIN); if(u.protocol!=="https:" || u.origin==="https://aichamalal224-dot.github.io") process.exit(1)'
+          node -e 'const a=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON); if(a.type!=="service_account" || a.project_id!=="comptiva-test" || !/^[^\\s@]+@comptiva-test\\.iam\\.gserviceaccount\\.com$/.test(a.client_email||"") || typeof a.private_key!=="string" || !a.private_key.includes("BEGIN PRIVATE KEY")) process.exit(1)'
+          node --check cloudflare-business-worker-test.mjs
+
+      - name: Créer le Worker métier TEST isolé
+        id: initial-deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          wrangler deploy --config wrangler.business-test.toml 2>&1 | tee /tmp/comptiva-worker-deploy.log
+          worker_url="$(grep -Eo 'https://comptiva-business-test\\.[^[:space:]]+\\.workers\\.dev' /tmp/comptiva-worker-deploy.log | tail -n 1)"
+          test -n "$worker_url"
+          echo "worker_url=$worker_url" >> "$GITHUB_OUTPUT"
+
+      - name: Configurer les secrets du Worker TEST existant
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          FIREBASE_CURSOR_SECRET: ${{ secrets.FIREBASE_CURSOR_SECRET }}
+          COMPTIVA_ALLOWED_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" | wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON --config wrangler.business-test.toml
+          printf '%s' "$FIREBASE_CURSOR_SECRET" | wrangler secret put FIREBASE_CURSOR_SECRET --config wrangler.business-test.toml
+          printf '%s' "$COMPTIVA_ALLOWED_ORIGIN" | wrangler secret put COMPTIVA_ALLOWED_ORIGIN --config wrangler.business-test.toml
+
+      - name: Vérifier la santé réelle du Worker TEST
+        env:
+          WORKER_URL: ${{ steps.initial-deploy.outputs.worker_url }}
+          COMPTIVA_ALLOWED_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
+        run: |
+          set -euo pipefail
+          test -n "$WORKER_URL"
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
+            -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==29) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés.");'

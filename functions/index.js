@@ -5,11 +5,11 @@ const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
+const { isCreatorAuth } = require('./creator-auth');
 
 initializeApp();
 const db = getFirestore();
 const REGION = 'europe-west9';
-const CREATOR_UID = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
 const nowIso = () => new Date().toISOString();
 const snapshotVersion = snapshot => snapshot.updateTime.seconds + ':' + snapshot.updateTime.nanoseconds;
 const fail = (code, message) => { throw new HttpsError(code, message); };
@@ -24,7 +24,7 @@ const crypto = require('crypto');
 exports.submitMerchantPaymentRequest = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid === CREATOR_UID) fail('permission-denied', 'Le compte Créateur ne peut pas soumettre une demande commerçant.');
+  if (isCreatorAuth(request.auth)) fail('permission-denied', 'Le compte Créateur ne peut pas soumettre une demande commerçant.');
   const data = request.data || {};
   const business = typeof data.business === 'string' ? data.business.trim() : '';
   const phone = typeof data.phone === 'string' ? data.phone.trim() : '';
@@ -74,7 +74,7 @@ exports.submitMerchantPaymentRequest = onCall({ region: REGION }, async function
 exports.getMerchantPaymentRequests = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  const isCreator = uid === CREATOR_UID;
+  const isCreator = isCreatorAuth(request.auth);
   if (!isCreator) {
     const directorySnap = await db.collection('merchantDirectory').doc(uid).get();
     if (!directorySnap.exists || (directorySnap.data() || {}).uid !== uid) {
@@ -105,7 +105,7 @@ exports.getMerchantPaymentRequests = onCall({ region: REGION }, async function(r
 exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid !== CREATOR_UID) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  if (!isCreatorAuth(request.auth)) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
   const data = request.data || {};
   const requestId = data.requestId;
   const decision = data.decision;
@@ -223,7 +223,7 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
 exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid === CREATOR_UID) fail('permission-denied', 'Le compte Créateur ne peut pas démarrer un essai marchand.');
+  if (isCreatorAuth(request.auth)) fail('permission-denied', 'Le compte Créateur ne peut pas démarrer un essai marchand.');
   const directoryRef = db.collection('merchantDirectory').doc(uid);
   const subscriptionRef = db.collection('merchantSubscriptions').doc(uid);
   const result = await db.runTransaction(async tx => {
@@ -702,46 +702,98 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
 });
 
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
-  const { orgId, transferId, idempotencyKey } = request.data || {};
-  if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de transfert invalide.');
-  const transferRef = db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
+  const { orgId, fromStoreId, transferId, idempotencyKey } = request.data || {};
+  if (!safeId(orgId) || !safeId(fromStoreId) || !safeId(transferId) || !safeId(idempotencyKey)) {
+    fail('invalid-argument', 'Référence de transfert invalide.');
+  }
+  // Autoriser le magasin source avant de lire le document de transfert :
+  // un utilisateur d'une autre organisation ne peut pas sonder son existence.
+  const actor = await actorFor.call(request, orgId, fromStoreId, 'transfers:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut expédier un transfert.');
+  const transferRef = actor.orgRef.collection('transfers').doc(transferId);
   const first = await transferRef.get();
   if (!first.exists) fail('not-found', 'Transfert introuvable.');
-  const t = first.data();
-  const actor = await actorFor.call(request, orgId, t.fromStoreId, 'transfers:create');
-  if (t.idempotencyKey !== idempotencyKey || t.organizationId !== orgId ||
-      !safeId(t.productId) || !positiveInt(Math.round(t.quantity * 100))) {
+  const initial = first.data() || {};
+  if (initial.fromStoreId !== fromStoreId) fail('permission-denied', 'Accès à ce transfert refusé.');
+  if (initial.idempotencyKey !== idempotencyKey || initial.organizationId !== orgId ||
+      !safeId(initial.fromStoreId) || !safeId(initial.toStoreId) ||
+      !safeId(initial.productId) || initial.fromStoreId === initial.toStoreId ||
+      !nonNegativeQty(initial.quantity) || initial.quantity <= 0) {
     fail('failed-precondition', 'Transfert invalide ou clé incorrecte.');
   }
-  // Une réponse réseau perdue ne doit pas faire croire au client que l'expédition a échoué.
-  if (t.status === 'in_transit') return { ok:true, status:'in_transit', alreadyApplied:true };
-  if (t.status !== 'pending_dispatch') fail('failed-precondition', 'Transfert non expédiable dans son état actuel.');
-  const productRef = actor.storeRef.collection('products').doc(t.productId);
-  const movementRef = db.collection('organizations').doc(orgId).collection('stockMovements').doc('dispatch_'+transferId);
+
+  const productRef = actor.storeRef.collection('products').doc(initial.productId);
+  const movementRef = db.collection('organizations').doc(orgId)
+    .collection('stockMovements').doc('dispatch_' + transferId);
+  let alreadyApplied = false;
   await db.runTransaction(async tx => {
-    const [tr, product, movement] = await Promise.all([tx.get(transferRef),tx.get(productRef),tx.get(movementRef)]);
-    if (!tr.exists || !product.exists || movement.exists) fail('already-exists', 'Mouvement déjà appliqué ou stock absent.');
-    const current = tr.data(), p = product.data();
-    if (current.status !== 'pending_dispatch' || current.idempotencyKey !== idempotencyKey ||
-        p.organizationId !== orgId || p.storeId !== t.fromStoreId || p.productId && p.productId !== t.productId ||
-        !nonNegativeQty(p.quantity) || quantity(p.quantity) < quantity(current.quantity)) {
-      fail('failed-precondition', 'Stock insuffisant ou transfert modifié.');
+    alreadyApplied = false;
+    const [tr, product, movement] = await Promise.all([
+      tx.get(transferRef), tx.get(productRef), tx.get(movementRef)
+    ]);
+    if (!tr.exists) fail('not-found', 'Transfert introuvable.');
+    const current = tr.data() || {};
+    if (current.organizationId !== orgId || current.id !== transferId ||
+        current.fromStoreId !== initial.fromStoreId || current.toStoreId !== initial.toStoreId ||
+        current.productId !== initial.productId || current.idempotencyKey !== idempotencyKey ||
+        !nonNegativeQty(current.quantity) || current.quantity <= 0) {
+      fail('failed-precondition', 'Le transfert a changé ou ne correspond plus à la demande.');
     }
-    tx.update(productRef,{quantity:fromUnits(quantity(p.quantity)-quantity(current.quantity)),updatedAt:FieldValue.serverTimestamp()});
-    tx.create(movementRef,{id:movementRef.id,organizationId:orgId,storeId:t.fromStoreId,productId:t.productId,
-      movementType:'transfer_dispatch',operationId:transferId,quantityDelta:-current.quantity,
-      idempotencyKey:'dispatch_'+idempotencyKey,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
-    tx.update(transferRef,{status:'in_transit',dispatchedBy:actor.uid,dispatchedAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
+
+    // Un rejeu n'est accepté que si le mouvement comptable correspondant existe
+    // et correspond exactement au transfert : un statut seul ne prouve pas l'expédition.
+    if (current.status === 'in_transit') {
+      if (!movement.exists) {
+        fail('data-loss', 'Transfert marqué expédié sans mouvement de stock correspondant.');
+      }
+      const prior = movement.data() || {};
+      if (prior.organizationId !== orgId || prior.storeId !== current.fromStoreId ||
+          prior.productId !== current.productId || prior.movementType !== 'transfer_dispatch' ||
+          prior.operationId !== transferId || prior.quantityDelta !== -current.quantity ||
+          prior.idempotencyKey !== 'dispatch_' + idempotencyKey) {
+        fail('data-loss', 'Le mouvement de stock ne correspond pas au transfert.');
+      }
+      alreadyApplied = true;
+      return;
+    }
+    if (current.status !== 'pending_dispatch' || movement.exists) {
+      fail('failed-precondition', 'Transfert non expédiable ou mouvement déjà présent.');
+    }
+    if (!product.exists) fail('not-found', 'Produit source introuvable.');
+    const p = product.data() || {};
+    if (p.organizationId !== orgId || p.storeId !== current.fromStoreId ||
+        (p.productId && p.productId !== current.productId) || !nonNegativeQty(p.quantity) ||
+        quantity(p.quantity) < quantity(current.quantity)) {
+      fail('failed-precondition', 'Stock insuffisant ou fiche produit source invalide.');
+    }
+    tx.update(productRef, {
+      quantity: fromUnits(quantity(p.quantity) - quantity(current.quantity)),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(movementRef, {
+      id: movementRef.id, organizationId: orgId, storeId: current.fromStoreId,
+      productId: current.productId, movementType: 'transfer_dispatch',
+      operationId: transferId, quantityDelta: -current.quantity,
+      idempotencyKey: 'dispatch_' + idempotencyKey, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.update(transferRef, {
+      status: 'in_transit', dispatchedBy: actor.uid,
+      dispatchedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    });
   });
-  return { ok:true, status:'in_transit' };
+  return { ok: true, status: 'in_transit', ...(alreadyApplied ? { alreadyApplied: true } : {}) };
 });
 
 exports.receiveStockTransfer = onCall({ region: REGION }, async function(request) {
-  const { orgId, transferId, idempotencyKey, acceptedQuantity, refusedQuantity=0, damagedQuantity=0 } = request.data || {};
-  if (!safeId(orgId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de réception invalide.');
+  const { orgId, toStoreId, transferId, idempotencyKey, acceptedQuantity, refusedQuantity=0, damagedQuantity=0 } = request.data || {};
+  if (!safeId(orgId) || !safeId(toStoreId) || !safeId(transferId) || !safeId(idempotencyKey)) fail('invalid-argument', 'Référence de réception invalide.');
+  // Vérifier l'accès au magasin destinataire avant toute lecture du transfert.
+  const actor=await actorFor.call(request,orgId,toStoreId,'transfers:receive');
   const transferRef=db.collection('organizations').doc(orgId).collection('transfers').doc(transferId);
   const snap=await transferRef.get(); if(!snap.exists) fail('not-found','Transfert introuvable.');
-  const t=snap.data(), actor=await actorFor.call(request,orgId,t.toStoreId,'transfers:receive');
+  const t=snap.data();
+  if (t.toStoreId !== toStoreId) fail('permission-denied','Accès à ce transfert refusé.');
   const a=quantity(acceptedQuantity), r=quantity(refusedQuantity), d=quantity(damagedQuantity);
   const total=a+r+d;
   if(total<=0 || !Number.isSafeInteger(total)) fail('invalid-argument','Répartition des quantités invalide.');
@@ -759,7 +811,24 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
       const prior=receipt.data();
       const same=prior.organizationId===orgId&&prior.transferId===transferId&&prior.toStoreId===t.toStoreId&&
         prior.acceptedQuantity===fromUnits(a)&&prior.refusedQuantity===fromUnits(r)&&prior.damagedQuantity===fromUnits(d);
-      if(same)return;
+      if(same) {
+        // Une répétition réseau n'est confirmée que si le mouvement de stock
+        // attendu existe et correspond au reçu original.
+        if (fromUnits(a) > 0) {
+          if (!movement.exists) fail('data-loss', 'Réception enregistrée sans mouvement de stock correspondant.');
+          const priorMovement = movement.data() || {};
+          if (priorMovement.organizationId !== orgId || priorMovement.storeId !== current.toStoreId ||
+              priorMovement.productId !== current.productId || priorMovement.movementType !== 'transfer_receipt' ||
+              priorMovement.operationId !== idempotencyKey ||
+              priorMovement.quantityDelta !== fromUnits(a) ||
+              priorMovement.idempotencyKey !== 'receipt_' + idempotencyKey) {
+            fail('data-loss', 'Le mouvement de stock ne correspond pas au reçu enregistré.');
+          }
+        } else if (movement.exists) {
+          fail('data-loss', 'Un mouvement de stock inattendu est associé à cette réception.');
+        }
+        return;
+      }
       fail('already-exists','Cette clé de réception a déjà servi pour une autre opération.');
     }
     if(movement.exists) fail('already-exists','Mouvement de stock déjà appliqué sans reçu correspondant.');
@@ -903,7 +972,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
 exports.setMerchantMultiStoreEntitlement = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (uid !== CREATOR_UID) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  if (!isCreatorAuth(request.auth)) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
   const { merchantUid, enabled } = request.data || {};
   if (!safeId(merchantUid) || typeof enabled !== 'boolean') {
     fail('invalid-argument', 'Commerçant ou autorisation multi-magasins invalide.');
@@ -1640,7 +1709,7 @@ exports.sendSupportMessage = onCall({ region: REGION }, async function(request) 
   const body = typeof data.body === 'string' ? data.body.trim() : '';
   if (!body || body.length > 3000) fail('invalid-argument', 'Le message doit contenir entre 1 et 3 000 caractères.');
   const ticketId = typeof data.ticketId === 'string' ? data.ticketId : '';
-  const isCreator = uid === CREATOR_UID;
+  const isCreator = isCreatorAuth(request.auth);
   if (!ticketId) {
     if (isCreator) fail('permission-denied', 'Le Créateur ne peut pas ouvrir une demande commerçant.');
     const subject = typeof data.subject === 'string' ? data.subject.trim() : '';
@@ -1679,7 +1748,7 @@ exports.getSupportTickets = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
   let query = db.collection('supportTickets');
-  if (uid !== CREATOR_UID) query = query.where('merchantUid', '==', uid);
+  if (!isCreatorAuth(request.auth)) query = query.where('merchantUid', '==', uid);
   const snap = await query.orderBy('updatedAt', 'desc').limit(100).get();
   return { ok: true, tickets: snap.docs.map(doc => {
     const d = doc.data() || {};
@@ -1697,7 +1766,7 @@ exports.getSupportConversation = onCall({ region: REGION }, async function(reque
   if (!safeId(ticketId)) fail('invalid-argument', 'Identifiant de demande invalide.');
   const ticket = await db.collection('supportTickets').doc(ticketId).get();
   if (!ticket.exists) fail('not-found', 'Demande introuvable.');
-  if (uid !== CREATOR_UID && ticket.data().merchantUid !== uid) fail('permission-denied', 'Cette conversation est privée.');
+  if (!isCreatorAuth(request.auth) && ticket.data().merchantUid !== uid) fail('permission-denied', 'Cette conversation est privée.');
   const snap = await ticket.ref.collection('messages').orderBy('createdAt', 'asc').limit(200).get();
   return { ok: true, messages: snap.docs.map(doc => {
     const d = doc.data() || {}, ms = d.createdAt && typeof d.createdAt.toMillis === 'function' ? d.createdAt.toMillis() : null;

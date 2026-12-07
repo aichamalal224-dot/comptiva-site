@@ -1,0 +1,143 @@
+name: COMPTIVA Cloudflare Firebase foundation tests
+
+on:
+  push:
+    branches: [test/cloudflare-business-worker-isolated-v2, test/cloudflare-firebase-foundation]
+    paths:
+      - "cloudflare-*.mjs"
+      - "tests/cloudflare-*.mjs"
+      - "tests/cloudflare-worker-config.test.js"
+      - "tests/firebase-test-live.integration.mjs"
+      - "cloudflare-business-worker-test.mjs"
+      - "wrangler.business-test.toml"
+      - "CLOUDFLARE_BUSINESS_TEST_SETUP.md"
+      - "package.json"
+      - "functions/package.json"
+      - ".github/workflows/cloudflare-firebase-tests.yml"
+  pull_request:
+    branches: [main, test/cloudflare-firebase-foundation]
+    paths:
+      - "cloudflare-firebase.mjs"
+      - "cloudflare-authorization.mjs"
+      - "cloudflare-request-auth.mjs"
+      - "cloudflare-store-api.mjs"
+      - "cloudflare-store-read.mjs"
+      - "cloudflare-store-write.mjs"
+      - "cloudflare-payment-request.mjs"
+      - "cloudflare-payment-review.mjs"
+      - "cloudflare-subscriptions.mjs"
+      - "cloudflare-support-payment-reads.mjs"
+      - "cloudflare-patron-task-reads.mjs"
+      - "cloudflare-patron-task-write.mjs"
+      - "cloudflare-supplier-order-create.mjs"
+      - "cloudflare-supplier-order-transition.mjs"
+      - "cloudflare-supplier-order-receive.mjs"
+      - "cloudflare-stock-transfer-create.mjs"
+      - "cloudflare-stock-transfer-dispatch.mjs"
+      - "cloudflare-stock-transfer-receive.mjs"
+      - "cloudflare-sale-record.mjs"
+      - "cloudflare-patron-task-transition.mjs"
+      - "cloudflare-patron-dashboard.mjs"
+      - "cloudflare-organization-store-create.mjs"
+      - "cloudflare-shared-debt-payment.mjs"
+      - "cloudflare-subscription-reminders.mjs"
+      - "cloudflare-legacy-migration.mjs"
+      - "cloudflare-worker.js"
+      - "cloudflare-business-worker-test.mjs"
+      - "wrangler.business-test.toml"
+      - "CLOUDFLARE_BUSINESS_TEST_SETUP.md"
+      - "tests/cloudflare-*.mjs"
+      - "tests/cloudflare-worker-config.test.js"
+      - "tests/cloudflare-business-worker.test.mjs"
+      - "package.json"
+      - "functions/package.json"
+      - ".github/workflows/cloudflare-firebase-tests.yml"
+permissions:
+  contents: read
+
+jobs:
+  cloudflare-firebase-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+      - name: Installer Node.js 24.12 ou supérieur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+      - name: Vérifier la configuration Worker
+        run: node tests/cloudflare-worker-config.test.js
+      - name: Vérifier la syntaxe des tests Firebase
+        run: node --check tests/cloudflare-firebase.test.mjs && node --check tests/firebase-test-live.integration.mjs
+      - name: Tester Firebase REST, transactions, autorisations et Worker
+        run: node --test tests/cloudflare-support-reads.test.mjs tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs tests/cloudflare-business-worker.test.mjs tests/cloudflare-store-write.test.mjs tests/cloudflare-payment-request.test.mjs tests/cloudflare-payment-review.test.mjs tests/cloudflare-subscriptions.test.mjs tests/cloudflare-supplier-order-transition.test.mjs tests/cloudflare-supplier-order-receive.test.mjs tests/cloudflare-stock-transfer-create.test.mjs tests/cloudflare-stock-transfer-dispatch.test.mjs tests/cloudflare-stock-transfer-receive.test.mjs tests/cloudflare-sale-record.test.mjs tests/cloudflare-patron-task-transition.test.mjs tests/cloudflare-patron-dashboard.test.mjs tests/cloudflare-organization-store-create.test.mjs tests/cloudflare-shared-debt-payment.test.mjs tests/cloudflare-subscription-reminders.test.mjs tests/cloudflare-legacy-migration.test.mjs
+      - name: Vérifier la connexion réelle à Firebase TEST (écriture, lecture, suppression)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/test/cloudflare-business-worker-isolated-v2' || github.ref == 'refs/heads/test/cloudflare-firebase-foundation')
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+        run: node tests/firebase-test-live.integration.mjs
+
+  npm-dependency-audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - directory: "."
+            node-version: "24.12.0"
+          - directory: "functions"
+            node-version: "22"
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+      - name: Installer Node.js adapté au dossier
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Auditer les dépendances et afficher le plan sans appliquer de correctif
+        shell: bash
+        env:
+          AUDIT_DIRECTORY: ${{ matrix.directory }}
+        run: |
+          set -e
+          cd "${AUDIT_DIRECTORY}"
+          echo "=== AUDIT: ${AUDIT_DIRECTORY} / Node $(node --version) ==="
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit fix --dry-run --json > /tmp/comptiva-npm-audit-fix.json 2>&1 || true
+          echo "=== PLAN DE CORRECTION À BLANC (aucun changement appliqué) ==="
+          node -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync("/tmp/comptiva-npm-audit-fix.json", "utf8");
+            try {
+              const plan = JSON.parse(raw);
+              console.log(JSON.stringify({
+                added: plan.added,
+                removed: plan.removed,
+                changed: plan.changed,
+                audited: plan.audited,
+                funding: plan.funding,
+                audit: plan.audit && plan.audit.metadata && plan.audit.metadata.vulnerabilities
+              }));
+            } catch {
+              console.log(raw.slice(0, 12000));
+            }
+          '
+          npm audit --json > /tmp/comptiva-npm-audit.json || true
+          node -e '
+            const report = require("/tmp/comptiva-npm-audit.json");
+            const counts = report.metadata && report.metadata.vulnerabilities || {};
+            console.log("Counts:", JSON.stringify(counts));
+            for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+              console.log(JSON.stringify({
+                package: name,
+                severity: item.severity,
+                direct: item.isDirect,
+                range: item.range,
+                via: item.via,
+                fixAvailable: item.fixAvailable,
+                nodes: item.nodes,
+                effects: item.effects
+              }));
+            }
+          '

@@ -1,0 +1,145 @@
+/**
+ * Merchant payment-request submission migrated from Firebase callable code.
+ * This only records a request for manual verification; it never confirms
+ * payment or activates a subscription.
+ */
+import {
+  authenticateFirebaseRequest,
+  beginFirestoreTransaction,
+  commitFirestoreTransaction,
+  firestoreDocumentRequest
+} from "./cloudflare-firebase.mjs";
+import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
+
+const ALLOWED_METHODS = ["Orange Money", "MTN MoMo", "Virement", "Autre"];
+
+function json(data, status) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
+  });
+}
+
+function stringField(value, max) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+async function defaultReadDocument(env, path) {
+  const document = await firestoreDocumentRequest(env, path, { method: "GET" });
+  return document && document.fields ? decodeFields(document.fields) : null;
+}
+
+async function sha256(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function createComptivaPaymentRequestHandler(dependencies = {}) {
+  const authenticate = dependencies.authenticate || authenticateFirebaseRequest;
+  const requireMerchant = dependencies.requireMerchant || (async (principal, env) =>
+    createComptivaAuthorizer(env).requireMerchant(principal, { allowExpired: true }));
+  const beginTransaction = dependencies.beginTransaction || beginFirestoreTransaction;
+  const commitTransaction = dependencies.commitTransaction || commitFirestoreTransaction;
+  const readDocument = dependencies.readDocument || defaultReadDocument;
+  const hash = dependencies.sha256 || sha256;
+
+  return async function handle(request, env) {
+    if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
+    if (!env || env.FIREBASE_PROJECT_ID !== "comptiva-test" || env.COMPTIVA_ENVIRONMENT !== "test") {
+      return json({ error: "Service de paiement TEST non configuré." }, 503);
+    }
+
+    let body;
+    try {
+      const raw = await request.text();
+      if (raw.length > 4096) return json({ error: "Demande trop volumineuse." }, 413);
+      body = JSON.parse(raw);
+    } catch (_) {
+      return json({ error: "Format de demande invalide." }, 400);
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "Format de demande invalide." }, 400);
+    }
+    const business = stringField(body.business, 80);
+    const phone = stringField(body.phone, 30);
+    const reference = stringField(body.reference, 80);
+    const method = body.method;
+    if (!business || business.length > 80 || phone.length > 30 ||
+        !reference || reference.length > 80 || !ALLOWED_METHODS.includes(method) ||
+        Object.keys(body).some(key => !["business", "phone", "reference", "method"].includes(key))) {
+      return json({ error: "Informations de demande de paiement invalides." }, 400);
+    }
+
+    let principal;
+    let merchant;
+    try {
+      principal = await authenticate(request, env.FIREBASE_PROJECT_ID);
+      merchant = await requireMerchant(principal, env);
+    } catch (_) {
+      return json({ error: "Compte commerçant non autorisé." }, 403);
+    }
+    if (!merchant || typeof merchant.uid !== "string" || merchant.uid !== principal.uid || !/^[A-Za-z0-9_-]{1,128}$/.test(merchant.uid)) {
+      return json({ error: "Compte commerçant non autorisé." }, 403);
+    }
+
+    const normalizedReference = reference.toLocaleLowerCase("en-US");
+    const referenceHash = await hash(normalizedReference);
+    const requestId = await hash(merchant.uid + ":" + referenceHash);
+    const dedupePath = "merchantPaymentRequestRefs/" + merchant.uid + "/references/" + referenceHash;
+    const requestPath = "merchantPaymentRequests/" + requestId;
+    const fields = {
+      merchantUid: { stringValue: merchant.uid },
+      merchantEmail: { stringValue: principal.claims && typeof principal.claims.email === "string" ? principal.claims.email : "" },
+      business: { stringValue: business },
+      phone: { stringValue: phone },
+      reference: { stringValue: reference },
+      referenceHash: { stringValue: referenceHash },
+      method: { stringValue: method },
+      amount: { integerValue: "75000" },
+      currency: { stringValue: "GNF" },
+      status: { stringValue: "pending_manual_verification" },
+      paymentConfirmed: { booleanValue: false }
+    };
+
+    try {
+      const transaction = await beginTransaction(env);
+      await commitTransaction(env, transaction, [
+        {
+          type: "create",
+          path: requestPath,
+          fields,
+          transforms: [
+            { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+            { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+          ]
+        },
+        {
+          type: "create",
+          path: dedupePath,
+          fields: { requestId: { stringValue: requestId } },
+          transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
+        }
+      ]);
+      return json({
+        ok: true, requestId, duplicate: false,
+        status: "pending_manual_verification", paymentConfirmed: false
+      }, 201);
+    } catch (_) {
+      // Concurrent retries and previously recorded references resolve to the
+      // existing request. Never treat a reference as proof of payment.
+      try {
+        const prior = await readDocument(env, dedupePath);
+        if (prior && typeof prior.requestId === "string" &&
+            /^[A-Za-z0-9_-]{1,128}$/.test(prior.requestId)) {
+          return json({
+            ok: true, requestId: prior.requestId, duplicate: true,
+            status: "pending_manual_verification", paymentConfirmed: false
+          }, 200);
+        }
+      } catch (_) { /* Return a generic failure below; never leak Firestore details. */ }
+      return json({ error: "Demande de paiement impossible pour le moment." }, 500);
+    }
+  };
+}
+
+export const handleComptivaPaymentRequest = createComptivaPaymentRequestHandler();

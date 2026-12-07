@@ -1,6 +1,7 @@
 const ALLOWED_ORIGIN = "https://aichamalal224-dot.github.io";
 const FIREBASE_PROJECT_ID = "comptiva-6c3cb";
-const CREATOR_UID = "ELopCSbMMrSTDEMCzNhchqonGci2";
+const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
+const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
 const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 let jwksCache = null;
 let jwksFetchedAt = 0;
@@ -27,9 +28,9 @@ function decodePart(value) {
   return JSON.parse(new TextDecoder().decode(b64urlToBytes(value)));
 }
 
-async function getJwks() {
-  if (jwksCache && Date.now() - jwksFetchedAt < 3600000) return jwksCache;
-  const response = await fetch(JWKS_URL, { cf: { cacheTtl: 3600, cacheEverything: true } });
+async function getJwks(force = false) {
+  if (!force && jwksCache && Date.now() - jwksFetchedAt < 3600000) return jwksCache;
+  const response = await fetch(JWKS_URL, { cf: { cacheTtl: force ? 0 : 3600, cacheEverything: !force } });
   if (!response.ok) throw new Error("Impossible de vérifier le jeton Firebase.");
   jwksCache = await response.json();
   jwksFetchedAt = Date.now();
@@ -38,21 +39,29 @@ async function getJwks() {
 
 async function verifyCreator(request, firebaseProjectId = FIREBASE_PROJECT_ID, creatorUid = CREATOR_UID) {
   const auth = request.headers.get("Authorization") || "";
-  if (!auth.startsWith("Bearer ")) return false;
-  const token = auth.slice(7);
-  const parts = token.split(".");
+  const match = auth.match(/^Bearer ([^\s]+)$/);
+  if (!match || match[1].length > 12000) return false;
+  const parts = match[1].split(".");
   if (parts.length !== 3) return false;
   try {
     const header = decodePart(parts[0]);
     const claims = decodePart(parts[1]);
-    if (header.alg !== "RS256" || !header.kid) return false;
+    if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid || header.kid.length > 256) return false;
     const now = Math.floor(Date.now() / 1000);
     if (claims.aud !== firebaseProjectId ||
         claims.iss !== "https://securetoken.google.com/" + firebaseProjectId ||
-        claims.sub !== creatorUid || !claims.exp || claims.exp <= now ||
-        (claims.iat && claims.iat > now + 60)) return false;
-    const keys = await getJwks();
-    const jwk = keys.keys.find(key => key.kid === header.kid && key.kty === "RSA");
+        typeof claims.sub !== "string" || !claims.sub || claims.sub.length > 128 ||
+        (claims.sub !== creatorUid && !(claims.email_verified === true &&
+          String(claims.email || "").trim().toLowerCase() === CREATOR_EMAIL)) ||
+        !Number.isFinite(claims.exp) || claims.exp <= now ||
+        !Number.isFinite(claims.iat) || claims.iat > now + 60 ||
+        !Number.isFinite(claims.auth_time) || claims.auth_time > now + 60) return false;
+    let keys = await getJwks();
+    let jwk = keys.keys.find(key => key.kid === header.kid && key.kty === "RSA" && key.use === "sig");
+    if (!jwk) {
+      keys = await getJwks(true);
+      jwk = keys.keys.find(key => key.kid === header.kid && key.kty === "RSA" && key.use === "sig");
+    }
     if (!jwk) return false;
     const publicKey = await crypto.subtle.importKey(
       "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]

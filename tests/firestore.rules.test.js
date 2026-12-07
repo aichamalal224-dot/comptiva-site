@@ -20,7 +20,7 @@ const {
 } = require('firebase/firestore');
 const assert = require('node:assert/strict');
 
-const CREATOR_UID = 'ELopCSbMMrSTDEMCzNhchqonGci2';
+const CREATOR_UID = '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
 let testEnv;
 
 describe('COMPTIVA backup restore safeguards', function () {
@@ -272,6 +272,49 @@ describe('COMPTIVA Firestore security rules', function () {
       }));
     }
     await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), requestPath)));
+  });
+
+  it('recognizes only the verified Creator email in Firestore rules', async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'merchantDirectory/creator-rules-target'), {
+        uid: 'creator-rules-target', email: 'merchant@example.test', displayName: 'Marchand',
+        updatedAt: Timestamp.fromMillis(Date.now())
+      });
+    });
+    const verified = testEnv.authenticatedContext('creator-email-uid', {
+      email: 'mamadoumalald214@gmail.com', email_verified: true
+    }).firestore();
+    const unverified = testEnv.authenticatedContext('creator-unverified-uid', {
+      email: 'mamadoumalald214@gmail.com', email_verified: false
+    }).firestore();
+    const otherEmail = testEnv.authenticatedContext('creator-impostor-uid', {
+      email: 'other@example.com', email_verified: true
+    }).firestore();
+    const target = 'merchantDirectory/creator-rules-target';
+    await assertSucceeds(getDoc(doc(verified, target)));
+    await assertFails(getDoc(doc(unverified, target)));
+    await assertFails(getDoc(doc(otherEmail, target)));
+  });
+
+  it('blocks direct client access to support tickets and their messages', async () => {
+    const merchant = testEnv.authenticatedContext('support-merchant').firestore();
+    const creator = testEnv.authenticatedContext(CREATOR_UID).firestore();
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'supportTickets/private-ticket'), {
+        merchantUid: 'support-merchant', subject: 'Aide', status: 'open'
+      });
+      await setDoc(doc(context.firestore(), 'supportTickets/private-ticket/messages/message-1'), {
+        authorUid: 'support-merchant', authorRole: 'merchant', body: 'Message privé'
+      });
+    });
+    for (const client of [merchant, creator]) {
+      await assertFails(getDoc(doc(client, 'supportTickets/private-ticket')));
+      await assertFails(getDocs(collection(client, 'supportTickets')));
+      await assertFails(getDoc(doc(client, 'supportTickets/private-ticket/messages/message-1')));
+      await assertFails(setDoc(doc(client, 'supportTickets/private-ticket/messages/fake'), {
+        authorUid: 'client', authorRole: 'creator', body: 'Faux message Créateur'
+      }));
+    }
   });
 
   it('restricts merchantDirectory updates to the owner and keeps reads for the Creator', async () => {
@@ -1298,7 +1341,7 @@ describe('COMPTIVA financial referential integrity parity', function () {
 
 
   it('keeps creator entitlement audit records inaccessible to all direct clients', async () => {
-    const creator = testEnv.authenticatedContext('ELopCSbMMrSTDEMCzNhchqonGci2').firestore();
+    const creator = testEnv.authenticatedContext('7w8Sc6k8pSahL4vhEgIu8BZ2UCs2').firestore();
     const merchant = testEnv.authenticatedContext('audit-merchant').firestore();
     const auditCollection = collection(creator, 'creatorAuditLog');
     await assertFails(getDocs(auditCollection));

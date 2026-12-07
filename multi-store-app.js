@@ -223,7 +223,7 @@
     if(!fromStoreId||!toStoreId||fromStoreId===toStoreId||!productId||!Number.isFinite(qty)||qty<=0)return status('Vérifiez magasins, produit et quantité.',true);
     const pending=pendingOperation('multiStoreTransferButton','transfer',{fromStoreId,toStoreId,productId,quantity:qty});if(pending.error)return status(pending.error,true);const transferId=pending.id,idempotencyKey=transferId+'_key';if(pending.button)pending.button.disabled=true;
     let success=false;
-    try{try{await callComptivaTaskFunction('createStockTransfer',{orgId:organization.id,transferId,idempotencyKey,fromStoreId,toStoreId,productId,quantity:qty});}catch(createError){if(!String(createError.message||createError).includes('existe déjà'))throw createError;}await callComptivaTaskFunction('dispatchStockTransfer',{orgId:organization.id,transferId,idempotencyKey});$('multiStoreTransferProduct').value='';$('multiStoreTransferQuantity').value='';$('multiStoreTransferReference').textContent=transferId;status('Transfert expédié. Référence à transmettre : '+transferId);success=true;}
+    try{try{await callComptivaTaskFunction('createStockTransfer',{orgId:organization.id,transferId,idempotencyKey,fromStoreId,toStoreId,productId,quantity:qty});}catch(createError){if(!String(createError.message||createError).includes('existe déjà'))throw createError;}await callComptivaTaskFunction('dispatchStockTransfer',{orgId:organization.id,fromStoreId,transferId,idempotencyKey});$('multiStoreTransferProduct').value='';$('multiStoreTransferQuantity').value='';$('multiStoreTransferReference').textContent=transferId;status('Transfert expédié. Référence à transmettre : '+transferId);success=true;}
     catch(e){status('Transfert non confirmé : '+(e.message||e),true);}finally{finishOperation(pending.button,success);}
   };
   window.comptivaReceiveStockTransfer=async function(){
@@ -231,7 +231,7 @@
     const transferId=$('multiStoreReceiveTransferId')?.value.trim(),acceptedQuantity=Number($('multiStoreAcceptedQuantity')?.value),refusedQuantity=Number($('multiStoreRefusedQuantity')?.value||0),damagedQuantity=Number($('multiStoreDamagedQuantity')?.value||0);
     if(!transferId||![acceptedQuantity,refusedQuantity,damagedQuantity].every(v=>Number.isFinite(v)&&v>=0)||acceptedQuantity+refusedQuantity+damagedQuantity<=0)return status('Référence et quantités invalides.',true);
     const pending=pendingOperation('multiStoreReceiveButton','receipt',{transferId,acceptedQuantity,refusedQuantity,damagedQuantity});if(pending.error)return status(pending.error,true);if(pending.button)pending.button.disabled=true;let success=false;
-    try{await callComptivaTaskFunction('receiveStockTransfer',{orgId:organization.id,transferId,idempotencyKey:pending.id,acceptedQuantity,refusedQuantity,damagedQuantity});$('multiStoreReceiveTransferId').value='';status('Réception enregistrée. Seules les unités acceptées entrent en stock.');success=true;}
+    try{await callComptivaTaskFunction('receiveStockTransfer',{orgId:organization.id,toStoreId:$('multiStoreSellerReceiveStore')?.value,transferId,idempotencyKey:pending.id,acceptedQuantity,refusedQuantity,damagedQuantity});$('multiStoreReceiveTransferId').value='';status('Réception enregistrée. Seules les unités acceptées entrent en stock.');success=true;}
     catch(e){status('Réception refusée : '+(e.message||e),true);}finally{finishOperation(pending.button,success);}
   };
   window.comptivaRecordSharedRepayment=async function(){

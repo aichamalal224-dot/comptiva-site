@@ -1,0 +1,255 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createComptivaReadOnlyStoreOperations,
+  getStoreIncomingTransfersReadOnly,
+  getStoreOpenDebtsReadOnly,
+  getStoreSaleCatalogReadOnly,
+  getStoreTransferProductsReadOnly
+} from "../cloudflare-store-read.mjs";
+
+const env = { FIREBASE_PROJECT_ID: "comptiva-6c3cb" };
+const orgId = "org-1";
+const storeId = "store-1";
+
+function firestoreValue(value) {
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number" && Number.isInteger(value)) return { integerValue: String(value) };
+  if (typeof value === "number") return { doubleValue: value };
+  if (value === null) return { nullValue: null };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(firestoreValue) } };
+  if (value && typeof value === "object") {
+    return { mapValue: { fields: Object.fromEntries(
+      Object.entries(value).map(([key, nested]) => [key, firestoreValue(nested)])
+    ) } };
+  }
+  throw new TypeError("Unsupported test fixture value");
+}
+
+function doc(id, fields) {
+  return {
+    name: "projects/comptiva-6c3cb/databases/(default)/documents/organizations/org-1/stores/store-1/" + id,
+    fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, firestoreValue(value)]))
+  };
+}
+
+test("sale catalog returns only valid products belonging to the authorized store", async () => {
+  let requestedPath = "";
+  let requestedLimit = 0;
+  const query = async (_env, path, options) => {
+    requestedPath = path;
+    requestedLimit = options.limit;
+    return [
+      doc("prod-1", { organizationId: orgId, storeId, name: "Riz", sku: "RZ", quantity: 12.5, salePrice: 5000 }),
+      doc("prod-other", { organizationId: orgId, storeId: "store-2", name: "Other", quantity: 3, salePrice: 100 }),
+      doc("prod-bad", { organizationId: orgId, storeId, quantity: -1, salePrice: 100 })
+    ];
+  };
+  const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
+  assert.equal(requestedPath, "organizations/org-1/stores/store-1/products");
+  assert.equal(requestedLimit, 100);
+  assert.deepEqual(result, {
+    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, salePrice: 5000 }],
+    truncated: false,
+  nextPageToken: null
+  });
+});
+
+test("sale catalog explicitly signals when the 100-document query cap may hide more products", async () => {
+  const query = async (_env, _path, options) => {
+    assert.equal(options.limit, 100);
+    return Array.from({ length: 100 }, (_, index) =>
+      doc("product-" + index, {
+        organizationId: orgId, storeId, name: "Product " + index,
+        quantity: 1, salePrice: 100
+      })
+    );
+  };
+  const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
+  assert.equal(result.products.length, 100);
+  assert.equal(result.truncated, true);
+});
+
+test("open debts computes remaining balances and excludes cancelled, invalid and foreign records", async () => {
+  const query = async () => [
+    doc("debt-1", { organizationId: orgId, storeId, clientId: "client-1", amount: 1000, paidAmount: 250, remaining: 750, status: "partial" }),
+    doc("debt-2", { organizationId: orgId, storeId, clientId: "client-2", amount: 500, status: "unpaid" }),
+    doc("debt-3", { organizationId: orgId, storeId, clientId: "client-3", amount: 500, cancelledAt: "2026-01-01" }),
+    doc("debt-4", { organizationId: orgId, storeId: "client-4", clientId: "client-4", amount: 500 }),
+    doc("debt-5", { organizationId: orgId, storeId, clientId: "client-5", amount: 500, paidAmount: 700 })
+  ];
+  const result = await getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query);
+  assert.deepEqual(result, {
+    debts: [
+      { debtId: "debt-1", clientId: "client-1", amount: 1000, paidAmount: 250, remaining: 750, status: "partial" },
+      { debtId: "debt-2", clientId: "client-2", amount: 500, paidAmount: 0, remaining: 500, status: "unpaid" }
+    ],
+    truncated: false,
+  nextPageToken: null
+  });
+});
+
+test("read-only operations declare explicit least-privilege permissions", () => {
+  const operations = createComptivaReadOnlyStoreOperations(async () => []);
+  assert.equal(operations["sale-catalog"].action, "products:read");
+  assert.equal(operations["open-debts"].action, "debts:read");
+  assert.equal(Object.isFrozen(operations), true);
+});
+
+test("read-only store operations reject malformed identifiers before querying", async () => {
+  let called = false;
+  const query = async () => { called = true; return []; };
+  await assert.rejects(getStoreSaleCatalogReadOnly(env, { orgId: "../other", storeId }, query), /invalide/);
+  await assert.rejects(getStoreOpenDebtsReadOnly(env, { orgId, storeId: "" }, query), /invalide/);
+  assert.equal(called, false);
+});
+
+
+test("incoming transfers query only the authorized destination and receivable statuses", async () => {
+  let requestedPath = "";
+  let requestedOptions;
+  const query = async (_env, path, options) => {
+    requestedPath = path;
+    requestedOptions = options;
+    return [
+      doc("transfer-1", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-1", productSnapshot: { name: "Riz" },
+        quantity: 10, accountedQuantity: 3, status: "partially_received"
+      }),
+      doc("transfer-2", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-3",
+        productId: "prod-2", quantity: 4, status: "in_transit"
+      }),
+      doc("transfer-foreign", {
+        organizationId: "org-foreign", toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-3", quantity: 4, status: "in_transit"
+      }),
+      doc("transfer-wrong-status", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-4", quantity: 4, status: "received"
+      }),
+      doc("transfer-invalid", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "../other",
+        productId: "prod-5", quantity: 4, status: "in_transit"
+      }),
+      doc("transfer-zero-quantity", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-6", quantity: 0, status: "in_transit"
+      }),
+      doc("transfer-over-accounted", {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "prod-7", quantity: 4, accountedQuantity: 5, status: "partially_received"
+      })
+    ];
+  };
+  const result = await getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query);
+  assert.equal(requestedPath, "organizations/org-1/transfers");
+  assert.equal(requestedOptions.limit, 100);
+  assert.deepEqual(requestedOptions.where, [
+    { fieldPath: "toStoreId", op: "EQUAL", value: { stringValue: storeId } },
+    { fieldPath: "status", op: "IN", value: { arrayValue: { values: [
+      { stringValue: "in_transit" }, { stringValue: "partially_received" }
+    ] } } }
+  ]);
+  assert.deepEqual(result, {
+    transfers: [
+      { transferId: "transfer-1", fromStoreId: "store-2", productId: "prod-1",
+        productName: "Riz", quantity: 10, accountedQuantity: 3, status: "partially_received" },
+      { transferId: "transfer-2", fromStoreId: "store-3", productId: "prod-2",
+        productName: "prod-2", quantity: 4, accountedQuantity: 0, status: "in_transit" }
+    ],
+    truncated: false,
+  nextPageToken: null
+  });
+});
+
+test("incoming transfers reject invalid organization or store before querying", async () => {
+  let called = false;
+  const query = async () => { called = true; return []; };
+  await assert.rejects(getStoreIncomingTransfersReadOnly(env, { orgId, storeId: "../foreign" }, query), /invalide/);
+  assert.equal(called, false);
+});
+
+
+test("transfer product catalog is owner-only and returns only valid local stock", async () => {
+  let queried = false;
+  const query = async (_env, path, options) => {
+    queried = true;
+    assert.equal(path, "organizations/org-1/stores/store-1/products");
+    assert.equal(options.limit, 100);
+    return [
+      doc("prod-1", { organizationId: orgId, storeId, name: "Riz", sku: "RZ", quantity: 5.5 }),
+      doc("foreign", { organizationId: orgId, storeId: "store-2", name: "Other", quantity: 4 }),
+      doc("invalid", { organizationId: orgId, storeId, name: "Bad", quantity: -2 })
+    ];
+  };
+  const access = { role: "owner", orgId, storeId };
+  const result = await getStoreTransferProductsReadOnly(env, { orgId, storeId, access }, query);
+  assert.deepEqual(result, {
+    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 5.5 }],
+    truncated: false,
+  nextPageToken: null
+  });
+  assert.equal(queried, true);
+});
+
+test("transfer product catalog refuses sellers and mismatched access before querying", async () => {
+  let queried = false;
+  const query = async () => { queried = true; return []; };
+  await assert.rejects(getStoreTransferProductsReadOnly(env, {
+    orgId, storeId, access: { role: "seller", orgId, storeId }
+  }, query), /patron/);
+  await assert.rejects(getStoreTransferProductsReadOnly(env, {
+    orgId, storeId, access: { role: "owner", orgId, storeId: "store-2" }
+  }, query), /patron/);
+  assert.equal(queried, false);
+});
+
+
+test("open debts explicitly signals when the 100-document query cap may hide more debts", async () => {
+  const query = async (_env, _path, options) => {
+    assert.equal(options.limit, 100);
+    return Array.from({ length: 100 }, (_, index) =>
+      doc("debt-" + index, {
+        organizationId: orgId, storeId, clientId: "client-" + index,
+        amount: 1000, paidAmount: 0, remaining: 1000, status: "unpaid"
+      })
+    );
+  };
+  const result = await getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query);
+  assert.equal(result.debts.length, 100);
+  assert.equal(result.truncated, true);
+});
+
+test("incoming transfers explicitly signals when the 100-document query cap may hide more transfers", async () => {
+  const query = async (_env, _path, options) => {
+    assert.equal(options.limit, 100);
+    return Array.from({ length: 100 }, (_, index) =>
+      doc("transfer-" + index, {
+        organizationId: orgId, toStoreId: storeId, fromStoreId: "store-2",
+        productId: "product-" + index, quantity: 2, accountedQuantity: 0, status: "in_transit"
+      })
+    );
+  };
+  const result = await getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query);
+  assert.equal(result.transfers.length, 100);
+  assert.equal(result.truncated, true);
+});
+
+test("transfer product catalog explicitly signals when the 100-document query cap may hide more products", async () => {
+  const query = async (_env, _path, options) => {
+    assert.equal(options.limit, 100);
+    return Array.from({ length: 100 }, (_, index) =>
+      doc("product-" + index, {
+        organizationId: orgId, storeId, name: "Product " + index, quantity: 1
+      })
+    );
+  };
+  const result = await getStoreTransferProductsReadOnly(
+    env, { orgId, storeId, access: { role: "owner", orgId, storeId } }, query
+  );
+  assert.equal(result.products.length, 100);
+  assert.equal(result.truncated, true);
+});
