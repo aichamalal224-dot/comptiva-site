@@ -58,13 +58,13 @@ Sur le commit `26e06c76e2089e9496d8ef2d826b93719242f55c`, le contrôle Cloudflar
 Secrets GitHub Actions requis :
 - `CLOUDFLARE_API_TOKEN`
 - `CLOUDFLARE_ACCOUNT_ID`
-- `FIREBASE_SERVICE_ACCOUNT_JSON` : compte de service du projet `comptiva-test` uniquement.
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (nom recommandé) ou l'ancien nom `FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST` : compte de service du projet `comptiva-test` uniquement. Les workflows acceptent les deux noms, avec priorité au nom recommandé.
 - `FIREBASE_CURSOR_SECRET` : au moins 32 caractères aléatoires.
 
 Variable GitHub Actions requise :
 - `COMPTIVA_TEST_ALLOWED_ORIGIN` : origine HTTPS du frontend TEST, jamais le domaine GitHub Pages public.
 
-Le workflow manuel crée d'abord le Worker (nécessaire avant l'ajout de secrets), configure ensuite les trois secrets du Worker, puis vérifie réellement `/health` et exige `environment=test` ainsi que les 29 opérations déclarées. Le workflow de tests réutilise le même secret `FIREBASE_SERVICE_ACCOUNT_JSON` pour l'intégration directe Firestore.
+Le workflow manuel crée d'abord le Worker (nécessaire avant l'ajout de secrets), configure ensuite les trois secrets du Worker, puis vérifie réellement `/health` et exige `environment=test` ainsi que les 29 opérations déclarées. Le workflow de tests réutilise ce secret pour l'intégration directe Firestore ; les deux noms sont acceptés pour éviter une nouvelle saisie si l'ancien secret existe déjà.
 
 Ne jamais committer ces secrets ni les communiquer dans le chat. Déclencher le workflow uniquement depuis `test/cloudflare-firebase-foundation`. Le workflow de déploiement de l'API publique reste indépendant et n'est pas utilisé pour le Worker TEST.
 
