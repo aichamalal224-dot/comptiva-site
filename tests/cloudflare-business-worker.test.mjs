@@ -25,7 +25,7 @@ test("test Worker health is explicit and never exposes production origin", async
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale"
   ]);
 });
 
@@ -55,6 +55,18 @@ test("unknown business routes stay closed without attempting authentication", as
   ), env);
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "Opération indisponible." });
+});
+
+test("record-sale route is mounted and requires a verified Firebase identity", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/api/sales/record?orgId=org-1&storeId=store-1", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      saleId: "sale-1", idempotencyKey: "idem-1", productId: "product-1",
+      quantity: 1, method: "Espèces"
+    })
+  }), env);
+  assert.equal(response.status, 401);
 });
 
 test("OPTIONS requires the configured TEST origin", async () => {
