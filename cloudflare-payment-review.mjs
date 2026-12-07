@@ -125,7 +125,8 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
           lastPaymentRequestId: stringValue(requestId),
           lastPaymentReference: stringValue(current.reference || ""),
           lastPaymentAmount: integerValue(current.amount),
-          lastPaymentCurrency: stringValue(current.currency)
+          lastPaymentCurrency: stringValue(current.currency),
+          lastPaymentConfirmedBy: stringValue(principal.uid)
         };
         if (subscriptionDocument) {
           writes.push({
@@ -134,7 +135,10 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
             fields: subscriptionFields,
             updateMask: Object.keys(subscriptionFields),
             deleteFields: ["trialStart", "trialEnd"],
-            transforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }]
+            transforms: [
+              { fieldPath: "lastPaymentConfirmedAt", setToServerValue: "REQUEST_TIME" },
+              { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+            ]
           });
         } else {
           writes.push({
@@ -142,6 +146,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
             path: "merchantSubscriptions/" + merchantUid,
             fields: subscriptionFields,
             transforms: [
+              { fieldPath: "lastPaymentConfirmedAt", setToServerValue: "REQUEST_TIME" },
               { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
               { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
             ]
