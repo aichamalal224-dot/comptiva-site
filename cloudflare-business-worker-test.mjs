@@ -62,7 +62,7 @@ function isolatedTestConfig(env) {
   if (!serviceAccount || serviceAccount.type !== "service_account" ||
       serviceAccount.project_id !== "comptiva-test" ||
       typeof serviceAccount.client_email !== "string" ||
-      !/^[^\s@]+@[^\s@]+$/.test(serviceAccount.client_email) ||
+      !/^[^\s@]+@comptiva-test\.iam\.gserviceaccount\.com$/.test(serviceAccount.client_email) ||
       typeof serviceAccount.private_key !== "string" ||
       !serviceAccount.private_key.includes("BEGIN PRIVATE KEY")) return false;
   return typeof env.FIREBASE_CURSOR_SECRET === "string" &&
