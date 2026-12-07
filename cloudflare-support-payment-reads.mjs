@@ -162,7 +162,7 @@ export function createComptivaPaymentRequestListHandler(deps={}) {
     try {
       const docs=await query(env,"merchantPaymentRequests",{
         ...(creator?{}:{where:{fieldPath:"merchantUid",op:"EQUAL",value:s(p.uid)}}),
-        orderBy:[{fieldPath:"__name__",direction:"ASCENDING"}],limit:100
+        limit:200
       });
       const requests=docs.map(d=>{
         const v=decode(d)||{};
@@ -172,7 +172,7 @@ export function createComptivaPaymentRequestListHandler(deps={}) {
           paymentConfirmed:v.paymentConfirmed===true,reviewNote:v.reviewNote||"",
           createdAt:Number.isFinite(v.createdAt)?new Date(v.createdAt).toISOString():null};
       }).sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
-      return json({ok:true,requests,truncated:docs.length===100},200);
+      return json({ok:true,requests},200);
     }catch(_){return json({error:"Lecture des demandes de paiement impossible."},500);}
   };
 }
