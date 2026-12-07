@@ -4,11 +4,16 @@
  * This entrypoint is intentionally separate from cloudflare-worker.js:
  * - no production D1 binding;
  * - refuses any environment other than comptiva-test;
- * - exposes only the already implemented read-only store operations;
+ * - exposes the TEST-only operations listed in /health: store reads, seller
+ *   presence, payment/subscription, support, patron tasks, supplier orders,
+ *   stock transfers and sale recording;
+ * - keeps Firestore as the business data store and has no production D1 binding;
  * - never accepts a UID/role from request JSON as identity.
  *
- * Mutating, payment, Creator and scheduled operations remain disabled until
- * their transaction semantics and authorization have dedicated tests.
+ * Every write is isolated to Firebase project comptiva-test and must retain
+ * handler-level identity checks, role/permission checks, transactions and
+ * idempotency. This Worker is not production-ready or deployed until the
+ * separate Cloudflare TEST integration checks have passed.
  */
 import { dispatchComptivaStoreRequest } from "./cloudflare-store-api.mjs";
 import { createComptivaReadOnlyStoreOperations } from "./cloudflare-store-read.mjs";
