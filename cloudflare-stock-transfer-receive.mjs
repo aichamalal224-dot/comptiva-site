@@ -63,7 +63,7 @@ export function createComptivaStockTransferReceiveHandler(deps={}) {
     if(a>0){
      if(!movement||movement.organizationId!==orgId||movement.storeId!==current.toStoreId||movement.productId!==current.productId||movement.movementType!=="transfer_receipt"||movement.operationId!==idempotencyKey||movement.quantityDelta!==fromUnits(a)||movement.idempotencyKey!=="receipt_"+idempotencyKey)return json({error:"Réception enregistrée sans mouvement de stock conforme."},409);
     }else if(movement)return json({error:"Mouvement de stock inattendu pour cette réception."},409);
-    done=true;return json({ok:true,alreadyApplied:true});
+    done=true;return json({ok:true});
    }
    if(movement)return json({error:"Mouvement de stock déjà appliqué sans reçu correspondant."},409);
    if(product&& (product.organizationId!==orgId||product.storeId!==toStoreId||(product.productId&&product.productId!==current.productId)||!qtyOk(product.quantity)))return json({error:"Fiche produit destinataire invalide."},409);
@@ -92,7 +92,7 @@ export function createComptivaStockTransferReceiveHandler(deps={}) {
     ops.push({type:"create",path:movementPath,fields:{id:encode("receipt_"+idempotencyKey),organizationId:encode(orgId),storeId:encode(toStoreId),productId:encode(current.productId),movementType:encode("transfer_receipt"),operationId:encode(idempotencyKey),quantityDelta:encode(fromUnits(a)),idempotencyKey:encode("receipt_"+idempotencyKey),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
    }
    ops.push({type:"update",path:transferPath,fields:{accountedQuantity:encode(fromUnits(accountedTotal)),acceptedQuantity:encode(fromUnits(acceptedTotal)),refusedQuantity:encode(fromUnits(refusedTotal)),damagedQuantity:encode(fromUnits(damagedTotal)),status:encode(status)},transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
-   await commit(env,tx,ops);done=true;return json({ok:true,status});
+   await commit(env,tx,ops);done=true;return json({ok:true});
   }catch(_){return json({error:"Réception impossible pour le moment."},500);}
   finally{if(tx&&!done)try{await rollback(env,tx);}catch(_){}}
  };
