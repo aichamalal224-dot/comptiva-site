@@ -6,7 +6,7 @@ const secret = JSON.stringify({
   type: "service_account",
   project_id: "comptiva-test",
   client_email: "test-worker@comptiva-test.iam.gserviceaccount.com",
-  private_key: "not-a-real-key"
+  private_key: "-----BEGIN PRIVATE KEY-----\\nZmFrZQ==\\n-----END PRIVATE KEY-----"
 });
 const env = {
   COMPTIVA_ENVIRONMENT: "test",
