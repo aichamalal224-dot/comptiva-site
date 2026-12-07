@@ -74,10 +74,12 @@ Le socle Firestore Cloudflare fournit maintenant GET/PATCH/DELETE sur documents,
 
 **Il est donc interdit de migrer les fonctions d'écriture avec une succession naïve de lectures et de PATCH.** Il faut compléter et tester les opérations Firestore réellement requises par chaque fonction, puis raccorder les autorisations avant tout accès via compte de service.
 
-## État à la date de préparation
+## État actuel — branche TEST isolée
 
-- Branche isolée : `test/cloudflare-firebase-foundation`.
-- PR #14 en brouillon, non fusionnée.
-- Aucune fonction métier n'est encore raccordée au Worker.
-- Aucun secret de service, aucune donnée réelle et aucun déploiement utilisés.
-- Les tests actuels sont des tests automatisés/émulateurs ; les tests sur un Worker et un projet Firebase de test restent à faire.
+- Branche de travail : `test/cloudflare-business-worker-isolated`, PR #15 vers `test/cloudflare-firebase-foundation`, ouverte en brouillon et non fusionnée.
+- **22 fonctions sur 29 sont portées** dans le Worker métier TEST. Les 7 fonctions restantes sont : `createOrganizationStore`, `recordSharedDebtPayment`, `transitionPatronTask`, `getPatronDashboard`, `previewLegacyDataMigration`, `migrateLegacyData` et la tâche planifiée `processSubscriptionReminders`.
+- Les modules déjà portés sont soumis aux tests unitaires Cloudflare/Firebase ; les tests patron-vendeur et les règles Firestore sur émulateur sont verts sur les commits vérifiés.
+- Dépendances du dossier `functions` : 0 vulnérabilité au dernier audit. Dépendances de développement/test à la racine : 24 vulnérabilités au dernier audit (7 élevées, 16 modérées, 1 faible). Aucune correction automatique risquant une rétrogradation majeure n'a été appliquée.
+- **Aucun déploiement du Worker métier TEST n'est confirmé** et aucune validation réelle du Worker contre le projet Firebase `comptiva-test` n'est encore acquise.
+- Aucun secret de service n'est stocké dans le dépôt. Les tests précédents n'ont pas nécessité de modifier les données Firestore de production.
+- La branche `main`, le Worker public, `wrangler.toml`, la base D1 publique et les données Firestore de production restent hors périmètre. Aucune fusion ni publication n'est autorisée par ce chantier.
