@@ -1,5 +1,5 @@
 import { authenticateFirebaseRequest,firestoreDocumentRequest,firestoreCollectionQuery } from "./cloudflare-firebase.mjs";
-import { decodeFields } from "./cloudflare-authorization.mjs";
+import { decodeFields, isComptivaCreatorPrincipal } from "./cloudflare-authorization.mjs";
 const safeId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const decode=d=>d&&d.fields?decodeFields(d.fields):null;
 const idOf=d=>typeof d?.name==="string"?d.name.split("/").pop():"";
@@ -19,6 +19,7 @@ export function createComptivaPatronDashboardHandler(deps={}) {
   const url=new URL(request.url),orgId=url.searchParams.get("orgId");if(!safeId(orgId))return json({error:"Organisation invalide."},400);
   let principal;try{principal=await auth(request,env.FIREBASE_PROJECT_ID);}catch(_){return json({error:"Authentification requise."},401);}
   const uid=principal?.uid;if(!safeId(uid)||principal?.claims?.sub!==uid)return json({error:"Authentification requise."},401);
+  if(isComptivaCreatorPrincipal(principal))return json({error:"Le compte Créateur ne peut pas accéder au tableau de bord commerçant."},403);
   try{
    const org=await read(env,"organizations/"+orgId);if(!org||org.ownerUid!==uid||org.status!=="active")return json({error:"Réservé au patron de cette organisation active."},403);
    const sub=await read(env,"merchantSubscriptions/"+uid);if(!active(sub||{},Date.now()))return json({error:"Abonnement inactif."},403);

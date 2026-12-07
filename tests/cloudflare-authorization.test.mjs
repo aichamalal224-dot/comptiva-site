@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createComptivaAuthorizer, decodeFields } from "../cloudflare-authorization.mjs";
+import { createComptivaAuthorizer, decodeFields, isComptivaCreatorPrincipal } from "../cloudflare-authorization.mjs";
 
 const now = Date.now();
 const principal = uid => ({ uid, claims: { sub: uid, aud: "comptiva-test" } });
@@ -105,4 +105,10 @@ test("malformed identities and resource identifiers are rejected before reads", 
   await assert.rejects(auth.requireOrganizationStore({ principal: principal("../owner"), orgId: "org-1", storeId: "store-a", action: "sales:create" }), /Identité/);
   await assert.rejects(auth.requireOrganizationStore({ principal: principal("seller-1"), orgId: "org-1", storeId: "store-a", action: "not-an-action" }), /invalide/);
   assert.equal(reads.length, 0);
+});
+
+test("Creator account is identified consistently, including verified email aliases",()=>{
+ assert.equal(isComptivaCreatorPrincipal({uid:"7w8Sc6k8pSahL4vhEgIu8BZ2UCs2",claims:{sub:"7w8Sc6k8pSahL4vhEgIu8BZ2UCs2"}}),true);
+ assert.equal(isComptivaCreatorPrincipal({uid:"creator-alias",claims:{sub:"creator-alias",email:" MAMADOUMALALD214@GMAIL.COM ",email_verified:true}}),true);
+ assert.equal(isComptivaCreatorPrincipal({uid:"merchant-1",claims:{sub:"merchant-1",email:"merchant@example.com",email_verified:true}}),false);
 });

@@ -7,7 +7,7 @@ import {
   beginFirestoreTransaction, getFirestoreDocumentInTransaction,
   commitFirestoreTransaction, rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
-import { decodeFields } from "./cloudflare-authorization.mjs";
+import { decodeFields, isComptivaCreatorPrincipal } from "./cloudflare-authorization.mjs";
 
 const safeId = v => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
 const decode = d => d?.fields ? decodeFields(d.fields) : null;
@@ -162,9 +162,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
     if (!safeId(body?.orgId)||!safeId(body?.storeId)) throw Object.assign(new Error("Organisation ou magasin invalide."),{status:400});
     const principal=await auth(request,env.FIREBASE_PROJECT_ID), uid=principal?.uid;
     if (!safeId(uid)||principal?.claims?.sub!==uid) throw Object.assign(new Error("Authentification requise."),{status:401});
-    const email = typeof principal.claims.email === "string" ? principal.claims.email.trim().toLowerCase() : "";
-    if (uid === "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2" ||
-        (principal.claims.email_verified === true && email === "mamadoumalald214@gmail.com")) {
+    if (isComptivaCreatorPrincipal(principal)) {
       throw Object.assign(new Error("Le compte Créateur ne peut pas accéder à la migration commerçant."), { status: 403 });
     }
     return {uid,orgId:body.orgId,storeId:body.storeId,principal};

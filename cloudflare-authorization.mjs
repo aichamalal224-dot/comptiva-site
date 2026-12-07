@@ -39,15 +39,21 @@ function activeSubscription(subscription, now) {
   return false;
 }
 
+export function isComptivaCreatorPrincipal(principal) {
+  if (!principal || typeof principal !== "object" || !principal.claims || typeof principal.claims !== "object") return false;
+  const email = typeof principal.claims.email === "string"
+    ? principal.claims.email.trim().toLowerCase() : "";
+  return principal.uid === CREATOR_UID ||
+    (principal.claims.email_verified === true && email === CREATOR_EMAIL);
+}
+
 function authenticatedUid(principal) {
   if (!principal || typeof principal !== "object" || !safeId(principal.uid) ||
       !principal.claims || typeof principal.claims !== "object" ||
       principal.claims.sub !== principal.uid) {
     throw new Error("Identité Firebase vérifiée requise.");
   }
-  const email = typeof principal.claims.email === "string"
-    ? principal.claims.email.trim().toLowerCase() : "";
-  if (principal.uid === CREATOR_UID || (principal.claims.email_verified === true && email === CREATOR_EMAIL)) {
+  if (isComptivaCreatorPrincipal(principal)) {
     throw new Error("Le compte Créateur ne peut pas accéder à l'espace commerçant.");
   }
   return principal.uid;

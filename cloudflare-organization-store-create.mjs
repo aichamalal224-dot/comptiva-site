@@ -7,7 +7,7 @@ import {
  authenticateFirebaseRequest,beginFirestoreTransaction,getFirestoreDocumentInTransaction,
  firestoreCollectionQuery,commitFirestoreTransaction,rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
-import {decodeFields} from "./cloudflare-authorization.mjs";
+import {decodeFields,isComptivaCreatorPrincipal} from "./cloudflare-authorization.mjs";
 const safeId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const decode=d=>d&&d.fields?decodeFields(d.fields):null;
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
@@ -29,6 +29,7 @@ export function createComptivaOrganizationStoreHandler(deps={}) {
    return json({error:"Nom du magasin ou organisation invalide."},400);
   let principal;try{principal=await auth(request,env.FIREBASE_PROJECT_ID);}catch(_){return json({error:"Authentification requise."},401);}
   const uid=principal?.uid;if(!safeId(uid)||principal?.claims?.sub!==uid)return json({error:"Authentification requise."},401);
+  if(isComptivaCreatorPrincipal(principal))return json({error:"Le compte Créateur ne peut pas créer de magasin commerçant."},403);
   const orgPath="organizations/"+body.orgId,subPath="merchantSubscriptions/"+uid,storeId=uuid();
   if(!safeId(storeId))return json({error:"Identifiant du magasin invalide."},500);
   let tx=null,committed=false;
