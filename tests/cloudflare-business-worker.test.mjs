@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../cloudflare-business-worker-test.mjs";
+
+const secret = JSON.stringify({
+  type: "service_account",
+  project_id: "comptiva-test",
+  client_email: "test-worker@comptiva-test.iam.gserviceaccount.com",
+  private_key: "not-a-real-key"
+});
+const env = {
+  COMPTIVA_ENVIRONMENT: "test",
+  FIREBASE_PROJECT_ID: "comptiva-test",
+  FIREBASE_SERVICE_ACCOUNT_JSON: secret,
+  FIREBASE_CURSOR_SECRET: "test-cursor-secret-with-at-least-32-characters",
+  COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-test.example"
+};
+
+test("test Worker health is explicit and never exposes production origin", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/health", {
+    headers: { Origin: env.COMPTIVA_ALLOWED_ORIGIN }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), env.COMPTIVA_ALLOWED_ORIGIN);
+  const body = await response.json();
+  assert.equal(body.environment, "test");
+  assert.deepEqual(body.enabledOperations, [
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data"
+  ]);
+});
+
+test("production site origin is always rejected by the business TEST Worker", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/health", {
+    headers: { Origin: "https://aichamalal224-dot.github.io" }
+  }), env);
+  assert.equal(response.status, 403);
+});
+
+test("Worker refuses missing secrets, production project IDs and non-test environments", async () => {
+  for (const invalid of [
+    { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: "" },
+    { ...env, FIREBASE_CURSOR_SECRET: "" },
+    { ...env, COMPTIVA_ALLOWED_ORIGIN: "" },
+    { ...env, COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-test.example/path" },
+    { ...env, COMPTIVA_ALLOWED_ORIGIN: "https://aichamalal224-dot.github.io" },
+    { ...env, FIREBASE_PROJECT_ID: "comptiva-6c3cb" },
+    { ...env, COMPTIVA_ENVIRONMENT: "production" }
+  ]) {
+    const response = await worker.fetch(new Request("https://worker.test/health"), invalid);
+    assert.equal(response.status, 503);
+  }
+});
+
+test("unknown business routes stay closed without attempting authentication", async () => {
+  const response = await worker.fetch(new Request(
+    "https://worker.test/api/stores/org-1/store-1/record-sale",
+    { method: "POST" }
+  ), env);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "Opération indisponible." });
+});
+
+test("OPTIONS requires the configured TEST origin", async () => {
+  const allowed = await worker.fetch(new Request("https://worker.test/api/stores/org-1/store-1/sale-catalog", {
+    method: "OPTIONS", headers: { Origin: env.COMPTIVA_ALLOWED_ORIGIN }
+  }), env);
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("Access-Control-Allow-Methods"), "GET, POST, OPTIONS");
+  const denied = await worker.fetch(new Request("https://worker.test/api/stores/org-1/store-1/sale-catalog", {
+    method: "OPTIONS", headers: { Origin: "https://aichamalal224-dot.github.io" }
+  }), env);
+  assert.equal(denied.status, 403);
+});
+
+
+test("support and payment-list routes are mounted but require verified Firebase identity", async () => {
+  const cases = [
+    ["https://worker.test/api/support/tickets", "GET"],
+    ["https://worker.test/api/support/conversation?ticketId=ticket-1", "GET"],
+    ["https://worker.test/api/payments/requests", "GET"],
+    ["https://worker.test/api/orders/seller-tasks?orgId=org-1", "GET"],
+    ["https://worker.test/api/orders/patron-task?orgId=org-1&storeId=store-1", "POST"],
+    ["https://worker.test/api/orders/supplier?orgId=org-1&storeId=store-1", "POST"],
+    ["https://worker.test/api/orders/supplier/transition?orgId=org-1&storeId=store-1", "POST"],
+    ["https://worker.test/api/support/messages", "POST"],
+    ["https://worker.test/api/organizations/store/create", "POST"],
+    ["https://worker.test/api/dashboard/patron?orgId=org-1", "GET"],
+    ["https://worker.test/api/debts/shared-payment", "POST"],
+    ["https://worker.test/api/migration/preview", "POST"],
+    ["https://worker.test/api/migration/run", "POST"]
+  ];
+  for (const [url, method] of cases) {
+    const response = await worker.fetch(new Request(url, {
+      method,
+      headers: { ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
+      ...(method === "POST" ? { body: JSON.stringify(url.includes("patron-task") ? { orderId:"order-1", idempotencyKey:"idem-1", assignedSellerUid:"seller-1", title:"Préparer la commande" } : url.includes("/api/orders/supplier/transition") ? { orderId:"order-2", transitionId:"transition-1", idempotencyKey:"idem-3", status:"supplier_accepted" } : url.includes("/api/orders/supplier") ? { orderId:"order-2", idempotencyKey:"idem-2", supplierName:"Fournisseur", lines:[{productId:"product-1",quantity:2,unitCost:1000}] } : url.includes("/api/organizations/store/create") ? { orgId:"org-1", name:"Deuxième magasin" } : url.includes("/api/migration/") ? { orgId:"org-1",storeId:"store-1",confirm:true } : url.includes("/api/debts/shared-payment") ? { orgId:"org-1",storeId:"store-1",debtId:"debt-1",paymentId:"pay-1",idempotencyKey:"idem-1",amount:100,method:"Espèces" } : { body: "Test", subject: "Aide", category: "Compte" }) } : {})
+    }), env);
+    assert.equal(response.status, 401, url);
+  }
+});
+
+test("le déclencheur quotidien existe et refuse toute configuration hors TEST", async () => {
+  assert.equal(typeof worker.scheduled, "function");
+  await assert.rejects(
+    () => worker.scheduled({}, { ...env, FIREBASE_PROJECT_ID: "comptiva-production" }, { waitUntil() {} }),
+    /Worker métier TEST non configuré/
+  );
+});

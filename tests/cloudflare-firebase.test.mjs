@@ -47,7 +47,7 @@ test("Firestore REST: refuse les chemins non document et les méthodes non autor
     method: "PATCH", body: { status: "active" }, updateMask: ["status;deleteAll"]
   }), /Masque de mise à jour Firestore/);
   await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc/item", {
-    method: "PATCH", body: { settings: { name: "Boutique" } }, updateMask: ["settings.name"]
+    method: "PATCH", body: { fields: { settings: { stringValue: "Boutique" } } }, updateMask: ["settings"]
   }), /Secret Firestore/);
 });
 
@@ -78,13 +78,13 @@ test("Firestore REST PATCH: signe le compte de service et transmet un masque cib
   try {
     const result = await firestoreDocumentRequest(env, "organizations/org-1", {
       method: "PATCH",
-      body: { settings: { name: "Boutique test" } },
+      body: { fields: { settings: { mapValue: { fields: { name: { stringValue: "Boutique test" } } } } } },
       updateMask: ["settings.name"]
     });
     assert.match(firestoreRequest.url, /updateMask\.fieldPaths=settings\.name/);
     assert.equal(firestoreRequest.options.method, "PATCH");
     assert.equal(firestoreRequest.options.headers.Authorization, "Bearer test-access-token");
-    assert.deepEqual(JSON.parse(firestoreRequest.options.body), { settings: { name: "Boutique test" } });
+    assert.deepEqual(JSON.parse(firestoreRequest.options.body), { fields: { settings: { mapValue: { fields: { name: { stringValue: "Boutique test" } } } } } });
     assert.match(result.name, /organizations\/org-1$/);
   } finally {
     globalThis.fetch = originalFetch;
@@ -130,7 +130,7 @@ test("Firestore REST transactions: begin, read in transaction and atomic commit"
     assert.equal(document.fields.status.stringValue, "active");
     const result = await commitFirestoreTransaction(env, transaction, [
       { type: "create", path: "organizations/org-1/transfers/transfer-1", fields: { status: { stringValue: "pending" } }, transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] },
-      { type: "update", path: "organizations/org-1/stores/store-a", fields: { status: { stringValue: "active" } }, updateMask: ["status"], transforms: [{ fieldPath: "stockVersion", increment: { integerValue: "1" } }] },
+      { type: "update", path: "organizations/org-1/stores/store-a", fields: { status: { stringValue: "active" } }, updateMask: ["status"], deleteFields: ["trialStart", "trialEnd"], transforms: [{ fieldPath: "stockVersion", increment: { integerValue: "1" } }] },
       { type: "delete", path: "organizations/org-1/idempotency/old-key" }
     ]);
     assert.equal(result.commitTime, "2026-12-06T12:00:00Z");
@@ -142,7 +142,7 @@ test("Firestore REST transactions: begin, read in transaction and atomic commit"
     assert.equal(body.writes.length, 3);
     assert.deepEqual(body.writes[0].currentDocument, { exists: false });
     assert.deepEqual(body.writes[0].updateTransforms, [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]);
-    assert.deepEqual(body.writes[1].updateMask.fieldPaths, ["status"]);
+    assert.deepEqual(body.writes[1].updateMask.fieldPaths, ["status", "trialStart", "trialEnd"]);
     assert.deepEqual(body.writes[1].updateTransforms, [{ fieldPath: "stockVersion", increment: { integerValue: "1" } }]);
     assert.equal(body.writes[2].delete.endsWith("/idempotency/old-key"), true);
   } finally {

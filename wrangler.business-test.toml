@@ -1,0 +1,12 @@
+name = "comptiva-business-test"
+main = "cloudflare-business-worker-test.mjs"
+compatibility_date = "2026-11-16"
+workers_dev = true
+
+# Isolated test environment. Deliberately no D1 binding and no production route.
+[vars]
+COMPTIVA_ENVIRONMENT = "test"
+FIREBASE_PROJECT_ID = "comptiva-test"
+
+[triggers]
+crons = ["0 9 * * *"]

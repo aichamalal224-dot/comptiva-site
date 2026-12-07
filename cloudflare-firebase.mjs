@@ -165,12 +165,15 @@ export async function firestoreDocumentRequest(env, documentPath, options = {}) 
   }
   let updateMask = [];
   if (method === "PATCH") {
+    const fields = options.body.fields;
     updateMask = options.updateMask;
-    if (!Array.isArray(updateMask) || !updateMask.length ||
+    if (!fields || typeof fields !== "object" || Array.isArray(fields) ||
+        Object.keys(options.body).some(key => key !== "fields") ||
+        !Array.isArray(updateMask) || !updateMask.length ||
         updateMask.length > 50 ||
         updateMask.some(field => typeof field !== "string" ||
           !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
-          !Object.prototype.hasOwnProperty.call(options.body, field.split(".")[0])) ||
+          !Object.prototype.hasOwnProperty.call(fields, field.split(".")[0])) ||
         new Set(updateMask).size !== updateMask.length) {
       throw new Error("Masque de mise à jour Firestore invalide.");
     }
@@ -194,6 +197,9 @@ export async function firestoreDocumentRequest(env, documentPath, options = {}) 
   if (!response.ok) {
     const error = new Error("Opération Firestore refusée (HTTP " + response.status + ").");
     error.status = response.status;
+    error.code = data && data.error && typeof data.error.status === "string" ? data.error.status : "UNKNOWN";
+    error.reason = data && data.error && typeof data.error.message === "string"
+      ? data.error.message.slice(0, 240) : undefined;
     throw error;
   }
   return data;
@@ -237,6 +243,14 @@ async function firestoreTransactionFetch(env, endpoint, body) {
  * Begin a Firestore read-write transaction. The returned transaction token is
  * opaque and must remain server-side; never send it to the browser or logs.
  */
+/** Abort an open Firestore transaction when validation exits before commit. */
+export async function rollbackFirestoreTransaction(env, transaction) {
+  if (typeof transaction !== "string" || !transaction || transaction.length > 4096) {
+    throw new Error("Jeton de transaction Firestore invalide.");
+  }
+  await firestoreTransactionFetch(env, "rollback", { transaction });
+}
+
 export async function beginFirestoreTransaction(env) {
   const result = await firestoreTransactionFetch(env, "beginTransaction", { options: { readWrite: {} } });
   if (!result || typeof result.transaction !== "string" || !result.transaction) {
@@ -314,15 +328,22 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
     }
     if (operation.type === "update") {
       const mask = operation.updateMask;
+      const deleteFields = operation.deleteFields === undefined ? [] : operation.deleteFields;
+      const validPath = field => typeof field === "string" &&
+        /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field);
       if (!operation.fields || typeof operation.fields !== "object" || Array.isArray(operation.fields) ||
           !Array.isArray(mask) || !mask.length || mask.length > 50 ||
-          mask.some(field => typeof field !== "string" ||
-            !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
+          !Array.isArray(deleteFields) || deleteFields.length > 10 ||
+          mask.some(field => !validPath(field) ||
             !Object.prototype.hasOwnProperty.call(operation.fields, field.split(".")[0])) ||
-          new Set(mask).size !== mask.length) {
+          deleteFields.some(field => !validPath(field)) ||
+          new Set([...mask, ...deleteFields]).size !== mask.length + deleteFields.length) {
         throw new Error("Masque de mise à jour transactionnelle invalide.");
       }
-      return withTransforms({ update: { name, fields: operation.fields }, updateMask: { fieldPaths: mask } });
+      return withTransforms({
+        update: { name, fields: operation.fields },
+        updateMask: { fieldPaths: [...mask, ...deleteFields] }
+      });
     }
     if (operation.type === "delete") {
       if (updateTransforms) throw new Error("Une suppression Firestore ne peut pas porter de transformation.");
@@ -418,11 +439,17 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new Error("Options de requête Firestore invalides.");
   }
-  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken", "pagination"]);
+  if (options.transaction !== undefined && (typeof options.transaction !== "string" || !options.transaction || options.transaction.length > 4096)) {
+    throw new Error("Jeton de transaction Firestore invalide.");
+  }
+  if (options.allDescendants !== undefined && options.allDescendants !== true) {
+    throw new Error("Option de collection group Firestore invalide.");
+  }
+  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken", "pagination", "transaction", "allDescendants"]);
   if (Object.keys(options).some(key => !supportedOptions.has(key))) {
     throw new Error("Option de requête Firestore non prise en charge.");
   }
-  const structuredQuery = { from: [{ collectionId: segments[segments.length - 1] }] };
+  const structuredQuery = { from: [{ collectionId: segments[segments.length - 1], ...(options.allDescendants ? { allDescendants: true } : {}) }] };
   if (options.where !== undefined) {
     const operators = ["EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "ARRAY_CONTAINS", "IN", "ARRAY_CONTAINS_ANY", "NOT_EQUAL", "NOT_IN"];
     const validFilter = where => {
@@ -505,7 +532,7 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify({ structuredQuery })
+    body: JSON.stringify({ structuredQuery, ...(options.transaction ? { transaction: options.transaction } : {}) })
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
