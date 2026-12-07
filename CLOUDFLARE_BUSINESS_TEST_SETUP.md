@@ -1,35 +1,68 @@
 # COMPTIVA — Worker métier Cloudflare TEST isolé
 
-## Ce changement
+## État du portage
 
-Les données commerciales restent dans Firestore : **une base D1 métier distincte n'est pas nécessaire pour cette migration**. La base D1 `comptiva-ads` reste réservée à l'API publicitaire existante et n'est jamais réutilisée ici.
+Le Worker métier TEST est un point d'entrée séparé de l'API publique actuelle. Il utilise exclusivement Firestore du projet Firebase `comptiva-test` pour les données commerciales.
 
-- Ajoute un point d'entrée Worker métier séparé de l'API publique actuelle.
-- Utilise exclusivement le projet Firebase `comptiva-test`.
-- N'a aucun binding D1 : la base `comptiva-ads` de l'API publique n'est jamais réutilisée.
-- Refuse les appels provenant du domaine public de production.
-- Expose les opérations déjà portées et testées :
-  - soumission et validation manuelle des demandes de paiement, avec activation d'abonnement atomique et audit Créateur ;
-  - présence vendeur ;
-  - démarrage de l'essai de 14 jours côté serveur ;
-  - attribution/retrait du droit multi-magasins par le Créateur avec journal d'audit ;
-  - catalogue de vente ;
-  - dettes ouvertes ;
-  - transferts entrants ;
-  - produits disponibles pour préparer un transfert (patron uniquement).
-- Exige le secret Cloudflare `FIREBASE_SERVICE_ACCOUNT_JSON`, qui doit être créé dans l'environnement TEST uniquement. Ne jamais le committer ni le communiquer dans le chat.
+- Fichier d'entrée : `cloudflare-business-worker-test.mjs`.
+- Configuration : `wrangler.business-test.toml`.
+- Nom Worker prévu : `comptiva-business-test`.
+- Aucun binding D1 : la base `comptiva-ads` reste réservée à l'API publicitaire existante.
+- Le Worker refuse les configurations autres que `COMPTIVA_ENVIRONMENT=test` et `FIREBASE_PROJECT_ID=comptiva-test`.
+- L'origine publique de production est refusée ; `COMPTIVA_ALLOWED_ORIGIN` doit désigner l'origine du front de test.
+- Le contrôle automatisé du Worker expose 29 opérations activées, dont le déclencheur quotidien des rappels.
 
-## Configuration Cloudflare requise avant déploiement TEST
+### Opérations portées dans le Worker TEST
 
-1. Créer un Worker nommé `comptiva-business-test` depuis `wrangler.business-test.toml`.
+1. Catalogue de vente.
+2. Dettes ouvertes.
+3. Transferts entrants.
+4. Produits disponibles pour préparer un transfert.
+5. Présence vendeur.
+6. Soumission d'une demande de paiement commerçant.
+7. Validation manuelle d'une demande de paiement et activation contrôlée.
+8. Démarrage serveur de l'essai de 14 jours.
+9. Attribution/retrait du droit multi-magasins par le Créateur.
+10. Liste des demandes de paiement.
+11. Envoi d'un message au support.
+12. Liste des tickets support.
+13. Lecture d'une conversation support.
+14. Lecture des tâches patron-vendeur du vendeur.
+15. Création d'une tâche patron-vendeur.
+16. Création d'une commande fournisseur.
+17. Transition d'une commande fournisseur.
+18. Réception d'une commande fournisseur.
+19. Création d'un transfert de stock.
+20. Expédition d'un transfert de stock.
+21. Réception d'un transfert de stock.
+22. Enregistrement d'une vente et mouvement de stock associé.
+23. Transition d'une tâche patron-vendeur.
+24. Tableau de bord patron multi-magasins.
+25. Création d'un magasin dans une organisation.
+26. Enregistrement d'un paiement de dette partagée entre magasins.
+27. Traitement planifié des rappels d'abonnement.
+28. Prévisualisation de migration des données historiques.
+29. Exécution contrôlée et reprenable de la migration historique.
+
+Le portage du code et les tests automatisés ne signifient pas que chaque opération a déjà été validée sur le vrai projet Firebase TEST. Les remboursements ne sont pas déclarés migrés dans cette liste.
+
+## Vérifications automatisées
+
+Le dernier workflow connu a validé 115 tests avec 0 échec. Les tests couvrent notamment l'isolation TEST, les routes, les contrôles d'accès simulés, les transactions/idempotences et le déclencheur planifié. L'audit des dépendances du dossier Firebase Functions était à 0 vulnérabilité ; l'audit du projet racine signalait encore 24 alertes (7 hautes, 16 modérées, 1 basse).
+
+**À ne pas confondre :** ces résultats CI ne remplacent pas une validation intégrée contre le vrai projet Firebase `comptiva-test`.
+
+## Configuration Cloudflare requise avant tout déploiement TEST
+
+1. Créer/configurer uniquement le Worker `comptiva-business-test` avec `wrangler.business-test.toml`.
 2. Ajouter le secret `FIREBASE_SERVICE_ACCOUNT_JSON` depuis un compte de service dédié au projet Firebase TEST, avec les permissions minimales nécessaires.
 3. Ajouter `FIREBASE_CURSOR_SECRET` (au moins 32 caractères aléatoires), uniquement dans les secrets du Worker TEST.
-4. Définir `COMPTIVA_ALLOWED_ORIGIN` sur l'origine de test réelle du front de test. Ne pas utiliser le domaine GitHub Pages de production.
+4. Définir `COMPTIVA_ALLOWED_ORIGIN` sur l'origine réelle du front de test ; ne pas utiliser le domaine GitHub Pages de production.
 5. Vérifier que le compte de service appartient bien au projet `comptiva-test`.
-6. Déployer uniquement ce fichier Wrangler TEST après validation de la configuration.
+6. Avant tout déploiement, vérifier les secrets et les permissions, puis exécuter les essais d'intégration sur des données de test isolées.
 
-## Limites fonctionnelles assumées
+Ne jamais committer ces secrets ni les communiquer dans le chat. Aucun déploiement n'est effectué par cette documentation.
 
-Les routes TEST de demande et de validation manuelle de paiement, la présence vendeur, le démarrage de l'essai et le droit multi-magasins sont portés et couverts par les tests automatisés. Elles ne sont pas encore validées contre le vrai projet Firebase TEST. Les ventes, remboursements, écritures de stock, commandes, droits multi-magasins, migration historique et rappels planifiés restent fermés jusqu'au portage de leurs transactions, contrôles d'accès, idempotence et tests négatifs.
+## Protection de la production
 
-Le Worker de production `cloudflare-worker.js`, son fichier `wrangler.toml`, sa base D1 et la branche `main` ne sont pas modifiés.
+Le Worker de production `cloudflare-worker.js`, son fichier `wrangler.toml`, sa base D1, la branche `main` et les données Firestore de production ne sont pas modifiés par ce portage TEST. Aucun merge, déploiement ou publication ne doit être effectué sans autorisation explicite.
