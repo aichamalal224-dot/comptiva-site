@@ -20,7 +20,7 @@ test("seller cannot complete before in-progress and must be assigned",async()=>{
  const y=harness({actor:{uid:"other-seller",ownerUid:"owner-1",role:"seller"}});assert.equal((await y.h(req(),env)).status,403);
 });
 test("owner may cancel an open task only with a reason",async()=>{
- const owner={uid:"owner-1",ownerUid:"owner-1",role:"owner"};
+ const owner={uid:"seller-1",ownerUid:"seller-1",role:"owner"};
  const x=harness({actor:owner});const res=await x.h(req({...body,status:"cancelled",reason:"Annulation demandée"}),env);assert.equal(res.status,200);assert.equal(x.writes[2].fields.cancellationReason.stringValue,"Annulation demandée");
  assert.equal((await x.h(req({...body,status:"cancelled",reason:""}),env)).status,400);
 });
