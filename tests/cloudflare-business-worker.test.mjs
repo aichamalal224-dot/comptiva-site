@@ -79,7 +79,8 @@ test("support and payment-list routes are mounted but require verified Firebase 
     ["https://worker.test/api/orders/patron-task?orgId=org-1&storeId=store-1", "POST"],
     ["https://worker.test/api/orders/supplier?orgId=org-1&storeId=store-1", "POST"],
     ["https://worker.test/api/orders/supplier/transition?orgId=org-1&storeId=store-1", "POST"],
-    ["https://worker.test/api/support/messages", "POST"]
+    ["https://worker.test/api/support/messages", "POST"],
+    ["https://worker.test/api/organizations/store/create", "POST"]
   ];
   for (const [url, method] of cases) {
     const response = await worker.fetch(new Request(url, {
