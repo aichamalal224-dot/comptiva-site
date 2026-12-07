@@ -25,7 +25,7 @@ test("test Worker health is explicit and never exposes production origin", async
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store"
   ]);
 });
 
@@ -80,13 +80,14 @@ test("support and payment-list routes are mounted but require verified Firebase 
     ["https://worker.test/api/orders/supplier?orgId=org-1&storeId=store-1", "POST"],
     ["https://worker.test/api/orders/supplier/transition?orgId=org-1&storeId=store-1", "POST"],
     ["https://worker.test/api/support/messages", "POST"],
-    ["https://worker.test/api/organizations/store/create", "POST"]
+    ["https://worker.test/api/organizations/store/create", "POST"],
+    ["https://worker.test/api/dashboard/patron?orgId=org-1", "GET"]
   ];
   for (const [url, method] of cases) {
     const response = await worker.fetch(new Request(url, {
       method,
       headers: { ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
-      ...(method === "POST" ? { body: JSON.stringify(url.includes("patron-task") ? { orderId:"order-1", idempotencyKey:"idem-1", assignedSellerUid:"seller-1", title:"Préparer la commande" } : url.includes("/api/orders/supplier/transition") ? { orderId:"order-2", transitionId:"transition-1", idempotencyKey:"idem-3", status:"supplier_accepted" } : url.includes("/api/orders/supplier") ? { orderId:"order-2", idempotencyKey:"idem-2", supplierName:"Fournisseur", lines:[{productId:"product-1",quantity:2,unitCost:1000}] } : { body: "Test", subject: "Aide", category: "Compte" }) } : {})
+      ...(method === "POST" ? { body: JSON.stringify(url.includes("patron-task") ? { orderId:"order-1", idempotencyKey:"idem-1", assignedSellerUid:"seller-1", title:"Préparer la commande" } : url.includes("/api/orders/supplier/transition") ? { orderId:"order-2", transitionId:"transition-1", idempotencyKey:"idem-3", status:"supplier_accepted" } : url.includes("/api/orders/supplier") ? { orderId:"order-2", idempotencyKey:"idem-2", supplierName:"Fournisseur", lines:[{productId:"product-1",quantity:2,unitCost:1000}] } : url.includes("/api/organizations/store/create") ? { orgId:"org-1", name:"Deuxième magasin" } : { body: "Test", subject: "Aide", category: "Compte" }) } : {})
     }), env);
     assert.equal(response.status, 401, url);
   }
