@@ -71,10 +71,10 @@ jobs:
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v4
-      - name: Installer Node.js 24.12 ou supérieur
+      - name: Installer Node.js 22 (version requise par Cloud Functions)
         uses: actions/setup-node@v4
         with:
-          node-version: '24.12.0'
+          node-version: '22'
       - name: Analyser les dépendances résolues sans modifier le dépôt
         shell: bash
         run: |
@@ -84,6 +84,16 @@ jobs:
             (
               cd "${directory}"
               npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+              npm audit fix --dry-run --json > /tmp/comptiva-npm-audit-fix.json || true
+              node -e '
+                const plan = require("/tmp/comptiva-npm-audit-fix.json");
+                console.log("Dry-run remediation plan:", JSON.stringify({
+                  added: plan.added,
+                  removed: plan.removed,
+                  changed: plan.changed,
+                  auditCounts: plan.audit && plan.audit.metadata && plan.audit.metadata.vulnerabilities
+                }));
+              '
               npm audit --json > /tmp/comptiva-npm-audit.json || true
               node -e '
                 const report = require("/tmp/comptiva-npm-audit.json");
@@ -95,6 +105,7 @@ jobs:
                     severity: item.severity,
                     direct: item.isDirect,
                     range: item.range,
+                    via: item.via,
                     fixAvailable: item.fixAvailable
                   }));
                 }
