@@ -38,14 +38,23 @@ export function createComptivaSharedDebtPaymentHandler(deps={}) {
   let tx=null,committed=false;
   try {
    tx=await begin(env);
-   const [debtDoc,paymentDoc,idemDoc,history]=await Promise.all([
-    get(env,debtPath,tx),get(env,paymentPath,tx),get(env,idemPath,tx),
-    query(env,"payments",{where:[
-      {fieldPath:"organizationId",op:"EQUAL",value:s(orgId)},
-      {fieldPath:"debtId",op:"EQUAL",value:s(debtId)}
-    ],limit:100,transaction:tx,allDescendants:true})
+   const [debtDoc,paymentDoc,idemDoc]=await Promise.all([
+    get(env,debtPath,tx),get(env,paymentPath,tx),get(env,idemPath,tx)
    ]);
    if(!debtDoc)return json({error:"Dette introuvable dans le magasin d’origine."},404);
+   // Parcourir tout l'historique dans la même transaction : ne jamais tronquer
+   // le calcul du solde après les 100 premiers paiements.
+   const history=[];
+   let pageToken=null;
+   do {
+    const page=await query(env,"payments",{where:[
+      {fieldPath:"organizationId",op:"EQUAL",value:s(orgId)},
+      {fieldPath:"debtId",op:"EQUAL",value:s(debtId)}
+    ],limit:100,transaction:tx,allDescendants:true,pagination:true,...(pageToken?{pageToken}:{})});
+    if(!Array.isArray(page))return json({error:"Historique des remboursements illisible. Vérification nécessaire."},409);
+    history.push(...page);
+    pageToken=page.nextPageToken||null;
+   } while(pageToken);
    const debt=decode(debtDoc),prior=decode(paymentDoc),idem=decode(idemDoc);
    if(paymentDoc||idemDoc){
     const same=!!prior&&!!idem&&idem.paymentId===paymentId&&idem.debtId===debtId&&idem.debtStoreId===debtStoreId&&
@@ -57,9 +66,6 @@ export function createComptivaSharedDebtPaymentHandler(deps={}) {
    }
    if(!debt||debt.organizationId!==orgId||debt.storeId!==debtStoreId||!safeId(debt.clientId)||!positiveInt(debt.amount))
     return json({error:"Dette invalide."},409);
-   // A bounded transaction must never compute a partial balance. At the cap,
-   // refuse safely and require a controlled reconciliation rather than overpay.
-   if(history.length>=100)return json({error:"Historique trop volumineux pour un calcul sûr. Vérification nécessaire."},409);
    const seenIds=new Set(),seenKeys=new Set();let paid=0;
    for(const doc of history){
     const p=decode(doc),path=typeof doc.name==="string"?doc.name.split("/documents/")[1].split("/"):[],priorStoreId=path.length===6&&path[0]==="organizations"&&path[2]==="stores"&&path[4]==="payments"?path[3]:"";
