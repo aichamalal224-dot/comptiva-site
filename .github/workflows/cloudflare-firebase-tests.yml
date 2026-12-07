@@ -92,9 +92,25 @@ jobs:
           cd "${AUDIT_DIRECTORY}"
           echo "=== AUDIT: ${AUDIT_DIRECTORY} / Node $(node --version) ==="
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm audit fix --dry-run > /tmp/comptiva-npm-audit-fix.txt 2>&1 || true
+          npm audit fix --dry-run --json > /tmp/comptiva-npm-audit-fix.json 2>&1 || true
           echo "=== PLAN DE CORRECTION À BLANC (aucun changement appliqué) ==="
-          sed -n '1,160p' /tmp/comptiva-npm-audit-fix.txt
+          node -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync("/tmp/comptiva-npm-audit-fix.json", "utf8");
+            try {
+              const plan = JSON.parse(raw);
+              console.log(JSON.stringify({
+                added: plan.added,
+                removed: plan.removed,
+                changed: plan.changed,
+                audited: plan.audited,
+                funding: plan.funding,
+                audit: plan.audit && plan.audit.metadata && plan.audit.metadata.vulnerabilities
+              }));
+            } catch {
+              console.log(raw.slice(0, 12000));
+            }
+          '
           npm audit --json > /tmp/comptiva-npm-audit.json || true
           node -e '
             const report = require("/tmp/comptiva-npm-audit.json");
@@ -107,7 +123,9 @@ jobs:
                 direct: item.isDirect,
                 range: item.range,
                 via: item.via,
-                fixAvailable: item.fixAvailable
+                fixAvailable: item.fixAvailable,
+                nodes: item.nodes,
+                effects: item.effects
               }));
             }
           '
