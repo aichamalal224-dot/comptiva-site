@@ -21,6 +21,7 @@ import { handleComptivaGetSellerPatronTasks } from "./cloudflare-patron-task-rea
 import { handleComptivaCreatePatronTask } from "./cloudflare-patron-task-write.mjs";
 import { handleComptivaCreateSupplierOrder } from "./cloudflare-supplier-order-create.mjs";
 import { handleComptivaTransitionSupplierOrder } from "./cloudflare-supplier-order-transition.mjs";
+import { handleComptivaReceiveSupplierOrder } from "./cloudflare-supplier-order-receive.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -88,7 +89,8 @@ export default {
       ["/api/orders/seller-tasks", handleComptivaGetSellerPatronTasks],
       ["/api/orders/patron-task", handleComptivaCreatePatronTask],
       ["/api/orders/supplier", handleComptivaCreateSupplierOrder],
-      ["/api/orders/supplier/transition", handleComptivaTransitionSupplierOrder]
+      ["/api/orders/supplier/transition", handleComptivaTransitionSupplierOrder],
+      ["/api/orders/supplier/receive", handleComptivaReceiveSupplierOrder]
     ]);
     const directHandler = directHandlers.get(url.pathname);
     if (directHandler) {
@@ -146,7 +148,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order"]
       }, 200, origin, allowedOrigin);
     }
 
