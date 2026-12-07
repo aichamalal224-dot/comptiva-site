@@ -19,7 +19,7 @@ test("dashboard paginates all transition events instead of truncating at 100",as
    if(path===root+"/members")return[];
    if(path===root+"/orders"&&options.where?.value?.stringValue==="patron_task")return[order];
    if(path===root+"/orders"&&options.where?.value?.stringValue==="supplier_order")return[];
-   if(path===orderPath+"/transitions"){
+   if(path===orderPath+"/order-1/transitions"){
     seen.push(options);
     return seen.length===1?Object.assign(events.slice(0,100),{nextPageToken:"transition-page-2"}):
      Object.assign(events.slice(100),{nextPageToken:null});
