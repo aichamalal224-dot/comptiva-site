@@ -61,7 +61,7 @@ jobs:
           - directory: "."
             node-version: "24.12.0"
           - directory: "functions"
-            node-version: "20"
+            node-version: "22"
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v4
