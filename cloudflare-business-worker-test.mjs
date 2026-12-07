@@ -61,10 +61,9 @@ function isolatedTestConfig(env) {
     env.FIREBASE_SERVICE_ACCOUNT_JSON.length > 0 &&
     typeof env.FIREBASE_CURSOR_SECRET === "string" &&
     env.FIREBASE_CURSOR_SECRET.length >= 32 &&
-    (!env.COMPTIVA_ALLOWED_ORIGIN || (
-      /^https:\/\//.test(env.COMPTIVA_ALLOWED_ORIGIN) &&
-      env.COMPTIVA_ALLOWED_ORIGIN !== PRODUCTION_ORIGIN
-    ));
+    typeof env.COMPTIVA_ALLOWED_ORIGIN === "string" &&
+    /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(env.COMPTIVA_ALLOWED_ORIGIN) &&
+    env.COMPTIVA_ALLOWED_ORIGIN !== PRODUCTION_ORIGIN;
 }
 
 export default {

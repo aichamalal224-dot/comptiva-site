@@ -40,6 +40,9 @@ test("Worker refuses missing secrets, production project IDs and non-test enviro
   for (const invalid of [
     { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: "" },
     { ...env, FIREBASE_CURSOR_SECRET: "" },
+    { ...env, COMPTIVA_ALLOWED_ORIGIN: "" },
+    { ...env, COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-test.example/path" },
+    { ...env, COMPTIVA_ALLOWED_ORIGIN: "https://aichamalal224-dot.github.io" },
     { ...env, FIREBASE_PROJECT_ID: "comptiva-6c3cb" },
     { ...env, COMPTIVA_ENVIRONMENT: "production" }
   ]) {
