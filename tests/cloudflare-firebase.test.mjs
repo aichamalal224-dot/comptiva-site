@@ -47,7 +47,7 @@ test("Firestore REST: refuse les chemins non document et les méthodes non autor
     method: "PATCH", body: { status: "active" }, updateMask: ["status;deleteAll"]
   }), /Masque de mise à jour Firestore/);
   await assert.rejects(() => firestoreDocumentRequest({}, "users/merchant/doc/item", {
-    method: "PATCH", body: { settings: { name: "Boutique" } }, updateMask: ["settings.name"]
+    method: "PATCH", body: { fields: { settings: { mapValue: { fields: { name: { stringValue: "Boutique" } } } } }, updateMask: ["settings.name"]
   }), /Secret Firestore/);
 });
 
@@ -78,13 +78,13 @@ test("Firestore REST PATCH: signe le compte de service et transmet un masque cib
   try {
     const result = await firestoreDocumentRequest(env, "organizations/org-1", {
       method: "PATCH",
-      body: { settings: { name: "Boutique test" } },
+      body: { fields: { settings: { mapValue: { fields: { name: { stringValue: "Boutique test" } } } } } },
       updateMask: ["settings.name"]
     });
     assert.match(firestoreRequest.url, /updateMask\.fieldPaths=settings\.name/);
     assert.equal(firestoreRequest.options.method, "PATCH");
     assert.equal(firestoreRequest.options.headers.Authorization, "Bearer test-access-token");
-    assert.deepEqual(JSON.parse(firestoreRequest.options.body), { settings: { name: "Boutique test" } });
+    assert.deepEqual(JSON.parse(firestoreRequest.options.body), { fields: { settings: { mapValue: { fields: { name: { stringValue: "Boutique test" } } } } } });
     assert.match(result.name, /organizations\/org-1$/);
   } finally {
     globalThis.fetch = originalFetch;
