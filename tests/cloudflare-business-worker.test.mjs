@@ -95,3 +95,11 @@ test("support and payment-list routes are mounted but require verified Firebase 
     assert.equal(response.status, 401, url);
   }
 });
+
+test("le déclencheur quotidien existe et refuse toute configuration hors TEST", async () => {
+  assert.equal(typeof worker.scheduled, "function");
+  await assert.rejects(
+    () => worker.scheduled({}, { ...env, FIREBASE_PROJECT_ID: "comptiva-production" }, { waitUntil() {} }),
+    /Worker métier TEST non configuré/
+  );
+});
