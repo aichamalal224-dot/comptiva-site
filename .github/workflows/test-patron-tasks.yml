@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "comptiva/**"
+      - "test/cloudflare-business-worker-isolated"
     paths:
       - "functions/**"
       - "tests/patron-tasks.integration.test.js"
