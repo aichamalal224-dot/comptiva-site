@@ -11,10 +11,12 @@ Le Worker métier TEST est un point d'entrée séparé de l'API publique actuell
 - Le Worker refuse les configurations autres que `COMPTIVA_ENVIRONMENT=test` et `FIREBASE_PROJECT_ID=comptiva-test`.
 - Le compte de service JSON est analysé au démarrage : `type=service_account`, `project_id=comptiva-test`, adresse de compte de service valide et clé privée PEM requise. Un compte de service de production ou un JSON mal formé provoque un refus de service.
 - L'origine publique de production est refusée ; `COMPTIVA_ALLOWED_ORIGIN` doit désigner l'origine HTTPS du front de test.
-- Le contrôle automatisé du Worker expose 29 opérations activées, dont le déclencheur quotidien des rappels.
+- Inventaire de référence : 29 fonctions Firebase au total ; la PR Worker porte actuellement 18/29 fonctions et déclare 21 points d'accès HTTP dans `/health`. Les points d'accès ne sont pas équivalents au nombre de fonctions Firebase.
+- Le contrôle de déploiement vérifie exactement les 21 points d'accès actuellement déclarés. Il ne présente pas les 29 fonctions comme déjà migrées.
 
 ### Opérations portées dans le Worker TEST
 
+Les 21 points d'accès actuellement déclarés sont :
 1. Catalogue de vente.
 2. Dettes ouvertes.
 3. Transferts entrants.
@@ -36,14 +38,8 @@ Le Worker métier TEST est un point d'entrée séparé de l'API publique actuell
 19. Création d'un transfert de stock.
 20. Expédition d'un transfert de stock.
 21. Réception d'un transfert de stock.
-22. Enregistrement d'une vente et mouvement de stock associé.
-23. Transition d'une tâche patron-vendeur.
-24. Tableau de bord patron multi-magasins.
-25. Création d'un magasin dans une organisation.
-26. Enregistrement d'un paiement de dette partagée entre magasins.
-27. Traitement planifié des rappels d'abonnement.
-28. Prévisualisation de migration des données historiques.
-29. Exécution contrôlée et reprenable de la migration historique.
+
+Les fonctions non encore portées restent désactivées : enregistrement de vente, transition de tâche patron-vendeur, tableau de bord patron multi-magasins, création de magasin, paiement de dette partagée, rappels planifiés et migration historique (prévisualisation et exécution).
 
 Le portage du code et les tests automatisés ne signifient pas que chaque opération a déjà été validée sur le vrai projet Firebase TEST. Les remboursements ne sont pas déclarés migrés dans cette liste.
 
@@ -64,7 +60,7 @@ Secrets GitHub Actions requis :
 Variable GitHub Actions requise :
 - `COMPTIVA_TEST_ALLOWED_ORIGIN` : origine HTTPS du frontend TEST, jamais le domaine GitHub Pages public.
 
-Le workflow manuel crée d'abord le Worker (nécessaire avant l'ajout de secrets), configure ensuite les trois secrets du Worker, puis vérifie réellement `/health` et exige `environment=test` ainsi que les 29 opérations déclarées. Le workflow de tests réutilise ce secret pour l'intégration directe Firestore ; les deux noms sont acceptés pour éviter une nouvelle saisie si l'ancien secret existe déjà.
+Le workflow manuel crée d'abord le Worker (nécessaire avant l'ajout de secrets), configure ensuite les trois secrets du Worker, puis vérifie réellement `/health` et exige `environment=test` ainsi que les 21 points d'accès actuellement déclarés. Le workflow de tests réutilise ce secret pour l'intégration directe Firestore ; les deux noms sont acceptés pour éviter une nouvelle saisie si l'ancien secret existe déjà.
 
 Ne jamais committer ces secrets ni les communiquer dans le chat. Déclencher le workflow uniquement depuis `test/cloudflare-firebase-foundation`. Le workflow de déploiement de l'API publique reste indépendant et n'est pas utilisé pour le Worker TEST.
 
