@@ -56,6 +56,8 @@ test("Creator manual confirmation atomically activates subscription and audits p
   const subscription = writes.find(write => write.path === "merchantSubscriptions/merchant-1");
   assert.deepEqual(subscription.deleteFields, ["trialStart", "trialEnd"]);
   assert.equal(subscription.fields.paidUntil.timestampValue, "2027-01-06T10:00:00.000Z");
+  assert.equal(subscription.fields.lastPaymentConfirmedBy.stringValue, "creator-1");
+  assert.ok(subscription.transforms.some(transform => transform.fieldPath === "lastPaymentConfirmedAt" && transform.setToServerValue === "REQUEST_TIME"));
   const paymentRequest = writes.find(write => write.path === "merchantPaymentRequests/request-1");
   assert.equal(paymentRequest.fields.paymentConfirmed.booleanValue, true);
   assert.equal(paymentRequest.fields.confirmationMode.stringValue, "manual_creator");
