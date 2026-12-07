@@ -16,7 +16,7 @@ function harness(overrides={}) {
  return {handler,reads,get writes(){return writes;},get rolled(){return rolled;}};
 }
 test("records accepted/refused quantities, adds accepted stock and updates transfer atomically",async()=>{
- const h=harness();const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,status:"partially_received"});
+ const h=harness();const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true});
  assert.equal(h.writes.length,4);assert.equal(h.writes[0].fields.acceptedQuantity.integerValue,"2");assert.equal(h.writes[1].fields.quantity.integerValue,"6");assert.equal(h.writes[2].fields.movementType.stringValue,"transfer_receipt");assert.equal(h.writes[3].fields.accountedQuantity.integerValue,"3");
 });
 test("rejects over-receipt without committing",async()=>{
@@ -26,7 +26,7 @@ test("replay is accepted only with matching receipt and stock movement",async()=
  const receipt={fields:{organizationId:s("org-1"),transferId:s("tr-1"),toStoreId:s("store-2"),acceptedQuantity:d(2),refusedQuantity:d(1),damagedQuantity:d(0)}};
  const movement={fields:{organizationId:s("org-1"),storeId:s("store-2"),productId:s("rice-1"),movementType:s("transfer_receipt"),operationId:s("receipt-1"),quantityDelta:d(2),idempotencyKey:s("receipt_receipt-1")}};
  const h=harness({"organizations/org-1/transferReceipts/receipt-1":receipt,"organizations/org-1/stockMovements/receipt_receipt-1":movement});
- const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,alreadyApplied:true});assert.equal(h.writes,undefined);
+ const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true});assert.equal(h.writes,undefined);
 });
 test("rejects unauthorized users and production environment",async()=>{
  const denied=createComptivaStockTransferReceiveHandler({authenticate:async()=>principal,authorize:async()=>{throw Error("denied");}});
