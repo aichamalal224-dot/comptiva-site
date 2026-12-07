@@ -436,11 +436,14 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   if (options.transaction !== undefined && (typeof options.transaction !== "string" || !options.transaction || options.transaction.length > 4096)) {
     throw new Error("Jeton de transaction Firestore invalide.");
   }
-  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken", "pagination", "transaction"]);
+  if (options.allDescendants !== undefined && options.allDescendants !== true) {
+    throw new Error("Option de collection group Firestore invalide.");
+  }
+  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken", "pagination", "transaction", "allDescendants"]);
   if (Object.keys(options).some(key => !supportedOptions.has(key))) {
     throw new Error("Option de requête Firestore non prise en charge.");
   }
-  const structuredQuery = { from: [{ collectionId: segments[segments.length - 1] }] };
+  const structuredQuery = { from: [{ collectionId: segments[segments.length - 1], ...(options.allDescendants ? { allDescendants: true } : {}) }] };
   if (options.where !== undefined) {
     const operators = ["EQUAL", "LESS_THAN", "LESS_THAN_OR_EQUAL", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", "ARRAY_CONTAINS", "IN", "ARRAY_CONTAINS_ANY", "NOT_EQUAL", "NOT_IN"];
     const validFilter = where => {
