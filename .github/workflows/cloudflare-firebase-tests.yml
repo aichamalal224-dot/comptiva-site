@@ -7,6 +7,8 @@ on:
       - "cloudflare-*.mjs"
       - "tests/cloudflare-*.mjs"
       - "cloudflare-business-worker-test.mjs"
+      - "package.json"
+      - "functions/package.json"
       - ".github/workflows/cloudflare-firebase-tests.yml"
   pull_request:
     branches: [main, test/cloudflare-firebase-foundation]
