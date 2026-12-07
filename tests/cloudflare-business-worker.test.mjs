@@ -43,6 +43,7 @@ test("Worker refuses missing secrets, production project IDs and non-test enviro
     { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({ ...JSON.parse(secret), project_id: "comptiva-6c3cb" }) },
     { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({ ...JSON.parse(secret), type: "authorized_user" }) },
     { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({ ...JSON.parse(secret), client_email: "not-an-email" }) },
+    { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({ ...JSON.parse(secret), client_email: "prod-worker@comptiva-6c3cb.iam.gserviceaccount.com" }) },
     { ...env, FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({ ...JSON.parse(secret), private_key: "" }) },
     { ...env, FIREBASE_CURSOR_SECRET: "" },
     { ...env, COMPTIVA_ALLOWED_ORIGIN: "" },
