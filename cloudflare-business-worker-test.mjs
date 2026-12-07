@@ -25,6 +25,7 @@ import { handleComptivaReceiveSupplierOrder } from "./cloudflare-supplier-order-
 import { handleComptivaCreateStockTransfer } from "./cloudflare-stock-transfer-create.mjs";
 import { handleComptivaDispatchStockTransfer } from "./cloudflare-stock-transfer-dispatch.mjs";
 import { handleComptivaReceiveStockTransfer } from "./cloudflare-stock-transfer-receive.mjs";
+import { handleComptivaRecordSale } from "./cloudflare-sale-record.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -96,7 +97,8 @@ export default {
       ["/api/orders/supplier/receive", handleComptivaReceiveSupplierOrder],
       ["/api/transfers/create", handleComptivaCreateStockTransfer],
       ["/api/transfers/dispatch", handleComptivaDispatchStockTransfer],
-      ["/api/transfers/receive", handleComptivaReceiveStockTransfer]
+      ["/api/transfers/receive", handleComptivaReceiveStockTransfer],
+      ["/api/sales/record", handleComptivaRecordSale]
     ]);
     const directHandler = directHandlers.get(url.pathname);
     if (directHandler) {
@@ -154,7 +156,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale"]
       }, 200, origin, allowedOrigin);
     }
 
