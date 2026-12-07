@@ -19,6 +19,14 @@ test("rejects insufficient stock without committing",async()=>{
  const h=createComptivaStockTransferDispatchHandler({authenticate:async()=>principal,authorize:async()=>({uid:"owner-1",role:"owner"}),begin:async()=>"tx",getTx:async(_e,p)=>reads[p],commit:async()=>{throw Error("must not commit");},rollback:async()=>{}});
  assert.equal((await h(req(),env)).status,409);
 });
+test("idempotent replay rolls back its read-only Firestore transaction",async()=>{
+ const inTransit={fields:{...transfer.fields,status:s("in_transit")}};
+ const movement={fields:{organizationId:s("org-1"),storeId:s("store-1"),productId:s("rice-1"),movementType:s("transfer_dispatch"),operationId:s("transfer-1"),quantityDelta:d(-3),idempotencyKey:s("dispatch_idem-1")}};
+ const reads={"organizations/org-1/transfers/transfer-1":inTransit,"organizations/org-1/stores/store-1/products/rice-1":product,"organizations/org-1/stockMovements/dispatch_transfer-1":movement};
+ let rolled=false;
+ const h=createComptivaStockTransferDispatchHandler({authenticate:async()=>principal,authorize:async()=>({uid:"owner-1",role:"owner"}),begin:async()=>"tx",getTx:async(_e,p)=>reads[p],commit:async()=>{throw Error("replay must not commit");},rollback:async()=>{rolled=true;}});
+ const res=await h(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,status:"in_transit",alreadyApplied:true});assert.equal(rolled,true);
+});
 test("rejects non-owner and production environment",async()=>{
  const denied=createComptivaStockTransferDispatchHandler({authenticate:async()=>principal,authorize:async()=>({uid:"owner-1",role:"seller"})});
  assert.equal((await denied(req(),env)).status,403);
