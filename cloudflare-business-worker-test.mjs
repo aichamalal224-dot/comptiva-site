@@ -54,12 +54,18 @@ function response(data, status, origin, allowedOrigin) {
 }
 
 function isolatedTestConfig(env) {
-  return !!env &&
-    env.COMPTIVA_ENVIRONMENT === "test" &&
-    env.FIREBASE_PROJECT_ID === "comptiva-test" &&
-    typeof env.FIREBASE_SERVICE_ACCOUNT_JSON === "string" &&
-    env.FIREBASE_SERVICE_ACCOUNT_JSON.length > 0 &&
-    typeof env.FIREBASE_CURSOR_SECRET === "string" &&
+  if (!env || env.COMPTIVA_ENVIRONMENT !== "test" || env.FIREBASE_PROJECT_ID !== "comptiva-test" ||
+      typeof env.FIREBASE_SERVICE_ACCOUNT_JSON !== "string" || !env.FIREBASE_SERVICE_ACCOUNT_JSON) return false;
+  let serviceAccount;
+  try { serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON); }
+  catch (_) { return false; }
+  if (!serviceAccount || serviceAccount.type !== "service_account" ||
+      serviceAccount.project_id !== "comptiva-test" ||
+      typeof serviceAccount.client_email !== "string" ||
+      !/^[^\\s@]+@[^\\s@]+$/.test(serviceAccount.client_email) ||
+      typeof serviceAccount.private_key !== "string" ||
+      !serviceAccount.private_key.includes("BEGIN PRIVATE KEY")) return false;
+  return typeof env.FIREBASE_CURSOR_SECRET === "string" &&
     env.FIREBASE_CURSOR_SECRET.length >= 32 &&
     typeof env.COMPTIVA_ALLOWED_ORIGIN === "string" &&
     /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(env.COMPTIVA_ALLOWED_ORIGIN) &&
