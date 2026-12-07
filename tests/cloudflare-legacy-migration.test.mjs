@@ -5,7 +5,7 @@ import { createComptivaLegacyMigrationHandlers } from "../cloudflare-legacy-migr
 const env={COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"};
 const fields=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,typeof v==="string"?{stringValue:v}:typeof v==="number"?{integerValue:String(v)}:typeof v==="boolean"?{booleanValue:v}:{nullValue:null}]));
 const doc=(o,updateTime="2026-12-07T08:00:00.000000000Z")=>({fields:fields(o),updateTime});
-function request(body){return {json:async()=>body};}
+function request(body,method="POST"){const raw=JSON.stringify(body);return {method,text:async()=>raw};}
 
 test("prévisualisation read-only valide les tables cœur et ne copie rien",async()=>{
  const source={db:{clients:[],sales:[],debts:[]}};
@@ -96,4 +96,25 @@ test("refuse la copie si la source change entre prévisualisation et transaction
  assert.equal(response.status,409);
  assert.match(result.error,/source a changé/);
  assert.equal(commits,0);
+});
+
+test("migration endpoints reject non-POST requests and oversized bodies",async()=>{
+ const handlers=createComptivaLegacyMigrationHandlers();
+ assert.equal((await handlers.handlePreview(request({}, "GET"),env)).status,405);
+ assert.equal((await handlers.handleMigrate(request({confirm:true}, "GET"),env)).status,405);
+ const oversized={method:"POST",text:async()=>" ".repeat(8193)};
+ assert.equal((await handlers.handlePreview(oversized,env)).status,413);
+ assert.equal((await handlers.handleMigrate(oversized,env)).status,413);
+});
+
+test("migration endpoints block the Creator account before reading merchant data",async()=>{
+ let reads=0;
+ const handlers=createComptivaLegacyMigrationHandlers({
+  authenticate:async()=>({uid:"7w8Sc6k8pSahL4vhEgIu8BZ2UCs2",claims:{sub:"7w8Sc6k8pSahL4vhEgIu8BZ2UCs2"}}),
+  read:async()=>{reads++;return null;}
+ });
+ const body={orgId:"org-1",storeId:"store-1"};
+ assert.equal((await handlers.handlePreview(request(body),env)).status,403);
+ assert.equal((await handlers.handleMigrate(request({...body,confirm:true}),env)).status,403);
+ assert.equal(reads,0);
 });

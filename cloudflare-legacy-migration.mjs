@@ -139,11 +139,34 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
   const commit=deps.commit||commitFirestoreTransaction, rollback=deps.rollback||rollbackFirestoreTransaction;
   const now=deps.now||(()=>Date.now());
 
+  async function parsePostBody(request) {
+    if (request?.method !== "POST") throw Object.assign(new Error("Méthode non autorisée."), { status: 405 });
+    let raw;
+    try { raw = await request.text(); } catch (_) {
+      throw Object.assign(new Error("Format de demande invalide."), { status: 400 });
+    }
+    if (typeof raw !== "string" || raw.length > 8192) {
+      throw Object.assign(new Error("Demande trop volumineuse."), { status: 413 });
+    }
+    try {
+      const body = JSON.parse(raw);
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("invalid body");
+      return body;
+    } catch (_) {
+      throw Object.assign(new Error("Format de demande invalide."), { status: 400 });
+    }
+  }
+
   async function context(request,env,body) {
     if (env?.COMPTIVA_ENVIRONMENT!=="test"||env?.FIREBASE_PROJECT_ID!=="comptiva-test") throw Object.assign(new Error("Service TEST indisponible."),{status:503});
     if (!safeId(body?.orgId)||!safeId(body?.storeId)) throw Object.assign(new Error("Organisation ou magasin invalide."),{status:400});
     const principal=await auth(request,env.FIREBASE_PROJECT_ID), uid=principal?.uid;
     if (!safeId(uid)||principal?.claims?.sub!==uid) throw Object.assign(new Error("Authentification requise."),{status:401});
+    const email = typeof principal.claims.email === "string" ? principal.claims.email.trim().toLowerCase() : "";
+    if (uid === "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2" ||
+        (principal.claims.email_verified === true && email === "mamadoumalald214@gmail.com")) {
+      throw Object.assign(new Error("Le compte Créateur ne peut pas accéder à la migration commerçant."), { status: 403 });
+    }
     return {uid,orgId:body.orgId,storeId:body.storeId,principal};
   }
 
@@ -181,13 +204,13 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
   }
 
   async function handlePreview(request,env) {
-    let body;try{body=await request.json();}catch(_){return json({error:"Format de demande invalide."},400);}
+    let body;try{body=await parsePostBody(request);}catch(e){return json({error:e.message},e.status||400);}
     let ctx;try{ctx=await context(request,env,body);}catch(e){return json({error:e.message},e.status||401);}
     try{return json(await preview(env,ctx));}catch(e){return json({error:e.message||"Prévisualisation impossible."},e.status||500);}
   }
 
   async function handleMigrate(request,env) {
-    let body;try{body=await request.json();}catch(_){return json({error:"Format de demande invalide."},400);}
+    let body;try{body=await parsePostBody(request);}catch(e){return json({error:e.message},e.status||400);}
     if(body?.confirm!==true) return json({error:"Confirmez explicitement la migration."},400);
     let ctx;try{ctx=await context(request,env,body);}catch(e){return json({error:e.message},e.status||401);}
     const root="organizations/"+ctx.orgId, storePath=root+"/stores/"+ctx.storeId;
