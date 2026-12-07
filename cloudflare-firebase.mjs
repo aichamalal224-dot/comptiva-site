@@ -172,7 +172,7 @@ export async function firestoreDocumentRequest(env, documentPath, options = {}) 
         !Array.isArray(updateMask) || !updateMask.length ||
         updateMask.length > 50 ||
         updateMask.some(field => typeof field !== "string" ||
-          !/^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
+          !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field) ||
           !Object.prototype.hasOwnProperty.call(fields, field.split(".")[0])) ||
         new Set(updateMask).size !== updateMask.length) {
       throw new Error("Masque de mise à jour Firestore invalide.");
@@ -327,7 +327,7 @@ export async function commitFirestoreTransaction(env, transaction, operations) {
       const mask = operation.updateMask;
       const deleteFields = operation.deleteFields === undefined ? [] : operation.deleteFields;
       const validPath = field => typeof field === "string" &&
-        /^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field);
+        /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(field);
       if (!operation.fields || typeof operation.fields !== "object" || Array.isArray(operation.fields) ||
           !Array.isArray(mask) || !mask.length || mask.length > 50 ||
           !Array.isArray(deleteFields) || deleteFields.length > 10 ||
