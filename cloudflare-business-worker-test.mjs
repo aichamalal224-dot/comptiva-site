@@ -28,6 +28,7 @@ import { handleComptivaReceiveStockTransfer } from "./cloudflare-stock-transfer-
 import { handleComptivaRecordSale } from "./cloudflare-sale-record.mjs";
 import { handleComptivaTransitionPatronTask } from "./cloudflare-patron-task-transition.mjs";
 import { handleComptivaGetPatronDashboard } from "./cloudflare-patron-dashboard.mjs";
+import { handleComptivaCreateOrganizationStore } from "./cloudflare-organization-store-create.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -102,7 +103,8 @@ export default {
       ["/api/transfers/receive", handleComptivaReceiveStockTransfer],
       ["/api/sales/record", handleComptivaRecordSale],
       ["/api/orders/patron-task/transition", handleComptivaTransitionPatronTask],
-      ["/api/dashboard/patron", handleComptivaGetPatronDashboard]
+      ["/api/dashboard/patron", handleComptivaGetPatronDashboard],
+      ["/api/organizations/store/create", handleComptivaCreateOrganizationStore]
     ]);
     const directHandler = directHandlers.get(url.pathname);
     if (directHandler) {
@@ -160,7 +162,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store"]
       }, 200, origin, allowedOrigin);
     }
 
