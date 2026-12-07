@@ -44,6 +44,7 @@ on:
       - "tests/cloudflare-worker-config.test.js"
       - "tests/cloudflare-business-worker.test.mjs"
       - "package.json"
+      - "functions/package.json"
       - ".github/workflows/cloudflare-firebase-tests.yml"
 permissions:
   contents: read
