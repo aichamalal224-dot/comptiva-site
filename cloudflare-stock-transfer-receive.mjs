@@ -63,7 +63,7 @@ export function createComptivaStockTransferReceiveHandler(deps={}) {
     if(a>0){
      if(!movement||movement.organizationId!==orgId||movement.storeId!==current.toStoreId||movement.productId!==current.productId||movement.movementType!=="transfer_receipt"||movement.operationId!==idempotencyKey||movement.quantityDelta!==fromUnits(a)||movement.idempotencyKey!=="receipt_"+idempotencyKey)return json({error:"Réception enregistrée sans mouvement de stock conforme."},409);
     }else if(movement)return json({error:"Mouvement de stock inattendu pour cette réception."},409);
-    done=true;return json({ok:true});
+    return json({ok:true});
    }
    if(movement)return json({error:"Mouvement de stock déjà appliqué sans reçu correspondant."},409);
    if(product&& (product.organizationId!==orgId||product.storeId!==toStoreId||(product.productId&&product.productId!==current.productId)||!qtyOk(product.quantity)))return json({error:"Fiche produit destinataire invalide."},409);
