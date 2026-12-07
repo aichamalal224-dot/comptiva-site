@@ -28,7 +28,8 @@ export function createComptivaPatronDashboardHandler(deps={}) {
     rows(env,root+"/orders",{where:{fieldPath:"workflowType",op:"EQUAL",value:{stringValue:"supplier_order"}},limit:100}),
     read(env,"users/"+uid+"/comptivaData/main")
    ]);
-   const storeDocs=storePage.docs,memberDocs=memberPage.docs;\n   const legacyDb=legacy?.db,legacyDataDetected=!!(legacyDb&&typeof legacyDb==="object"&&["clients","sales","debts","payments","products","purchases","expenses"].some(k=>Array.isArray(legacyDb[k])&&legacyDb[k].length));
+   const storeDocs=storePage.docs,memberDocs=memberPage.docs;
+   const legacyDb=legacy?.db,legacyDataDetected=!!(legacyDb&&typeof legacyDb==="object"&&["clients","sales","debts","payments","products","purchases","expenses"].some(k=>Array.isArray(legacyDb[k])&&legacyDb[k].length));
    const sellers=memberDocs.map(d=>({id:idOf(d),data:decode(d)})).filter(x=>x.data?.role==="seller").map(x=>{const m=x.data,t=millis(m.lastSeenAt);return{uid:x.id,firstName:typeof m.firstName==="string"?m.firstName:"",lastName:typeof m.lastName==="string"?m.lastName:"",status:m.status||"unknown",storeIds:Array.isArray(m.storeIds)?m.storeIds.filter(safeId):[],online:m.status==="active"&&m.online===true&&t>0&&t<=Date.now()&&Date.now()-t<180000,lastSeenAt:iso(t)};});
    const stores=[];let metricsTruncated=false;
    for(const doc of storeDocs){const d=decode(doc);if(d?.status!=="active")continue;const storeId=idOf(doc),base=root+"/stores/"+storeId;
