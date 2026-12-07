@@ -30,6 +30,7 @@ import { handleComptivaTransitionPatronTask } from "./cloudflare-patron-task-tra
 import { handleComptivaGetPatronDashboard } from "./cloudflare-patron-dashboard.mjs";
 import { handleComptivaCreateOrganizationStore } from "./cloudflare-organization-store-create.mjs";
 import { handleComptivaRecordSharedDebtPayment } from "./cloudflare-shared-debt-payment.mjs";
+import { processComptivaSubscriptionReminders } from "./cloudflare-subscription-reminders.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -164,7 +165,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "test",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders"]
       }, 200, origin, allowedOrigin);
     }
 
