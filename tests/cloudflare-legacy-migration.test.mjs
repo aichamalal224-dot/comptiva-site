@@ -58,7 +58,8 @@ test("migration confirmée copie un lot et préserve la source",async()=>{
  assert.equal(result.sourcePreserved,true);
  assert.equal(operations.length,2);
  assert.equal(operations[0].path,"organizations/org-1/stores/store-1/clients/client-1");
- assert.equal(operations[0].type,"create");\n assert.equal(operations[0].fields.createdAt.timestampValue,"2026-12-01T10:00:00.000Z");
+ assert.equal(operations[0].type,"create");
+ assert.equal(operations[0].fields.createdAt.timestampValue,"2026-12-01T10:00:00.000Z");
  assert.equal(operations[1].path,"organizations/org-1/stores/store-1/migrationJobs/legacy-main-v1");
 });
 
