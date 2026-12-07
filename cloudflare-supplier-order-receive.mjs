@@ -92,7 +92,6 @@ export function createComptivaSupplierReceiptHandler(deps={}) {
         const order=decode(orderDoc)||{};
         if(receiptDoc&&idemDoc&&prior.organizationId===orgId&&prior.storeId===storeId&&prior.orderId===orderId&&
           priorIdem.orderId===orderId&&priorIdem.receiptId===receiptId&&same&&order.workflowType==="supplier_order"&&order.organizationId===orgId&&order.storeId===storeId){
-          done=true;
           return json({ok:true,status:order.status,receiptId,alreadyApplied:true});
         }
         return json({error:"Cette référence ou cette clé de réception a déjà servi pour une autre opération."},409);
