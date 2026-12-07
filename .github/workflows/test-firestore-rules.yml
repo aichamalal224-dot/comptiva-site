@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "comptiva/**"
+      - "test/cloudflare-business-worker-isolated"
   pull_request:
     branches:
       - main
