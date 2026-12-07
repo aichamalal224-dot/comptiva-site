@@ -4,7 +4,7 @@ import { createComptivaStockTransferReceiveHandler } from "../cloudflare-stock-t
 const env={COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"},principal={uid:"seller-1"};
 const body={transferId:"tr-1",idempotencyKey:"receipt-1",acceptedQuantity:2,refusedQuantity:1,damagedQuantity:0};
 const req=(b=body)=>new Request("https://worker.test/api/transfers/receive?orgId=org-1&toStoreId=store-2",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
-const s=stringValue=>({stringValue}),d=doubleValue=>({doubleValue}),i=integerValue=>({integerValue:String(integerValue)});
+const s=stringValue=>({stringValue}),d=doubleValue=>({doubleValue}),i=integerValue=>({integerValue:String(integerValue)}),n=v=>v?.doubleValue??Number(v?.integerValue);
 const transfer={fields:{id:s("tr-1"),organizationId:s("org-1"),fromStoreId:s("store-1"),toStoreId:s("store-2"),productId:s("rice-1"),quantity:d(5),accountedQuantity:d(0),acceptedQuantity:d(0),refusedQuantity:d(0),damagedQuantity:d(0),status:s("in_transit"),productSnapshot:{mapValue:{fields:{organizationId:s("org-1"),storeId:s("store-1"),productId:s("rice-1"),name:s("Riz"),salePrice:i(5000)}}}}};
 const product={fields:{organizationId:s("org-1"),storeId:s("store-2"),productId:s("rice-1"),quantity:d(4)}};
 function harness(overrides={}) {
@@ -17,7 +17,7 @@ function harness(overrides={}) {
 }
 test("records accepted/refused quantities, adds accepted stock and updates transfer atomically",async()=>{
  const h=harness();const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,status:"partially_received"});
- assert.equal(h.writes.length,4);assert.equal(h.writes[0].fields.acceptedQuantity.doubleValue,2);assert.equal(h.writes[1].fields.quantity.doubleValue,6);assert.equal(h.writes[2].fields.movementType.stringValue,"transfer_receipt");assert.equal(h.writes[3].fields.accountedQuantity.doubleValue,3);
+ assert.equal(h.writes.length,4);assert.equal(n(h.writes[0].fields.acceptedQuantity),2);assert.equal(n(h.writes[1].fields.quantity),6);assert.equal(h.writes[2].fields.movementType.stringValue,"transfer_receipt");assert.equal(n(h.writes[3].fields.accountedQuantity),3);
 });
 test("rejects over-receipt without committing",async()=>{
  const h=harness();const res=await h.handler(req({...body,acceptedQuantity:6,refusedQuantity:0}),env);assert.equal(res.status,409);assert.equal(h.writes,undefined);
