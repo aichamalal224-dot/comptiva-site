@@ -1,6 +1,15 @@
 name: Deploy COMPTIVA business Worker TEST
 
 on:
+  push:
+    branches:
+      - test/cloudflare-firebase-foundation
+    paths:
+      - '.github/workflows/deploy-business-test-worker.yml'
+      - 'cloudflare-business-worker-test.mjs'
+      - 'wrangler.business-test.toml'
+      - 'functions/**'
+      - 'cloudflare-*.mjs'
   workflow_dispatch:
 
 permissions:
