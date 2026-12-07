@@ -122,7 +122,7 @@ export function createComptivaSupplierReceiptHandler(deps={}) {
         units(line.receivedQuantity??0)>=units(line.quantity));
       for(let i=0;i<allApplied.length;i++){
         const {item,line,product,amount}=allApplied[i];
-        writes.push({type:"update",path:productPaths[i],fields:{quantity:dbl(fromUnits(units(product.quantity)+units(item.quantity)))},
+        writes.push({type:"update",path:productPaths[i],fields:{quantity:dbl(fromUnits(units(product.quantity)+units(item.quantity)))},updateMask:["quantity"],
           transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
         writes.push({type:"create",path:movementPaths[i],fields:{
           id:str("supplier_receipt_"+receiptId+"_"+item.productId),organizationId:str(orgId),storeId:str(storeId),
@@ -143,7 +143,7 @@ export function createComptivaSupplierReceiptHandler(deps={}) {
           productId:str(line.productId),quantity:dbl(line.quantity),unitCost:integer(line.unitCost),
           productName:str(line.productName||line.productId),receivedQuantity:dbl(line.receivedQuantity??0)
         }))),status:str(status),lastReceiptId:str(receiptId)
-      },transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
+      },updateMask:["lines","status","lastReceiptId"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
       writes.push({type:"create",path:receiptPath,fields:{
         id:str(receiptId),orderId:str(orderId),organizationId:str(orgId),storeId:str(storeId),
         receivedLines:array(incoming.map(x=>map({productId:str(x.productId),quantity:dbl(x.quantity)}))),
