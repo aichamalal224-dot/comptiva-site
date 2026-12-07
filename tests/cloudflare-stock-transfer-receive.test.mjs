@@ -17,7 +17,7 @@ function harness(overrides={}) {
 }
 test("records accepted/refused quantities, adds accepted stock and updates transfer atomically",async()=>{
  const h=harness();const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,status:"partially_received"});
- assert.equal(h.writes.length,4);assert.equal(h.writes[0].fields.acceptedQuantity.doubleValue,2);assert.equal(h.writes[1].fields.quantity.doubleValue,6);assert.equal(h.writes[2].fields.movementType.stringValue,"transfer_receipt");assert.equal(h.writes[3].fields.accountedQuantity.doubleValue,3);
+ assert.equal(h.writes.length,4);assert.equal(h.writes[0].fields.acceptedQuantity.integerValue,"2");assert.equal(h.writes[1].fields.quantity.integerValue,"6");assert.equal(h.writes[2].fields.movementType.stringValue,"transfer_receipt");assert.equal(h.writes[3].fields.accountedQuantity.integerValue,"3");
 });
 test("rejects over-receipt without committing",async()=>{
  const h=harness();const res=await h.handler(req({...body,acceptedQuantity:6,refusedQuantity:0}),env);assert.equal(res.status,409);assert.equal(h.writes,undefined);
