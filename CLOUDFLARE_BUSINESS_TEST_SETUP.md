@@ -61,8 +61,8 @@ Sur le commit `1f87a700ab5c949d31167a52282eb34888b28c0f`, les contrôles automat
 5. Vérifier que le compte de service appartient bien au projet `comptiva-test`.
 6. Avant tout déploiement, vérifier les secrets et les permissions, puis exécuter les essais d'intégration sur des données de test isolées.
 
-Ne jamais committer ces secrets ni les communiquer dans le chat. Aucun déploiement n'est effectué par cette documentation.
+Ne jamais committer ces secrets ni les communiquer dans le chat. Le déploiement du Worker TEST doit être déclenché séparément et volontairement depuis la branche `test/cloudflare-firebase-foundation`, après configuration des secrets et de l'origine autorisée. Le workflow de déploiement de l'API publique reste limité à `main` et n'est pas utilisé pour le Worker TEST.
 
 ## Protection de la production
 
-Le Worker de production `cloudflare-worker.js`, son fichier `wrangler.toml`, sa base D1, la branche `main` et les données Firestore de production ne sont pas modifiés par ce portage TEST. Aucun merge, déploiement ou publication ne doit être effectué sans autorisation explicite.
+Le Worker de production `cloudflare-worker.js`, son fichier `wrangler.toml`, sa base D1, la branche `main` et les données Firestore de production ne sont pas modifiés par ce portage TEST. La PR 16 a été fusionnée uniquement dans `test/cloudflare-firebase-foundation` le 7 décembre 2026 ; aucun déploiement Cloudflare ni publication de COMPTIVA n'a été effectué.

@@ -1,0 +1,55 @@
+name: Deploy COMPTIVA business Worker TEST
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-test:
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Vérifier les paramètres TEST
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_CURSOR_SECRET: ${{ secrets.FIREBASE_CURSOR_SECRET }}
+          COMPTIVA_ALLOWED_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          test -n "$FIREBASE_CURSOR_SECRET"
+          test "${#FIREBASE_CURSOR_SECRET}" -ge 32
+          test -n "$COMPTIVA_ALLOWED_ORIGIN"
+          node -e 'const u=new URL(process.env.COMPTIVA_ALLOWED_ORIGIN); if(u.protocol!=="https:" || u.origin==="https://aichamalal224-dot.github.io") process.exit(1)'
+          node --check cloudflare-business-worker-test.mjs
+
+      - name: Installer Wrangler
+        run: npm install --global wrangler@4
+
+      - name: Configurer les secrets du Worker TEST
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_CURSOR_SECRET: ${{ secrets.FIREBASE_CURSOR_SECRET }}
+          COMPTIVA_ALLOWED_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" | wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON --config wrangler.business-test.toml
+          printf '%s' "$FIREBASE_CURSOR_SECRET" | wrangler secret put FIREBASE_CURSOR_SECRET --config wrangler.business-test.toml
+          printf '%s' "$COMPTIVA_ALLOWED_ORIGIN" | wrangler secret put COMPTIVA_ALLOWED_ORIGIN --config wrangler.business-test.toml
+
+      - name: Déployer uniquement le Worker métier TEST
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler deploy --config wrangler.business-test.toml
