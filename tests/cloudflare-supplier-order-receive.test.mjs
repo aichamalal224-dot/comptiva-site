@@ -54,6 +54,30 @@ test("supplier receipt atomically increases stock and creates purchase, movement
   assert.equal(rolledBack,false);
 });
 
+test("idempotent supplier receipt replay rolls back its read-only transaction",async()=>{
+  const receipt={fields:{
+    organizationId:sv("org-1"),storeId:sv("store-1"),orderId:sv("order-1"),
+    receivedLines:av([mv({productId:sv("product-1"),quantity:dv(2)})])
+  }};
+  const idem={fields:{orderId:sv("order-1"),receiptId:sv("receipt-1")}};
+  const reads={
+    "organizations/org-1/orders/order-1":orderDoc("partially_received"),
+    "organizations/org-1/supplierOrderReceipts/receipt-1":receipt,
+    "organizations/org-1/supplierOrderReceiptIdempotency/idem-1":idem,
+    "organizations/org-1/stores/store-1/products/product-1":productDoc
+  };
+  let rolledBack=false;
+  const handler=createComptivaSupplierReceiptHandler({
+    authenticate:async()=>principal,authorize:async()=>({uid:"owner-1",role:"owner"}),
+    begin:async()=>"tx-replay",getTx:async(_env,path)=>reads[path],
+    commit:async()=>{throw new Error("replay must not commit");},
+    rollback:async()=>{rolledBack=true;}
+  });
+  const response=await handler(request(body),env);
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{ok:true,status:"partially_received",receiptId:"receipt-1",alreadyApplied:true});
+  assert.equal(rolledBack,true);
+});
 test("supplier receipt rejects quantities beyond the remaining ordered amount",async()=>{
   const handler=createComptivaSupplierReceiptHandler({
     authenticate:async()=>principal,authorize:async()=>({uid:"owner-1",role:"owner"}),
