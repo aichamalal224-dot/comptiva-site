@@ -68,3 +68,32 @@ test("refuse la migration sans confirmation explicite",async()=>{
  const response=await handler(request({orgId:"org-1",storeId:"store-1"}),env);
  assert.equal(response.status,400);
 });
+
+
+test("refuse la copie si la source change entre prévisualisation et transaction",async()=>{
+ const sourceV1={fields:{db:{mapValue:{fields:{
+  clients:{arrayValue:{values:[]}},sales:{arrayValue:{values:[]}},debts:{arrayValue:{values:[]}}
+ }}}},updateTime:"v1"};
+ const sourceV2={...sourceV1,updateTime:"v2"};
+ const docs={
+  "organizations/org-1":doc({ownerUid:"owner-1",status:"active"}),
+  "merchantSubscriptions/owner-1":doc({status:"trial",trialEnd:Date.now()+86400000}),
+  "organizations/org-1/stores/store-1":doc({status:"active"}),
+  "users/owner-1/comptivaData/main":sourceV1
+ };
+ let commits=0;
+ const handler=createComptivaLegacyMigrationHandlers({
+  authenticate:async()=>({uid:"owner-1",claims:{sub:"owner-1"}}),
+  read:async(_e,p)=>docs[p]||null,
+  begin:async()=>"tx-stale",
+  get:async(_e,p)=>p==="users/owner-1/comptivaData/main"?sourceV2:docs[p]||null,
+  commit:async()=>{commits++;},
+  rollback:async()=>{},
+  now:()=>Date.now()
+ }).handleMigrate;
+ const response=await handler(request({orgId:"org-1",storeId:"store-1",confirm:true}),env);
+ const result=await response.json();
+ assert.equal(response.status,409);
+ assert.match(result.error,/source a changé/);
+ assert.equal(commits,0);
+});
