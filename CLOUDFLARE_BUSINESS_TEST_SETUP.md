@@ -1,35 +1,63 @@
 # COMPTIVA — Worker métier Cloudflare TEST isolé
 
-## Ce changement
+## Architecture et périmètre
 
-Les données commerciales restent dans Firestore : **une base D1 métier distincte n'est pas nécessaire pour cette migration**. La base D1 `comptiva-ads` reste réservée à l'API publicitaire existante et n'est jamais réutilisée ici.
+Les données commerciales restent dans Firestore. Aucune base D1 métier n'est créée ou réutilisée. La base D1 `comptiva-ads` reste réservée à l'API publique existante.
 
-- Ajoute un point d'entrée Worker métier séparé de l'API publique actuelle.
-- Utilise exclusivement le projet Firebase `comptiva-test`.
-- N'a aucun binding D1 : la base `comptiva-ads` de l'API publique n'est jamais réutilisée.
-- Refuse les appels provenant du domaine public de production.
-- Expose les opérations déjà portées et testées :
-  - soumission et validation manuelle des demandes de paiement, avec activation d'abonnement atomique et audit Créateur ;
-  - présence vendeur ;
-  - démarrage de l'essai de 14 jours côté serveur ;
-  - attribution/retrait du droit multi-magasins par le Créateur avec journal d'audit ;
-  - catalogue de vente ;
-  - dettes ouvertes ;
-  - transferts entrants ;
-  - produits disponibles pour préparer un transfert (patron uniquement).
-- Exige le secret Cloudflare `FIREBASE_SERVICE_ACCOUNT_JSON`, qui doit être créé dans l'environnement TEST uniquement. Ne jamais le committer ni le communiquer dans le chat.
+- Entrée Worker séparée de `cloudflare-worker.js`.
+- Projet Firebase autorisé : `comptiva-test` uniquement.
+- Aucun binding D1 et aucune route de production.
+- Le domaine GitHub Pages public est refusé comme origine.
+- Le secret `FIREBASE_SERVICE_ACCOUNT_JSON` doit provenir d'un compte de service dédié au projet TEST. Ne jamais le committer ni le communiquer dans le chat.
+- Le Worker exige aussi `FIREBASE_CURSOR_SECRET` (au moins 32 caractères) et une origine HTTPS de test configurée.
 
-## Configuration Cloudflare requise avant déploiement TEST
+## Fonctions actuellement exposées : 22 sur 29
 
-1. Créer un Worker nommé `comptiva-business-test` depuis `wrangler.business-test.toml`.
-2. Ajouter le secret `FIREBASE_SERVICE_ACCOUNT_JSON` depuis un compte de service dédié au projet Firebase TEST, avec les permissions minimales nécessaires.
-3. Ajouter `FIREBASE_CURSOR_SECRET` (au moins 32 caractères aléatoires), uniquement dans les secrets du Worker TEST.
-4. Définir `COMPTIVA_ALLOWED_ORIGIN` sur l'origine de test réelle du front de test. Ne pas utiliser le domaine GitHub Pages de production.
-5. Vérifier que le compte de service appartient bien au projet `comptiva-test`.
-6. Déployer uniquement ce fichier Wrangler TEST après validation de la configuration.
+1. Catalogue de vente.
+2. Dettes ouvertes.
+3. Transferts entrants.
+4. Produits disponibles pour préparer un transfert (patron uniquement).
+5. Présence vendeur.
+6. Soumission d'une demande de paiement.
+7. Validation ou refus manuel par le Créateur, avec activation atomique et audit.
+8. Démarrage serveur de l'essai de 14 jours.
+9. Attribution/retrait du droit multi-magasins par le Créateur, avec audit.
+10. Liste des demandes de paiement.
+11. Envoi de messages d'assistance.
+12. Liste des tickets d'assistance.
+13. Lecture d'une conversation d'assistance.
+14. Lecture des tâches patron-vendeur attribuées.
+15. Création d'une tâche par le patron.
+16. Création d'une commande fournisseur.
+17. Transition de statut d'une commande fournisseur.
+18. Réception partielle ou complète d'une commande fournisseur, avec écritures atomiques de stock, achat, mouvement, reçu et audit.
+19. Création d'un transfert de stock.
+20. Expédition d'un transfert, avec déduction atomique du stock source.
+21. Réception partielle ou complète d'un transfert, avec ajout atomique du stock accepté.
+22. Enregistrement d'une vente, avec déduction atomique du stock, écriture de vente, mouvement et idempotence.
 
-## Limites fonctionnelles assumées
+## Fonctions restantes : 7 sur 29
 
-Les routes TEST de demande et de validation manuelle de paiement, la présence vendeur, le démarrage de l'essai et le droit multi-magasins sont portés et couverts par les tests automatisés. Elles ne sont pas encore validées contre le vrai projet Firebase TEST. Les ventes, remboursements, écritures de stock, commandes, droits multi-magasins, migration historique et rappels planifiés restent fermés jusqu'au portage de leurs transactions, contrôles d'accès, idempotence et tests négatifs.
+- Paiement et remboursement des dettes.
+- Création d'un magasin.
+- Transitions des tâches patron-vendeur (acceptation, refus et clôture).
+- Tableau de bord patron.
+- Migration historique.
+- Rappels planifiés.
 
-Le Worker de production `cloudflare-worker.js`, son fichier `wrangler.toml`, sa base D1 et la branche `main` ne sont pas modifiés.
+Les fonctions restantes restent fermées jusqu'à leur portage avec contrôles d'accès, invariants métier, transactions, idempotence et tests négatifs.
+
+## Déploiement TEST — prérequis, pas encore validé
+
+1. Créer le Worker distinct `comptiva-business-test` à partir de `wrangler.business-test.toml`.
+2. Configurer `FIREBASE_SERVICE_ACCOUNT_JSON` avec un compte de service du seul projet `comptiva-test` et les permissions minimales.
+3. Configurer `FIREBASE_CURSOR_SECRET` uniquement dans les secrets du Worker TEST.
+4. Définir `COMPTIVA_ALLOWED_ORIGIN` sur l'origine HTTPS réelle du frontend TEST, sans chemin. Ne pas utiliser GitHub Pages public.
+5. Vérifier la configuration et la réponse `/health` depuis l'origine TEST.
+6. Exécuter les contrôles d'intégration réels Firebase TEST et Cloudflare TEST avant de déclarer le Worker validé.
+
+Les tests unitaires ne prouvent pas à eux seuls que le Worker est déployé ni qu'il communique correctement avec Firebase TEST réel.
+
+## Protection de la production
+
+La branche `main`, le Worker public `comptiva-public-api`, `cloudflare-worker.js`, `wrangler.toml`, la base D1 publique et les données Firestore de production ne doivent pas être modifiés dans ce chantier TEST. Aucune fusion ni publication n'est autorisée par cette PR.
