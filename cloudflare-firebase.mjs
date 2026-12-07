@@ -433,7 +433,10 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new Error("Options de requête Firestore invalides.");
   }
-  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken", "pagination"]);
+  if (options.transaction !== undefined && (typeof options.transaction !== "string" || !options.transaction || options.transaction.length > 4096)) {
+    throw new Error("Jeton de transaction Firestore invalide.");
+  }
+  const supportedOptions = new Set(["where", "orderBy", "limit", "pageToken", "pagination", "transaction"]);
   if (Object.keys(options).some(key => !supportedOptions.has(key))) {
     throw new Error("Option de requête Firestore non prise en charge.");
   }
@@ -520,7 +523,7 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify({ structuredQuery })
+    body: JSON.stringify({ structuredQuery, ...(options.transaction ? { transaction: options.transaction } : {}) })
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
