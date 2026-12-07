@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           wrangler deploy --config wrangler.business-test.toml 2>&1 | tee /tmp/comptiva-worker-deploy.log
-          worker_url="$(grep -Eo 'https://comptiva-business-test\\.[^[:space:]]+\\.workers\\.dev' /tmp/comptiva-worker-deploy.log | tail -n 1)"
+          worker_url="$(grep -Eo 'https://comptiva-business-test\.[^[:space:]]+\.workers\.dev' /tmp/comptiva-worker-deploy.log | tail -n 1)"
           test -n "$worker_url"
           echo "worker_url=$worker_url" >> "$GITHUB_OUTPUT"
 
@@ -65,6 +65,6 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$WORKER_URL"
-          curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \\
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
           node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==29) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"opérations déclarées.");'
