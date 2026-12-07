@@ -37,7 +37,7 @@ function encodeValue(value, depth=0) {
 function encodeFields(value, depth=0) {
   const fields={};
   for (const [key,item] of Object.entries(value||{})) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || item===undefined) continue;
+    if (item===undefined) continue;
     fields[key]=encodeValue(item,depth);
   }
   return fields;
