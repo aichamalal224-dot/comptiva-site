@@ -4,7 +4,7 @@ import { createComptivaRecordSaleHandler } from "../cloudflare-sale-record.mjs";
 const env={COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"},principal={uid:"seller-1"};
 const body={saleId:"sale-1",idempotencyKey:"idem-1",productId:"rice-1",quantity:2,method:"Espèces"};
 const req=(b=body)=>new Request("https://worker.test/api/sales/record?orgId=org-1&storeId=store-1",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
-const s=stringValue=>({stringValue}),d=doubleValue=>({doubleValue}),i=integerValue=>({integerValue:String(integerValue)});
+const s=stringValue=>({stringValue}),d=doubleValue=>({doubleValue}),i=integerValue=>({integerValue:String(integerValue)}),n=v=>v?.doubleValue??Number(v?.integerValue);
 const product={fields:{organizationId:s("org-1"),storeId:s("store-1"),productId:s("rice-1"),name:s("Riz"),quantity:d(10),salePrice:i(5000)}};
 function harness(overrides={},access={uid:"seller-1",role:"seller",permissions:["debts:create"]}) {
  const reads={"organizations/org-1/stores/store-1/products/rice-1":product,
@@ -16,7 +16,7 @@ function harness(overrides={},access={uid:"seller-1",role:"seller",permissions:[
 }
 test("records paid sale, stock decrement, movement and idempotency atomically",async()=>{
  const h=harness();const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,debtId:null,alreadyApplied:false});
- assert.equal(h.writes.length,4);assert.equal(h.writes[0].fields.quantity.doubleValue,8);assert.equal(h.writes[1].fields.saleType.stringValue,"paid");assert.equal(h.writes[2].fields.movementType.stringValue,"sale");assert.equal(h.writes[3].fields.signature.stringValue.includes('"qtyUnits":200'),true);
+ assert.equal(h.writes.length,4);assert.equal(n(h.writes[0].fields.quantity),8);assert.equal(h.writes[1].fields.saleType.stringValue,"paid");assert.equal(h.writes[2].fields.movementType.stringValue,"sale");assert.equal(h.writes[3].fields.signature.stringValue.includes('"qtyUnits":200'),true);
 });
 test("creates client and debt for partial payment",async()=>{
  const h=harness();const res=await h.handler(req({...body,method:"Mixte",cashAmount:3000,mobileAmount:2000,clientName:"Client"}),env);assert.equal(res.status,200);const out=await res.json();assert.equal(out.debtId,"debt_sale-1");assert.equal(h.writes.length,6);assert.equal(h.writes[1].fields.name.stringValue,"Client");assert.equal(h.writes[2].fields.remaining.integerValue,"5000");assert.equal(h.writes[3].fields.saleType.stringValue,"credit");
