@@ -1,7 +1,8 @@
-import { randomUUID, createHash, createSign } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
 import testWorker from "../cloudflare-business-worker-test.mjs";
 
 const PROJECT = "comptiva-test";
@@ -124,21 +125,12 @@ try {
   const trial = await createIdentity("trial");
   ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
-  const tokenHeader = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const tokenPayload = Buffer.from(JSON.stringify({
-    iss: serviceAccount.client_email,
-    sub: serviceAccount.client_email,
-    aud: "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
-    iat: issuedAt,
-    exp: issuedAt + 3600,
-    uid: creatorUid
-  })).toString("base64url");
-  const unsignedCreatorToken = tokenHeader + "." + tokenPayload;
-  const signer = createSign("RSA-SHA256");
-  signer.update(unsignedCreatorToken);
-  signer.end();
-  const creatorCustomToken = unsignedCreatorToken + "." + signer.sign(serviceAccount.private_key).toString("base64url");
+  // Resolve the configured Creator from Firebase TEST and let the Admin SDK
+  // mint the custom token. Never handcraft a Firebase custom-token JWT.
+  const creatorUser = await getAuth(app).getUser(creatorUid);
+  assert(creatorUser.uid === creatorUid, "Le compte Créateur configuré est introuvable dans Firebase TEST.");
+  assert(creatorUser.disabled !== true, "Le compte Créateur Firebase TEST est désactivé.");
+  const creatorCustomToken = await getAuth(app).createCustomToken(creatorUser.uid);
   const creatorSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: creatorCustomToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
@@ -149,50 +141,26 @@ try {
       ? creatorAuth.error.message.slice(0, 120) : "UNKNOWN_AUTH_ERROR";
     console.error("Firebase TEST Creator custom-token exchange rejected:", creatorSignIn.status, firebaseError);
   }
-  if (creatorSignIn.ok && creatorAuth.isNewUser === true && typeof creatorAuth.idToken === "string") {
-    await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken: creatorAuth.idToken }), signal: AbortSignal.timeout(10000)
-    });
-    throw new Error("L'identité Créateur configurée n'existe pas déjà dans Firebase TEST ; aucun compte Créateur temporaire n'est conservé.");
-  }
-  if (creatorSignIn.ok && (typeof creatorAuth.idToken !== "string" || creatorAuth.localId !== creatorUid)) {
-    console.error("Firebase TEST Creator token identity mismatch:", JSON.stringify({
-      isNewUser: creatorAuth.isNewUser === true,
-      returnedUidMatchesConfiguredCreator: creatorAuth.localId === creatorUid,
-      hasIdToken: typeof creatorAuth.idToken === "string"
-    }));
-  }
-  console.log("Diagnostic échange jeton Créateur TEST :", JSON.stringify({
-    httpStatus: creatorSignIn.status,
-    hasIdToken: typeof creatorAuth.idToken === "string",
-    uidMatches: creatorAuth.localId === creatorUid,
-    isNewUser: creatorAuth.isNewUser === true,
-    firebaseError: typeof creatorAuth.error?.message === "string" ? creatorAuth.error.message.slice(0, 120) : null
-  }));
   let creatorClaims = {};
   if (creatorSignIn.ok && typeof creatorAuth.idToken === "string") {
     try {
       creatorClaims = JSON.parse(Buffer.from(creatorAuth.idToken.split(".")[1], "base64url").toString("utf8"));
     } catch (_) { creatorClaims = {}; }
   }
-  // Creator authorization mirrors Firestore rules: fixed UID OR verified owner email.
-  const creatorUidMatches = creatorAuth.localId === creatorUid && creatorClaims.sub === creatorUid;
-  const creatorVerifiedEmailMatches = creatorClaims.email_verified === true &&
-    typeof creatorClaims.email === "string" &&
-    creatorClaims.email.trim().toLowerCase() === "mamadoumalald214@gmail.com";
-  if (creatorSignIn.ok && !creatorUidMatches && !creatorVerifiedEmailMatches) {
-    console.error("Firebase TEST Creator identity rejected:", JSON.stringify({
-      returnedUidMatchesConfiguredCreator: creatorUidMatches,
-      verifiedCreatorEmailMatches: creatorVerifiedEmailMatches,
-      hasIdToken: typeof creatorAuth.idToken === "string"
-    }));
-  }
-  assert(creatorSignIn.ok && typeof creatorAuth.idToken === "string" &&
-    creatorClaims.sub === creatorAuth.localId &&
-    (creatorUidMatches || creatorVerifiedEmailMatches),
-    "Le jeton Firebase ne correspond ni au UID ni à l'adresse vérifiée du compte Créateur.");
-  creatorUid = creatorAuth.localId;
+  const creatorIdentityValid = creatorSignIn.ok &&
+    typeof creatorAuth.idToken === "string" &&
+    creatorAuth.localId === creatorUser.uid &&
+    creatorClaims.sub === creatorUser.uid;
+  console.log("Diagnostic identité Créateur TEST :", JSON.stringify({
+    httpStatus: creatorSignIn.status,
+    hasIdToken: typeof creatorAuth.idToken === "string",
+    uidMatches: creatorAuth.localId === creatorUser.uid && creatorClaims.sub === creatorUser.uid,
+    accountExists: true,
+    accountDisabled: creatorUser.disabled === true
+  }));
+  assert(creatorIdentityValid,
+    "Le jeton Firebase retourné ne correspond pas au compte Créateur existant dans Firebase TEST.");
+  creatorUid = creatorUser.uid;
   const creatorToken = creatorAuth.idToken;
   // This is a genuine Firebase ID token exchanged from a TEST service-account-signed
   // custom token for the existing Creator UID. It exercises Worker JWT verification;
