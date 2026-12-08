@@ -277,7 +277,7 @@ export async function getFirestoreDocumentInTransaction(env, documentPath, trans
     const error = new Error("Lecture transactionnelle Firestore refusée (HTTP " + response.status + ").");
     error.status = response.status;
     error.code = data && data.error && data.error.status || "UNKNOWN";
-    error.details = data && data.error && data.error.message || "";
+    error.details = data && data.error ? String(data.error.message || JSON.stringify(data.error)).slice(0,240) : JSON.stringify(data).slice(0,240);
     throw error;
   }
   return data;
