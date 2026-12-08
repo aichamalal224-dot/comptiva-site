@@ -22,7 +22,7 @@ test("TEST Worker health allows the frontend origin and advertises GET", async (
   }), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
-  assert.match(response.headers.get("Access-Control-Allow-Methods") || "", /\\bGET\\b/);
+  assert.match(response.headers.get("Access-Control-Allow-Methods") || "", /\bGET\b/);
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.environment, "test");
