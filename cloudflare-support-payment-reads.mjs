@@ -26,14 +26,17 @@ const envOk = env => env && env.COMPTIVA_ENVIRONMENT === "test" && env.FIREBASE_
 async function principalFor(request, env) {
   return authenticateFirebaseRequest(request, env.FIREBASE_PROJECT_ID);
 }
-async function runAtomic(env, writes) {
-  const tx = await beginFirestoreTransaction(env);
+async function runAtomic(env, writes, transaction = {}) {
+  const begin = transaction.begin || beginFirestoreTransaction;
+  const commit = transaction.commit || commitFirestoreTransaction;
+  const rollback = transaction.rollback || rollbackFirestoreTransaction;
+  const tx = await begin(env);
   let committed = false;
   try {
-    await commitFirestoreTransaction(env, tx, writes);
+    await commit(env, tx, writes);
     committed = true;
   } finally {
-    if (!committed) { try { await rollbackFirestoreTransaction(env, tx); } catch (_) {} }
+    if (!committed) { try { await rollback(env, tx); } catch (_) {} }
   }
 }
 
@@ -76,7 +79,7 @@ export function createComptivaSupportHandlers(deps={}) {
           {type:"create",path:ticketPath+"/messages/"+messageId,fields:{
             authorUid:s(p.uid),authorRole:s("merchant"),body:s(message)
           },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
-        ]);
+        ], {begin,commit,rollback});
         return json({ok:true,ticketId:id},201);
       } catch (_) { return json({error:"Envoi impossible pour le moment."},500); }
     }
