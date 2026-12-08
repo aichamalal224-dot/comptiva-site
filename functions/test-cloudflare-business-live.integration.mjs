@@ -241,6 +241,15 @@ try {
     const r = await call("/api/stores/" + orgId + "/" + storeId + "/incoming-transfers", sellerToken, "POST", {});
     assert(r.status === 200 && r.data.data?.transfers?.some(t => t.transferId === transferId), "Transfert entrant absent (HTTP " + r.status + ").");
   });
+
+  await check("sécurité — vendeur interdit de préparer un transfert réservé au patron", async () => {
+    const r = await call("/api/stores/" + orgId + "/" + storeId + "/transfer-products", sellerToken, "POST", {});
+    assert(r.status === 403, "Un vendeur a obtenu l'accès à la préparation de transfert réservée au patron (HTTP " + r.status + ").");
+  });
+  await check("sécurité — vendeur interdit d'accéder à un magasin non attribué", async () => {
+    const r = await call("/api/stores/" + orgId + "/" + secondStoreId + "/incoming-transfers", sellerToken, "POST", {});
+    assert(r.status === 403, "Un vendeur a accédé à un magasin qui ne lui est pas attribué (HTTP " + r.status + ").");
+  });
   await check("présence vendeur — écriture authentifiée", async () => {
     const r = await call("/api/stores/" + orgId + "/" + storeId + "/seller-presence", sellerToken, "POST", { online: true });
     assert(r.status === 200 && r.data.data?.online === true, "Présence vendeur non enregistrée (HTTP " + r.status + ").");
