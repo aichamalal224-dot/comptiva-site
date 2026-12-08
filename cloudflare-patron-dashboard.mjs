@@ -28,7 +28,7 @@ export function createComptivaPatronDashboardHandler(deps={}) {
     paged(env,root+"/stores",1000),paged(env,root+"/members",500),
     rows(env,root+"/orders",{where:{fieldPath:"workflowType",op:"EQUAL",value:{stringValue:"patron_task"}},limit:100}),
     rows(env,root+"/orders",{where:{fieldPath:"workflowType",op:"EQUAL",value:{stringValue:"supplier_order"}},limit:100}),
-    read(env,"users/"+uid+"/comptivaData/main")
+    read(env,"users/"+uid+"/comptivaData/main").catch(error=>error?.status===404?null:Promise.reject(error))
    ]);
    const storeDocs=storePage.docs,memberDocs=memberPage.docs;
    const legacyDb=legacy?.db,legacyDataDetected=!!(legacyDb&&typeof legacyDb==="object"&&["clients","sales","debts","payments","products","purchases","expenses"].some(k=>Array.isArray(legacyDb[k])&&legacyDb[k].length));
