@@ -84,7 +84,7 @@ export function createComptivaStockTransferReceiveHandler(deps={}) {
     refusedQuantity:encode(fromUnits(r)),damagedQuantity:encode(fromUnits(d)),receivedBy:encode(access.uid)
    },transforms:[{fieldPath:"receivedAt",setToServerValue:"REQUEST_TIME"}]}];
    if(a>0){
-    if(product)ops.push({type:"update",path:productPath,fields:{quantity:encode(fromUnits(units(product.quantity)+a))},transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
+    if(product)ops.push({type:"update",path:productPath,fields:{quantity:encode(fromUnits(units(product.quantity)+a))},updateMask:["quantity"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
     else {
      const newProduct={...base,organizationId:orgId,storeId:toStoreId,productId:current.productId,quantity:fromUnits(a)};
      ops.push({type:"create",path:productPath,fields:Object.fromEntries(Object.entries(newProduct).filter(([k])=>!["createdAt","updatedAt"].includes(k)).map(([k,v])=>[k,encode(v)])),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
