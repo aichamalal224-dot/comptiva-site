@@ -68,7 +68,7 @@ export function createComptivaSupplierTransitionHandler(deps={}) {
         (order.status==="supplier_refused"&&status==="submitted");
       if(!allowed)return json({error:"Cette transition n’est pas autorisée depuis le statut actuel."},409);
       await commit(env,tx,[
-        {type:"update",path:orderPath,fields:{status:str(status),lastTransitionBy:str(access.uid)},
+        {type:"update",path:orderPath,fields:{status:str(status),lastTransitionBy:str(access.uid)},updateMask:["status","lastTransitionBy"],
           transforms:["updatedAt","lastTransitionAt"].map(fieldPath=>({fieldPath,setToServerValue:"REQUEST_TIME"}))},
         {type:"create",path:eventPath,fields:{transitionId:str(transitionId),fromStatus:str(order.status),
           toStatus:str(status),reason:str(reason.trim()),updatedBy:str(access.uid),idempotencyKey:str(idempotencyKey)},
