@@ -131,6 +131,9 @@ try {
   assert(typeof creatorUid === "string" && creatorUid.length >= 20,
     "UID du compte Créateur TEST absent ou invalide.");
   const creatorCustomToken = await getAuth(app).createCustomToken(creatorUid);
+  let customClaims = {};
+  try { customClaims = JSON.parse(Buffer.from(creatorCustomToken.split(".")[1], "base64url").toString("utf8")); }
+  catch (_) { customClaims = {}; }
   const creatorSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: creatorCustomToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
@@ -154,7 +157,13 @@ try {
   console.log("Diagnostic identité Créateur TEST :", JSON.stringify({
     httpStatus: creatorSignIn.status,
     hasIdToken: typeof creatorAuth.idToken === "string",
-    uidMatches: creatorAuth.localId === creatorUid && creatorClaims.sub === creatorUid
+    customTokenUidMatches: customClaims.uid === creatorUid,
+    customTokenAudienceValid: customClaims.aud === "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
+    returnedLocalIdMatches: creatorAuth.localId === creatorUid,
+    returnedSubjectMatches: creatorClaims.sub === creatorUid,
+    returnedUserIdMatches: creatorClaims.user_id === creatorUid,
+    returnedAudienceIsTest: creatorClaims.aud === PROJECT,
+    returnedIssuerIsTest: creatorClaims.iss === "https://securetoken.google.com/" + PROJECT
   }));
   assert(creatorIdentityValid,
     "Le jeton Firebase retourné ne correspond pas à l'UID Créateur configuré dans Firebase TEST.");
