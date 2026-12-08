@@ -36,6 +36,7 @@ test("paginates the complete payment history per store inside one transaction",a
    doc("organizations/org-1/stores/store-pay",{status:sv("active")}),
    doc("organizations/org-1/stores/store-debt",{status:sv("active")})
   ];
+  if(path.endsWith("/store-debt/payments"))return [];
   seen.push({path,options});
   return seen.length===1?Object.assign(entries.slice(0,100),{nextPageToken:"cursor-page-2"}):
    Object.assign(entries.slice(100),{nextPageToken:null});
