@@ -18,7 +18,7 @@ const app = getApps()[0] || initializeApp({ credential: cert(serviceAccount), pr
 const auth = getAuth(app);
 const db = getFirestore(app);
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
-const apiKey = html.match(/apiKey:\\s*"([^"]+)"/)?.[1];
+const apiKey = html.match(/apiKey:\s*"([^"]+)"/)?.[1];
 if (!apiKey) throw new Error("Clé Web publique Firebase TEST introuvable dans index.html.");
 
 const runId = randomUUID().replace(/-/g, "");
