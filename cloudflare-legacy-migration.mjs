@@ -216,7 +216,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
     const sourcePath="users/"+ctx.uid+"/comptivaData/main", jobPath=storePath+"/migrationJobs/legacy-main-v1";
     let tx,committed=false;
     try {
-      const jobBefore=decode(await read(env,jobPath));
+      const jobBefore=decode(await readOptional(env,jobPath));
       let expectedVersion=jobBefore?.sourceVersion||null;
       if (!jobBefore) {
         const checked=await preview(env,ctx);
