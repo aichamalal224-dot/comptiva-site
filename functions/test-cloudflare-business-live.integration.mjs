@@ -64,6 +64,11 @@ async function call(path, token, method = "GET", body) {
 }
 async function check(name, fn) {
   const result = await fn();
+  if (result && result.skip === true) {
+    report.push({ name, result: "SKIP" });
+    console.log("SKIP — " + name + " : " + result.reason);
+    return result;
+  }
   report.push({ name, result: "PASS" });
   console.log("PASS — " + name);
   return result;
@@ -375,9 +380,7 @@ try {
     const allowedUids = new Set([ownerUid, trialUid, creatorUid]);
     const unrelated = subscriptions.docs.filter(doc => !allowedUids.has(doc.id));
     if (unrelated.length) {
-      report.push({ name: "rappels d'abonnement", result: "SKIP — autres abonnements TEST présents, aucune notification globale déclenchée" });
-      console.log("SKIP — rappels : autres abonnements présents dans Firebase TEST, aucune modification globale.");
-      return;
+      return { skip: true, reason: "autres abonnements TEST présents ; aucun traitement global déclenché" };
     }
     const expiry = Date.now() + 7 * 86400000;
     await db.doc("merchantSubscriptions/" + trialUid).update({ trialEnd: Timestamp.fromMillis(expiry) });
@@ -392,7 +395,9 @@ try {
     const notification = await db.doc("users/" + trialUid + "/notifications/" + notificationId).get();
     assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
   });
-  console.log("BILAN TEST RÉEL : " + report.length + " contrôles réussis.");
+  const passed = report.filter(x => x.result === "PASS").length;
+  const skipped = report.filter(x => x.result === "SKIP").length;
+  console.log("BILAN TEST RÉEL : " + passed + " contrôles réussis ; " + skipped + " ignorés.");
 } finally {
   await cleanup();
   console.log("NETTOYAGE TEST : identités Auth, organisation, magasins, produits, dettes, transferts, demandes de paiement, tickets et abonnements temporaires supprimés.");
