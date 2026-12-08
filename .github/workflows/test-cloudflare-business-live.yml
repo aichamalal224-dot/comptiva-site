@@ -1,17 +1,6 @@
 name: COMPTIVA live business integration TEST
 
 on:
-  push:
-    branches:
-      - test/cloudflare-firebase-foundation
-    paths:
-      - 'functions/test-cloudflare-business-live.integration.mjs'
-      - 'functions/package.json'
-      - 'cloudflare-*.mjs'
-      - 'cloudflare-business-worker-test.mjs'
-      - 'wrangler.business-test.toml'
-      - 'index.html'
-      - '.github/workflows/test-cloudflare-business-live.yml'
   workflow_dispatch:
 
 permissions:
