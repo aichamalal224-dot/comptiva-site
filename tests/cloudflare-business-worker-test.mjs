@@ -64,3 +64,5 @@ test("TEST Worker refuses preflight from an unknown origin", async () => {
   }), env);
   assert.equal(response.status, 403);
 });
+
+// Keep this test file in the TEST workflow path filter for reproducible CI runs.
