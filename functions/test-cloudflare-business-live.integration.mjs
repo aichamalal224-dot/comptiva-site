@@ -2,7 +2,6 @@ import { randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
-import { processComptivaSubscriptionReminders } from "../cloudflare-subscription-reminders.mjs";
 import { createComptivaPaymentReviewHandler } from "../cloudflare-payment-review.mjs";
 import { createComptivaSubscriptionHandlers } from "../cloudflare-subscriptions.mjs";
 import testWorker from "../cloudflare-business-worker-test.mjs";
