@@ -10,6 +10,7 @@ on:
       - 'cloudflare-*.mjs'
       - 'tests/cloudflare-*.mjs'
       - 'tests/cloudflare-*.js'
+      - 'functions/test-cloudflare-business-live.integration.mjs'
       - '.github/workflows/test-cloudflare-business.yml'
   workflow_dispatch:
 
