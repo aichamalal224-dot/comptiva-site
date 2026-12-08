@@ -66,3 +66,5 @@ test("TEST Worker refuses preflight from an unknown origin", async () => {
 });
 
 // Keep this test file in the TEST workflow path filter for reproducible CI runs.
+
+// CI trigger: complete Cloudflare operation suite is enabled in package.json.
