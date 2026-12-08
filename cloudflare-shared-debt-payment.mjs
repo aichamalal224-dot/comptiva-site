@@ -92,7 +92,7 @@ export function createComptivaSharedDebtPaymentHandler(deps={}) {
       updateMask:["paidAmount","remaining","status"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}
    ]);
    committed=true;return json({ok:true,debtStoreId,paymentStoreId:storeId},200);
-  }catch(error){return json({error:"Enregistrement du remboursement impossible pour le moment.",diagnostic:String(error?.code||error?.status||error?.name||"UNKNOWN")},500);}
+  }catch(error){return json({error:"Enregistrement du remboursement impossible pour le moment.",diagnostic:String(error?.details||error?.message||error?.code||error?.status||"UNKNOWN").slice(0,180)},500);}
   finally{if(tx&&!committed)try{await rollback(env,tx);}catch(_){}}
  };
 }
