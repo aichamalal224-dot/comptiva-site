@@ -120,3 +120,5 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
           COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
         run: node test-cloudflare-business-live.integration.mjs
+
+# Re-deploy and run live integration after support listing index hardening.
