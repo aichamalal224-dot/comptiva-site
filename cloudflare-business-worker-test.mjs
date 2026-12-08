@@ -46,7 +46,7 @@ function response(data, status, origin, allowedOrigin) {
   if (origin && allowedOrigin && origin === allowedOrigin) {
     headers["Access-Control-Allow-Origin"] = allowedOrigin;
     headers["Vary"] = "Origin";
-    headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-COMPTIVA-PAGE-TOKEN";
     headers["Access-Control-Max-Age"] = "600";
   }
