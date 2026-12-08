@@ -97,3 +97,26 @@ jobs:
           node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==29) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés.");'
 
 # Re-deploy the isolated TEST Worker after route and transaction coverage updates.
+
+
+  live-integration:
+    needs: deploy-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout TEST branch
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Firebase Admin SDK
+        working-directory: functions
+        run: npm install --no-audit --no-fund
+      - name: Test real Firebase identities and disposable business data against deployed Worker TEST
+        working-directory: functions
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+        run: node test-cloudflare-business-live.integration.mjs
