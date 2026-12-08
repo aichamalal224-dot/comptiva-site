@@ -341,9 +341,17 @@ try {
   });
 
   await check("migration historique — prévisualisation sans écriture", async () => {
-    await db.doc("users/" + ownerUid + "/comptivaData/main").set({
+    const legacyRef = db.doc("users/" + ownerUid + "/comptivaData/main");
+    await legacyRef.set({
       db: { clients: [{ id: "legacy_client", name: "Client historique TEST" }], sales: [], debts: [] }
     });
+    const [legacyDoc, orgDoc, subscriptionDoc, storeDoc] = await Promise.all([
+      legacyRef.get(), db.doc("organizations/" + orgId).get(),
+      db.doc("merchantSubscriptions/" + ownerUid).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId).get()
+    ]);
+    assert(legacyDoc.exists && orgDoc.exists && subscriptionDoc.exists && storeDoc.exists,
+      "Fixture migration TEST incomplète avant l'appel Worker.");
     const r = await call("/api/migration/preview", ownerToken, "POST", { orgId, storeId });
     assert(r.status === 200 && r.data.status === "preview_ready" && r.data.writable === false, "Prévisualisation migration incorrecte (HTTP " + r.status + "): " + JSON.stringify(r.data));
     const destination = await db.doc("organizations/" + orgId + "/stores/" + storeId + "/clients/legacy_client").get();
