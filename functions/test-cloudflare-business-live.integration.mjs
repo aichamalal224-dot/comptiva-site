@@ -491,7 +491,8 @@ try {
     const env = {
       COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: PROJECT,
       FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
-      FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET
+      FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET,
+      COMPTIVA_ALLOWED_ORIGIN: process.env.COMPTIVA_ALLOWED_ORIGIN
     };
     assert(typeof env.FIREBASE_CURSOR_SECRET === "string" && env.FIREBASE_CURSOR_SECRET.length >= 32, "Secret de curseur TEST absent.");
     let scheduledRun;
