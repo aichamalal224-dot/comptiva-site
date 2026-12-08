@@ -138,6 +138,11 @@ try {
     body: JSON.stringify({ token: creatorCustomToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
   });
   const creatorAuth = await creatorSignIn.json().catch(() => ({}));
+  if (!creatorSignIn.ok) {
+    const firebaseError = typeof creatorAuth.error?.message === "string"
+      ? creatorAuth.error.message.slice(0, 120) : "UNKNOWN_AUTH_ERROR";
+    console.error("Firebase TEST Creator custom-token exchange rejected:", creatorSignIn.status, firebaseError);
+  }
   if (creatorSignIn.ok && creatorAuth.isNewUser === true && typeof creatorAuth.idToken === "string") {
     await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), {
       method: "POST", headers: { "Content-Type": "application/json" },
