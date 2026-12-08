@@ -78,3 +78,83 @@ test("seller task read blocks the Creator identity before any merchant data read
   assert.equal(response.status, 403);
   assert.equal(reads, 0);
 });
+
+
+test("patron task creation by the owner validates active seller/store and atomically writes task plus idempotency", async () => {
+  const writes = [];
+  const doc = value => ({ fields: fields(value) });
+  const handler = createComptivaPatronTaskHandler({
+    authenticate: async () => ({ uid: "owner-1", claims: { sub: "owner-1" } }),
+    authorize: async () => ({ uid: "owner-1", role: "owner" }),
+    begin: async () => "task-tx",
+    getTx: async (_env, path) => {
+      if (path.endsWith("/members/seller-1")) return doc({
+        uid: "seller-1", organizationId: "org-1", role: "seller", status: "active",
+        storeIds: arr(["store-1"]), permissions: arr(["store:read"])
+      });
+      if (path.endsWith("/stores/store-1")) return doc({ status: "active" });
+      return null;
+    },
+    commit: async (_env, tx, ops) => { assert.equal(tx, "task-tx"); writes.push(...ops); },
+    rollback: async () => { throw new Error("rollback should not run after commit"); }
+  });
+  const response = await handler(new Request("https://worker.test/api/orders/patron-task?orgId=org-1&storeId=store-1", {
+    method: "POST",
+    body: JSON.stringify({ orderId: "order-2", idempotencyKey: "key-2", assignedSellerUid: "seller-1", title: "Préparer commande" })
+  }), env);
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { ok: true, orderId: "order-2", status: "assigned" });
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0].path, "organizations/org-1/orders/order-2");
+  assert.equal(writes[0].fields.status.stringValue, "assigned");
+  assert.equal(writes[1].path, "organizations/org-1/orderIdempotency/key-2");
+});
+
+test("supplier order creation by the owner validates product/store and atomically writes order, idempotency and audit", async () => {
+  const writes = [];
+  const doc = value => ({ fields: fields(value) });
+  const handler = createComptivaSupplierOrderHandler({
+    authenticate: async () => ({ uid: "owner-1", claims: { sub: "owner-1" } }),
+    authorize: async () => ({ uid: "owner-1", role: "owner" }),
+    begin: async () => "supplier-tx",
+    getTx: async (_env, path) => {
+      if (path.endsWith("/products/product-1")) return doc({
+        organizationId: "org-1", storeId: "store-1", productId: "product-1", name: "Riz TEST", quantity: 8
+      });
+      return null;
+    },
+    commit: async (_env, tx, ops) => { assert.equal(tx, "supplier-tx"); writes.push(...ops); },
+    rollback: async () => { throw new Error("rollback should not run after commit"); }
+  });
+  const response = await handler(new Request("https://worker.test/api/orders/supplier?orgId=org-1&storeId=store-1", {
+    method: "POST",
+    body: JSON.stringify({ orderId: "supplier-2", idempotencyKey: "supplier-key-2", supplierName: "Fournisseur TEST", lines: [{ productId: "product-1", quantity: 2, unitCost: 1000 }] })
+  }), env);
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { ok: true, orderId: "supplier-2", status: "submitted" });
+  assert.equal(writes.length, 3);
+  assert.equal(writes[0].path, "organizations/org-1/orders/supplier-2");
+  assert.equal(writes[0].fields.lines.arrayValue.values[0].mapValue.fields.quantity.doubleValue, 2);
+  assert.equal(writes[1].path, "organizations/org-1/supplierOrderIdempotency/supplier-key-2");
+  assert.equal(writes[2].path, "organizations/org-1/orders/supplier-2/transitions/created");
+});
+
+test("supplier order creation rejects a product belonging to another store without committing", async () => {
+  let commits = 0;
+  const doc = value => ({ fields: fields(value) });
+  const handler = createComptivaSupplierOrderHandler({
+    authenticate: async () => ({ uid: "owner-1", claims: { sub: "owner-1" } }),
+    authorize: async () => ({ uid: "owner-1", role: "owner" }),
+    begin: async () => "supplier-tx",
+    getTx: async (_env, path) => path.endsWith("/products/product-1")
+      ? doc({ organizationId: "org-1", storeId: "store-OTHER", productId: "product-1", quantity: 8 }) : null,
+    commit: async () => { commits++; },
+    rollback: async () => {}
+  });
+  const response = await handler(new Request("https://worker.test/api/orders/supplier?orgId=org-1&storeId=store-1", {
+    method: "POST",
+    body: JSON.stringify({ orderId: "supplier-3", idempotencyKey: "supplier-key-3", supplierName: "Fournisseur TEST", lines: [{ productId: "product-1", quantity: 2, unitCost: 1000 }] })
+  }), env);
+  assert.equal(response.status, 409);
+  assert.equal(commits, 0);
+});
