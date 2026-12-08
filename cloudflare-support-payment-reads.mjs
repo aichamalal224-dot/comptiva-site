@@ -138,7 +138,7 @@ export function createComptivaSupportHandlers(deps={}) {
       const ticket=await read(env,"supportTickets/"+id);
       if(!ticket) return json({error:"Demande introuvable."},404);
       if(!isCreator(p) && ticket.merchantUid!==p.uid) return json({error:"Accès refusé."},403);
-      const docs=await query(env,"supportTickets/"+id+"/messages",{orderBy:[{fieldPath:"createdAt",direction:"ASCENDING"}],limit:200});
+      const docs=await query(env,"supportTickets/"+id+"/messages",{orderBy:[{fieldPath:"createdAt",direction:"ASCENDING"}],limit:100});
       const messages=docs.map(d=>{
         const v=decode(d)||{};
         return {authorRole:v.authorRole==="creator"?"creator":"merchant",body:v.body||"",
