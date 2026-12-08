@@ -5,6 +5,7 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { processComptivaSubscriptionReminders } from "../cloudflare-subscription-reminders.mjs";
 import { createComptivaPaymentReviewHandler } from "../cloudflare-payment-review.mjs";
 import { createComptivaSubscriptionHandlers } from "../cloudflare-subscriptions.mjs";
+import testWorker from "../cloudflare-business-worker-test.mjs";
 
 const PROJECT = "comptiva-test";
 const WORKER = process.env.COMPTIVA_TEST_WORKER_URL || "https://comptiva-business-test.aichamalal224.workers.dev";
@@ -405,19 +406,21 @@ try {
     assert(source.exists && destination.exists && destination.data().legacyMigrationId === "legacy-main-v1" && job.data().status === "completed", "Source, copie ou journal de migration incorrect.");
   });
 
-  await check("protections Créateur — un commerçant ne peut ni confirmer un paiement ni activer multi-magasins", async () => {
+  await check("route paiement Créateur — refus d'un commerçant sans modification Firestore", async () => {
     const payment = await call("/api/admin/payment-requests/review", ownerToken, "POST", {
       requestId: paymentRequestId, decision: "confirm_manual", note: "Tentative non autorisée depuis identité commerçant TEST"
     });
+    const requestDoc = await db.doc("merchantPaymentRequests/" + paymentRequestId).get();
+    assert(payment.status === 403, "La route paiement Créateur a autorisé un commerçant.");
+    assert(requestDoc.data().status === "pending_manual_verification", "La tentative refusée a modifié la demande.");
+  });
+  await check("route multi-magasins Créateur — refus d'un commerçant sans modification Firestore", async () => {
     const entitlement = await call("/api/admin/subscriptions/multi-store-entitlement", ownerToken, "POST", {
       merchantUid: ownerUid, enabled: false
     });
-    const [requestDoc, subscription] = await Promise.all([
-      db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get(),
-      db.doc("merchantSubscriptions/" + ownerUid).get()
-    ]);
-    assert(payment.status === 403 && entitlement.status === 403, "Une opération réservée au Créateur a été autorisée.");
-    assert(requestDoc.docs[0]?.data().status === "pending_manual_verification" && subscription.data().multiStoreEnabled === true, "Une tentative refusée a modifié les données.");
+    const subscription = await db.doc("merchantSubscriptions/" + ownerUid).get();
+    assert(entitlement.status === 403, "La route multi-magasins Créateur a autorisé un commerçant.");
+    assert(subscription.data().multiStoreEnabled === true, "La tentative refusée a modifié l'abonnement.");
   });
 
   await check("validation paiement Créateur — transaction Firestore réelle avec principal de test contrôlé", async () => {
@@ -491,7 +494,10 @@ try {
       FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET
     };
     assert(typeof env.FIREBASE_CURSOR_SECRET === "string" && env.FIREBASE_CURSOR_SECRET.length >= 32, "Secret de curseur TEST absent.");
-    const result = await processComptivaSubscriptionReminders(env);
+    let scheduledRun;
+    await testWorker.scheduled({}, env, { waitUntil(promise) { scheduledRun = promise; } });
+    assert(scheduledRun && typeof scheduledRun.then === "function", "Le déclencheur planifié n'a pas démarré le traitement.");
+    const result = await scheduledRun;
     const notificationId = "subscription_expiring_7_" + expiry;
     const notification = await db.doc("users/" + trialUid + "/notifications/" + notificationId).get();
     assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
