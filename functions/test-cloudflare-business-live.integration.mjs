@@ -49,13 +49,19 @@ let paymentRequestId = "";
 async function createIdentity(label) {
   const identityEmail = "comptiva-test-" + runId + "-" + label + "@example.com";
   const password = randomUUID() + "Aa1!";
-  const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + encodeURIComponent(apiKey), {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: identityEmail, password, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
-  });
-  const result = await response.json().catch(() => ({}));
+  let response, result = {};
+  for (let attempt = 0; attempt < 3; attempt++) {
+    response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + encodeURIComponent(apiKey), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: identityEmail, password, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
+    });
+    result = await response.json().catch(() => ({}));
+    if (response.ok || ![429, 503].includes(response.status)) break;
+    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1500 * (2 ** attempt)));
+  }
   if (!response.ok || typeof result.idToken !== "string" || typeof result.localId !== "string") {
-    throw new Error("Création d'identité Firebase TEST impossible (HTTP " + response.status + ").");
+    const errorCode = typeof result.error?.message === "string" ? result.error.message.slice(0, 100) : "UNKNOWN_AUTH_ERROR";
+    throw new Error("Création d'identité Firebase TEST impossible (HTTP " + response.status + ", " + errorCode + ").");
   }
   createdAuthTokens.push(result.idToken);
   return { uid: result.localId, email: identityEmail, idToken: result.idToken };
