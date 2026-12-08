@@ -117,7 +117,7 @@ test("le déclencheur quotidien existe et refuse toute configuration hors TEST",
 
 test("all remaining mounted business routes are wired and reject unauthenticated requests", async () => {
   const cases = [
-    ["https://worker.test/api/orders/supplier/receive", "POST"],
+    ["https://worker.test/api/orders/supplier/receive?orgId=org-1&storeId=store-1", "POST"],
     ["https://worker.test/api/transfers/create", "POST"],
     ["https://worker.test/api/transfers/dispatch", "POST"],
     ["https://worker.test/api/transfers/receive", "POST"],
