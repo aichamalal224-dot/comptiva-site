@@ -150,23 +150,40 @@ try {
       creatorClaims = JSON.parse(Buffer.from(creatorAuth.idToken.split(".")[1], "base64url").toString("utf8"));
     } catch (_) { creatorClaims = {}; }
   }
+  let verifiedCreatorToken = null;
+  let creatorTokenVerificationError = null;
+  if (creatorSignIn.ok && typeof creatorAuth.idToken === "string") {
+    try {
+      // Verify the exchanged Firebase ID token cryptographically with Firebase Admin.
+      // The response's optional localId field is diagnostic only; the signed token's
+      // verified UID and project claims are the authoritative identity.
+      verifiedCreatorToken = await getAuth(app).verifyIdToken(creatorAuth.idToken);
+    } catch (error) {
+      creatorTokenVerificationError = typeof error?.code === "string" ? error.code : "TOKEN_VERIFICATION_FAILED";
+    }
+  }
   const creatorIdentityValid = creatorSignIn.ok &&
     typeof creatorAuth.idToken === "string" &&
-    creatorAuth.localId === creatorUid &&
-    creatorClaims.sub === creatorUid;
+    verifiedCreatorToken?.uid === creatorUid &&
+    creatorClaims.sub === creatorUid &&
+    creatorClaims.user_id === creatorUid &&
+    creatorClaims.aud === PROJECT &&
+    creatorClaims.iss === "https://securetoken.google.com/" + PROJECT;
   console.log("Diagnostic identité Créateur TEST :", JSON.stringify({
     httpStatus: creatorSignIn.status,
     hasIdToken: typeof creatorAuth.idToken === "string",
     customTokenUidMatches: customClaims.uid === creatorUid,
     customTokenAudienceValid: customClaims.aud === "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
     returnedLocalIdMatches: creatorAuth.localId === creatorUid,
+    verifiedUidMatches: verifiedCreatorToken?.uid === creatorUid,
     returnedSubjectMatches: creatorClaims.sub === creatorUid,
     returnedUserIdMatches: creatorClaims.user_id === creatorUid,
     returnedAudienceIsTest: creatorClaims.aud === PROJECT,
-    returnedIssuerIsTest: creatorClaims.iss === "https://securetoken.google.com/" + PROJECT
+    returnedIssuerIsTest: creatorClaims.iss === "https://securetoken.google.com/" + PROJECT,
+    verificationError: creatorTokenVerificationError
   }));
   assert(creatorIdentityValid,
-    "Le jeton Firebase retourné ne correspond pas à l'UID Créateur configuré dans Firebase TEST.");
+    "Le jeton Firebase retourné n'a pas pu être vérifié cryptographiquement pour l'UID Créateur TEST.");
   const creatorToken = creatorAuth.idToken;
   // This is a genuine Firebase ID token exchanged from a TEST service-account-signed
   // custom token for the existing Creator UID. It exercises Worker JWT verification;
