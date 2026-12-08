@@ -176,6 +176,7 @@ try {
       creatorClaims = JSON.parse(Buffer.from(creatorAuth.idToken.split(".")[1], "base64url").toString("utf8"));
     } catch (_) { creatorClaims = {}; }
   }
+  // Creator authorization mirrors Firestore rules: fixed UID OR verified owner email.
   const creatorUidMatches = creatorAuth.localId === creatorUid && creatorClaims.sub === creatorUid;
   const creatorVerifiedEmailMatches = creatorClaims.email_verified === true &&
     typeof creatorClaims.email === "string" &&
