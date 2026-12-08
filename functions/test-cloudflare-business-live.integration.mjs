@@ -177,7 +177,7 @@ try {
   await check("support — liste et conversation du propriétaire", async () => {
     const list = await call("/api/support/tickets", ownerToken);
     const conversation = await call("/api/support/conversation?ticketId=" + encodeURIComponent(ticketId), ownerToken);
-    assert(list.status === 200 && list.data.tickets?.some(t => t.id === ticketId), "Ticket absent de la liste.");
+    assert(list.status === 200 && list.data.tickets?.some(t => t.id === ticketId), "Ticket absent de la liste (HTTP " + list.status + "): " + JSON.stringify(list.data));
     assert(conversation.status === 200 && conversation.data.messages?.some(m => m.body.includes(runId)), "Conversation absente.");
   });
   await check("essai 14 jours — création côté serveur", async () => {
