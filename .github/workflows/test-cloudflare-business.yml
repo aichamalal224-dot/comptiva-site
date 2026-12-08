@@ -34,3 +34,5 @@ jobs:
 # Run the complete Cloudflare test glob, including all 29 operation modules.
 
 # Re-run full Cloudflare test glob after adding positive transaction coverage.
+
+# Re-run after supplying a structurally valid supplier receipt test payload.
