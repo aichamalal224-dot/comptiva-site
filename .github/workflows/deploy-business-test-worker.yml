@@ -54,6 +54,12 @@ jobs:
           NODE
           node --check cloudflare-business-worker-test.mjs
 
+      - name: Installer Wrangler
+        run: |
+          set -euo pipefail
+          npm install --global wrangler@4
+          wrangler --version
+
       - name: Créer le Worker métier TEST isolé
         id: initial-deploy
         env:
