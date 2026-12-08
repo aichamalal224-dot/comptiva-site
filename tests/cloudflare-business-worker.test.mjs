@@ -137,7 +137,7 @@ test("all remaining mounted business routes are wired and reject unauthenticated
     const response = await worker.fetch(new Request(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ online: true })
+      body: JSON.stringify(url.includes("/api/orders/supplier/receive") ? { orderId: "order-1", receiptId: "receipt-1", idempotencyKey: "idem-receipt-1", receivedLines: [{ productId: "product-1", quantity: 1 }] } : { online: true })
     }), env);
     assert.ok([401, 403].includes(response.status), `${url} must reject missing Firebase identity, got ${response.status}`);
   }
