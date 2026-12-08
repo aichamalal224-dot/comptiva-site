@@ -30,3 +30,5 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Cloudflare business Worker tests
         run: npm run test:cloudflare-worker
+
+# Run the complete Cloudflare test glob, including all 29 operation modules.
