@@ -2,6 +2,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { processComptivaSubscriptionReminders } from "../cloudflare-subscription-reminders.mjs";
 
 const PROJECT = "comptiva-test";
 const WORKER = process.env.COMPTIVA_TEST_WORKER_URL || "https://comptiva-business-test.aichamalal224.workers.dev";
@@ -31,6 +32,7 @@ let ownerUid = "";
 let sellerUid = "";
 let trialUid = "";
 const createdAuthTokens = [];
+const creatorUid = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const createdPaths = [];
 const headers = token => ({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -77,13 +79,29 @@ async function cleanup() {
   const audits = await db.collection("creatorAuditLog").where("merchantUid", "==", ownerUid).get().catch(() => null);
   if (audits) for (const doc of audits.docs) await doc.ref.delete();
   await recursiveDelete("organizations/" + orgId).catch(() => {});
-  for (const uid of [ownerUid, sellerUid, trialUid]) {
-    await db.doc("merchantDirectory/" + uid).delete().catch(() => {});
-    await db.doc("merchantSubscriptions/" + uid).delete().catch(() => {});
-    await recursiveDelete("users/" + uid).catch(() => {});
+  for (const uid of [ownerUid, sellerUid, trialUid].filter(Boolean)) {
+    await db.doc("merchantDirectory/" + uid).delete();
+    await db.doc("merchantSubscriptions/" + uid).delete();
+    await recursiveDelete("users/" + uid);
   }
   for (const token of createdAuthTokens) {
-    await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }), signal: AbortSignal.timeout(10000) }).catch(() => {});
+    const deleted = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: token }), signal: AbortSignal.timeout(10000)
+    });
+    if (!deleted.ok) throw new Error("Suppression d'une identité Firebase TEST impossible (HTTP " + deleted.status + ").");
+  }
+  if (ownerUid) {
+    const [directory, subscription, organization, remainingRequests, remainingTickets] = await Promise.all([
+      db.doc("merchantDirectory/" + ownerUid).get(),
+      db.doc("merchantSubscriptions/" + ownerUid).get(),
+      db.doc("organizations/" + orgId).get(),
+      db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get(),
+      db.collection("supportTickets").where("merchantUid", "==", ownerUid).get()
+    ]);
+    if (directory.exists || subscription.exists || organization.exists || remainingRequests.size || remainingTickets.size) {
+      throw new Error("Vérification du nettoyage Firestore TEST échouée.");
+    }
   }
 }
 try {
