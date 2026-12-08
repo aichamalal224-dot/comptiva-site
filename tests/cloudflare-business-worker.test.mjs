@@ -22,7 +22,7 @@ test("test Worker health is explicit and never exposes production origin", async
   }), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), env.COMPTIVA_ALLOWED_ORIGIN);
-  assert.match(response.headers.get("Access-Control-Allow-Methods") || "", /\\bGET\\b/);
+  assert.match(response.headers.get("Access-Control-Allow-Methods") || "", /\bGET\b/);
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
