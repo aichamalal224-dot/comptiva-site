@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           wrangler deploy --config wrangler.business-test.toml 2>&1 | tee /tmp/comptiva-worker-deploy.log
-          worker_url="$(grep -Eo 'https://comptiva-business-test\\.[^[:space:]]+\\.workers\\.dev' /tmp/comptiva-worker-deploy.log | tail -n 1)"
+          worker_url="$(grep -Eo 'https://comptiva-business-test\.[^[:space:]]+\.workers\.dev' /tmp/comptiva-worker-deploy.log | tail -n 1)"
           test -n "$worker_url"
           echo "worker_url=$worker_url" >> "$GITHUB_OUTPUT"
 
