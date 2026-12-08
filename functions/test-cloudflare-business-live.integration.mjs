@@ -157,6 +157,13 @@ try {
       hasIdToken: typeof creatorAuth.idToken === "string"
     }));
   }
+  console.log("Diagnostic échange jeton Créateur TEST :", JSON.stringify({
+    httpStatus: creatorSignIn.status,
+    hasIdToken: typeof creatorAuth.idToken === "string",
+    uidMatches: creatorAuth.localId === creatorUid,
+    isNewUser: creatorAuth.isNewUser === true,
+    firebaseError: typeof creatorAuth.error?.message === "string" ? creatorAuth.error.message.slice(0, 120) : null
+  }));
   assert(creatorSignIn.ok && typeof creatorAuth.idToken === "string" && creatorAuth.localId === creatorUid,
     "Impossible d'obtenir un véritable jeton Firebase pour l'identité Créateur existante.");
   const creatorToken = creatorAuth.idToken;
