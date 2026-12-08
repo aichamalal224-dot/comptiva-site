@@ -53,3 +53,5 @@ jobs:
         run: node test-cloudflare-business-live.integration.mjs
 
 # Re-run after fixing public TEST Firebase API key extraction in the live integration harness.
+
+# Re-run with disposable Firebase Auth REST identities; no Auth Admin permission is required.
