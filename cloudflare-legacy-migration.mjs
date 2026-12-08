@@ -286,7 +286,16 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
         reason: typeof error?.reason === "string" ? error.reason.slice(0, 200) : null,
         details: typeof error?.details === "string" ? error.details.slice(0, 200) : null
       });
-      return json({error:"Migration impossible pour le moment. La source historique est conservée."},500);
+      return json({
+        error:"Migration impossible pour le moment. La source historique est conservée.",
+        diagnostic:{
+          status:Number.isInteger(error?.status)?error.status:null,
+          code:typeof error?.code==="string"?error.code.slice(0,80):null,
+          reason:typeof error?.reason==="string"?error.reason.slice(0,200):null,
+          details:typeof error?.details==="string"?error.details.slice(0,200):null,
+          message:typeof error?.message==="string"?error.message.slice(0,200):null
+        }
+      },500);
     }
     finally { if(tx&&!committed) try{await rollback(env,tx);}catch(_){} }
   }
