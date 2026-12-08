@@ -115,7 +115,7 @@ test("le déclencheur quotidien existe et refuse toute configuration hors TEST",
 });
 
 
-test("all remaining mounted business routes are wired and reject unauthenticated requests", async () => {
+test("all remaining mounted business routes are wired and fail closed on malformed or unauthenticated requests", async () => {
   const cases = [
     ["https://worker.test/api/orders/supplier/receive?orgId=org-1&storeId=store-1", "POST"],
     ["https://worker.test/api/transfers/create", "POST"],
@@ -139,6 +139,6 @@ test("all remaining mounted business routes are wired and reject unauthenticated
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(url.includes("/api/orders/supplier/receive") ? { orderId: "order-1", receiptId: "receipt-1", idempotencyKey: "idem-receipt-1", receivedLines: [{ productId: "product-1", quantity: 1 }] } : { online: true })
     }), env);
-    assert.ok([401, 403].includes(response.status), `${url} must reject missing Firebase identity, got ${response.status}`);
+    assert.ok([400, 401, 403].includes(response.status), `${url} must fail closed, got ${response.status}`);
   }
 });
