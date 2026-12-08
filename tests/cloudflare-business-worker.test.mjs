@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import worker from "../cloudflare-business-worker-test.mjs";
 
 const secret = JSON.stringify({
@@ -141,4 +142,12 @@ test("all remaining mounted business routes are wired and fail closed on malform
     }), env);
     assert.ok([400, 401, 403].includes(response.status), `${url} must fail closed, got ${response.status}`);
   }
+});
+
+test("la configuration déployée programme bien le rappel quotidien UTC", () => {
+  const config = readFileSync(new URL("../wrangler.business-test.toml", import.meta.url), "utf8");
+  assert.match(config, /\[triggers\][\s\S]*?crons\s*=\s*\["0 9 \* \* \*"\]/,
+    "Le Worker TEST doit conserver le déclencheur quotidien à 09:00 UTC.");
+  assert.match(config, /COMPTIVA_ENVIRONMENT\s*=\s*"test"/);
+  assert.match(config, /FIREBASE_PROJECT_ID\s*=\s*"comptiva-test"/);
 });
