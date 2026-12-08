@@ -115,7 +115,7 @@ export function createComptivaSupportHandlers(deps={}) {
     try {
       const docs=await query(env,"supportTickets",{
         ...(creator?{}:{where:{fieldPath:"merchantUid",op:"EQUAL",value:s(p.uid)}}),
-        orderBy:[{fieldPath:"updatedAt",direction:"DESCENDING"}],limit:100
+        limit:100
       });
       const rows=docs.map(d=>{
         const v=decode(d)||{};
@@ -123,8 +123,10 @@ export function createComptivaSupportHandlers(deps={}) {
           status:v.status||"open",
           statusLabel:v.status==="answered"?"Répondu":v.status==="resolved"?"Résolu":"En cours",
           merchantUid:v.merchantUid||"",merchantEmail:v.merchantEmail||"",
-          updatedAt:Number.isFinite(v.updatedAt)&&v.updatedAt?new Date(v.updatedAt).toLocaleString("fr-FR"):""};
-      });
+          updatedAt:Number.isFinite(v.updatedAt)&&v.updatedAt?new Date(v.updatedAt).toLocaleString("fr-FR"):"",
+          _sortUpdatedAt:Number.isFinite(v.updatedAt)?v.updatedAt:0};
+      }).sort((a,b)=>b._sortUpdatedAt-a._sortUpdatedAt)
+        .map(({_sortUpdatedAt,...ticket})=>ticket);
       return json({ok:true,tickets:rows});
     } catch(_){return json({error:"Lecture des demandes impossible."},500);}
   }
