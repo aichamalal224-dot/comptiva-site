@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Vérifier les paramètres TEST
         env:
@@ -105,11 +105,12 @@ jobs:
     timeout-minutes: 8
     steps:
       - name: Checkout TEST branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
+          package-manager-cache: false
       - name: Install Firebase Admin SDK
         working-directory: functions
         run: npm install --no-audit --no-fund
