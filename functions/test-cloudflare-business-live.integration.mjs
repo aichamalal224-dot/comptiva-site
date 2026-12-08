@@ -150,6 +150,13 @@ try {
     });
     throw new Error("L'identité Créateur configurée n'existe pas déjà dans Firebase TEST ; aucun compte Créateur temporaire n'est conservé.");
   }
+  if (creatorSignIn.ok && (typeof creatorAuth.idToken !== "string" || creatorAuth.localId !== creatorUid)) {
+    console.error("Firebase TEST Creator token identity mismatch:", JSON.stringify({
+      isNewUser: creatorAuth.isNewUser === true,
+      returnedUidMatchesConfiguredCreator: creatorAuth.localId === creatorUid,
+      hasIdToken: typeof creatorAuth.idToken === "string"
+    }));
+  }
   assert(creatorSignIn.ok && typeof creatorAuth.idToken === "string" && creatorAuth.localId === creatorUid,
     "Impossible d'obtenir un véritable jeton Firebase pour l'identité Créateur existante.");
   const creatorToken = creatorAuth.idToken;
