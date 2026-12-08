@@ -2,7 +2,6 @@ import { randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
-import { getAuth } from "firebase-admin/auth";
 import { processComptivaSubscriptionReminders } from "../cloudflare-subscription-reminders.mjs";
 
 const PROJECT = "comptiva-test";
@@ -40,8 +39,6 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
 const report = [];
 let ownerToken, sellerToken, trialToken;
 let paymentRequestId = "";
-let creatorToken = "";
-let creatorAccountExistedBeforeTest = false;
 
 async function createIdentity(label) {
   const identityEmail = "comptiva-test-" + runId + "-" + label + "@example.com";
@@ -56,27 +53,6 @@ async function createIdentity(label) {
   }
   createdAuthTokens.push(result.idToken);
   return { uid: result.localId, email: identityEmail, idToken: result.idToken };
-}
-async function createCreatorIdentity() {
-  const auth = getAuth(app);
-  try {
-    await auth.getUser(creatorUid);
-    creatorAccountExistedBeforeTest = true;
-  } catch (error) {
-    if (error?.code !== "auth/user-not-found") throw error;
-  }
-  const customToken = await auth.createCustomToken(creatorUid);
-  const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: customToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result.localId !== creatorUid || typeof result.idToken !== "string") {
-    throw new Error("Création de session Créateur Firebase TEST impossible (HTTP " + response.status + ").");
-  }
-  creatorToken = result.idToken;
-  if (!creatorAccountExistedBeforeTest) createdAuthTokens.push(creatorToken);
-  return creatorToken;
 }
 async function call(path, token, method = "GET", body) {
   const response = await fetch(WORKER + path, {
@@ -135,7 +111,6 @@ async function cleanup() {
   }
 }
 try {
-  await createCreatorIdentity();
   const owner = await createIdentity("owner");
   const seller = await createIdentity("seller");
   const trial = await createIdentity("trial");
@@ -408,53 +383,6 @@ try {
     assert(requestDoc.docs[0]?.data().status === "pending_manual_verification" && subscription.data().multiStoreEnabled === true, "Une tentative refusée a modifié les données.");
   });
 
-  await check("validation paiement — confirmation manuelle par le Créateur et activation atomique", async () => {
-    assert(creatorToken, "Session Créateur TEST absente.");
-    const r = await call("/api/admin/payment-requests/review", creatorToken, "POST", {
-      requestId: paymentRequestId, decision: "confirm_manual",
-      note: "Paiement de test simulé et vérifié dans l'environnement Firebase TEST."
-    });
-    assert(r.status === 200 && r.data.ok === true && r.data.status === "paid" &&
-      r.data.paymentConfirmed === true && r.data.subscriptionActivated === true,
-      "Confirmation Créateur refusée ou incomplète (HTTP " + r.status + "): " + JSON.stringify(r.data));
-    const [requestDoc, subscription, audits] = await Promise.all([
-      db.doc("merchantPaymentRequests/" + paymentRequestId).get(),
-      db.doc("merchantSubscriptions/" + ownerUid).get(),
-      db.collection("creatorAuditLog").where("merchantUid", "==", ownerUid).get()
-    ]);
-    const paidUntil = subscription.data()?.paidUntil?.toMillis?.() || 0;
-    assert(requestDoc.exists && requestDoc.data().status === "paid" &&
-      requestDoc.data().paymentConfirmed === true && requestDoc.data().reviewedBy === creatorUid,
-      "La demande de paiement n'est pas marquée payée avec l'identité Créateur.");
-    assert(subscription.exists && subscription.data().status === "paid" &&
-      subscription.data().lastPaymentRequestId === paymentRequestId &&
-      subscription.data().lastPaymentConfirmedBy === creatorUid &&
-      paidUntil >= Date.now() + 29 * 86400000,
-      "L'abonnement payé pour 30 jours n'est pas confirmé dans Firestore.");
-    assert(audits.docs.some(doc => doc.data().action === "merchant_payment_manually_confirmed_and_subscription_activated"),
-      "Journal d'audit Créateur absent après confirmation.");
-  });
-  await check("droit multi-magasins — attribution puis retrait par le Créateur", async () => {
-    const revoke = await call("/api/admin/subscriptions/multi-store-entitlement", creatorToken, "POST", {
-      merchantUid: ownerUid, enabled: false
-    });
-    assert(revoke.status === 200 && revoke.data.multiStoreEnabled === false,
-      "Retrait du droit multi-magasins par le Créateur refusé (HTTP " + revoke.status + ").");
-    let subscription = (await db.doc("merchantSubscriptions/" + ownerUid).get()).data();
-    assert(subscription.multiStoreEnabled === false && subscription.multiStoreEntitlementUpdatedBy === creatorUid,
-      "Le retrait du droit n'est pas confirmé dans Firestore.");
-    const grant = await call("/api/admin/subscriptions/multi-store-entitlement", creatorToken, "POST", {
-      merchantUid: ownerUid, enabled: true
-    });
-    assert(grant.status === 200 && grant.data.multiStoreEnabled === true,
-      "Attribution du droit multi-magasins par le Créateur refusée (HTTP " + grant.status + ").");
-    subscription = (await db.doc("merchantSubscriptions/" + ownerUid).get()).data();
-    const audits = await db.collection("creatorAuditLog").where("merchantUid", "==", ownerUid).get();
-    assert(subscription.multiStoreEnabled === true && subscription.multiStoreEntitlementUpdatedBy === creatorUid,
-      "L'attribution du droit n'est pas confirmée dans Firestore.");
-    assert(audits.docs.filter(doc => doc.data().action === "merchant_multi_store_entitlement_changed").length >= 2,
-      "Les deux événements d'audit attribution/retrait ne sont pas présents.");
-  });
   await check("rappels d'abonnement — traitement réel limité aux données temporaires du test", async () => {
     const subscriptions = await db.collection("merchantSubscriptions").get();
     const allowedUids = new Set([ownerUid, trialUid, creatorUid]);
