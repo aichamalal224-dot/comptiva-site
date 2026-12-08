@@ -42,7 +42,7 @@ async function createIdentity(label) {
   const password = randomUUID() + "Aa1!";
   const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: identityEmail, password, returnSecureToken: true })
+    body: JSON.stringify({ email: identityEmail, password, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || typeof result.idToken !== "string" || typeof result.localId !== "string") {
@@ -54,7 +54,7 @@ async function createIdentity(label) {
 async function call(path, token, method = "GET", body) {
   const response = await fetch(WORKER + path, {
     method, headers: headers(token),
-    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000)
   });
   const data = await response.json().catch(() => ({}));
   return { status: response.status, data };
@@ -83,7 +83,7 @@ async function cleanup() {
     await recursiveDelete("users/" + uid).catch(() => {});
   }
   for (const token of createdAuthTokens) {
-    await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }) }).catch(() => {});
+    await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }), signal: AbortSignal.timeout(10000) }).catch(() => {});
   }
 }
 try {
