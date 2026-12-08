@@ -59,7 +59,7 @@ export function createComptivaRecordSaleHandler(deps={}) {
    }
    const cash=method==="Mixte"?cashAmount:(method==="Espèces"?total:0);
    const mobile=method==="Mixte"?mobileAmount:(["Orange Money","Mobile Money"].includes(method)?total:0);
-   const ops=[{type:"update",path:productPath,fields:{quantity:encode(fromUnits(available-qtyUnits))},transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}];
+   const ops=[{type:"update",path:productPath,fields:{quantity:encode(fromUnits(available-qtyUnits))},updateMask:["quantity"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}];
    if(creditAmount>0){
     ops.push({type:"create",path:store+"/clients/"+clientId,fields:{id:encode(clientId),organizationId:encode(orgId),storeId:encode(storeId),name:encode(clientName.trim()),phone:encode(clientPhone.trim()),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
     ops.push({type:"create",path:debtPath,fields:{id:encode("debt_"+saleId),organizationId:encode(orgId),storeId:encode(storeId),saleId:encode(saleId),clientId:encode(clientId),clientName:encode(clientName.trim()),amount:encode(creditAmount),paidAmount:encode(0),remaining:encode(creditAmount),status:encode("unpaid"),description:encode("Crédit lié à la vente "+saleId),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
