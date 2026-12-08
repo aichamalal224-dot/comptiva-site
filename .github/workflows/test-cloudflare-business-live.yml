@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   live-test:
+    timeout-minutes: 8
     if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
     runs-on: ubuntu-latest
     steps:
@@ -57,3 +58,5 @@ jobs:
 # Re-run with disposable Firebase Auth REST identities; no Auth Admin permission is required.
 
 # Re-run after normalizing line breaks in the integration test harness.
+
+# Re-run with bounded HTTP requests and visible per-operation progress.
