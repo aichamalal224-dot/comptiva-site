@@ -1,7 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
 const PROJECT = "comptiva-test";
@@ -15,7 +14,6 @@ if (serviceAccount.project_id !== PROJECT || !String(serviceAccount.client_email
   throw new Error("Le compte de service ne correspond pas à Firebase TEST.");
 }
 const app = getApps()[0] || initializeApp({ credential: cert(serviceAccount), projectId: PROJECT });
-const auth = getAuth(app);
 const db = getFirestore(app);
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const apiKey = html.match(/apiKey:\s*"([^"]+)"/)?.[1];
@@ -29,30 +27,29 @@ const productId = "product_test";
 const clientId = "client_test";
 const debtId = "debt_test";
 const transferId = "transfer_test";
-const ownerUid = "test_owner_" + runId.slice(0, 24);
-const sellerUid = "test_seller_" + runId.slice(0, 24);
-const trialUid = "test_trial_" + runId.slice(0, 24);
-const email = uid => uid + "@comptiva-test.invalid";
-const createdAuthUsers = [];
+let ownerUid = "";
+let sellerUid = "";
+let trialUid = "";
+const createdAuthTokens = [];
 const createdPaths = [];
 const headers = token => ({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const report = [];
 let ownerToken, sellerToken, trialToken;
 
-async function createIdentity(uid) {
-  await auth.createUser({ uid, email: email(uid), emailVerified: true, password: randomUUID() + "Aa1!" });
-  createdAuthUsers.push(uid);
-  const customToken = await auth.createCustomToken(uid);
-  const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
+async function createIdentity(label) {
+  const identityEmail = "comptiva-test-" + runId + "-" + label + "@example.com";
+  const password = randomUUID() + "Aa1!";
+  const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: customToken, returnSecureToken: true })
+    body: JSON.stringify({ email: identityEmail, password, returnSecureToken: true })
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok || typeof result.idToken !== "string") {
-    throw new Error("Connexion réelle Firebase TEST impossible (HTTP " + response.status + ").");
+  if (!response.ok || typeof result.idToken !== "string" || typeof result.localId !== "string") {
+    throw new Error("Création d'identité Firebase TEST impossible (HTTP " + response.status + ").");
   }
-  return result.idToken;
+  createdAuthTokens.push(result.idToken);
+  return { uid: result.localId, email: identityEmail, idToken: result.idToken };
 }
 async function call(path, token, method = "GET", body) {
   const response = await fetch(WORKER + path, {
@@ -85,17 +82,15 @@ async function cleanup() {
     await db.doc("merchantSubscriptions/" + uid).delete().catch(() => {});
     await recursiveDelete("users/" + uid).catch(() => {});
   }
-  for (const uid of createdAuthUsers) await auth.deleteUser(uid).catch(() => {});
+  for (const token of createdAuthTokens) {\n    await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }) }).catch(() => {});\n  }
 }
 try {
-  ownerToken = await createIdentity(ownerUid);
-  sellerToken = await createIdentity(sellerUid);
-  trialToken = await createIdentity(trialUid);
+  const owner = await createIdentity("owner");\n  const seller = await createIdentity("seller");\n  const trial = await createIdentity("trial");\n  ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;\n  ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
 
   const future = Timestamp.fromMillis(Date.now() + 30 * 86400000);
-  await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: email(ownerUid), displayName: "COMPTIVA TEST " + runId });
+  await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: owner.email, displayName: "COMPTIVA TEST " + runId });
   await db.doc("merchantSubscriptions/" + ownerUid).set({ uid: ownerUid, status: "paid", paidUntil: future, multiStoreEnabled: true });
-  await db.doc("merchantDirectory/" + trialUid).set({ uid: trialUid, email: email(trialUid), displayName: "COMPTIVA TRIAL TEST " + runId });
+  await db.doc("merchantDirectory/" + trialUid).set({ uid: trialUid, email: trial.email, displayName: "COMPTIVA TRIAL TEST " + runId });
   await db.doc("organizations/" + orgId).set({ ownerUid, status: "active", storeCount: 2, testRunId: runId });
   for (const [id, name] of [[storeId, "Magasin TEST principal"], [secondStoreId, "Magasin TEST secondaire"]]) {
     await db.doc("organizations/" + orgId + "/stores/" + id).set({ name, status: "active", createdForTestRun: runId });
