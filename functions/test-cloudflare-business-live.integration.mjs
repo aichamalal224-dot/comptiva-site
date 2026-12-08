@@ -148,6 +148,12 @@ try {
   assert(creatorSignIn.ok && typeof creatorAuth.idToken === "string" && creatorAuth.localId === creatorUid,
     "Impossible d'obtenir un véritable jeton Firebase pour l'identité Créateur existante.");
   const creatorToken = creatorAuth.idToken;
+  // This is a genuine Firebase ID token exchanged from a TEST service-account-signed
+  // custom token for the existing Creator UID. It exercises Worker JWT verification;
+  // it does not simulate an interactive password sign-in by the human account owner.
+  assert(typeof creatorToken === "string" && creatorToken.split(".").length === 3,
+    "Jeton ID Firebase Créateur invalide.");
+  console.log("PASS — jeton ID Firebase signé pour le compte Créateur TEST (UID vérifié ; connexion interactive non simulée).");
 
   const future = Timestamp.fromMillis(Date.now() + 30 * 86400000);
   await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: owner.email, displayName: "COMPTIVA TEST " + runId });
@@ -434,7 +440,7 @@ try {
     assert(subscription.data().multiStoreEnabled === true, "La tentative refusée a modifié l'abonnement.");
   });
 
-  await check("validation paiement Créateur — transaction Firestore réelle avec principal de test contrôlé", async () => {
+  await check("route paiement Créateur — JWT Firebase réel vérifié par Worker et transaction Firestore", async () => {
     const result = await call("/api/admin/payment-requests/review", creatorToken, "POST", {
       requestId: paymentRequestId,
       decision: "confirm_manual",
@@ -461,7 +467,7 @@ try {
     assert(audits.docs.some(doc => doc.data().action === "merchant_payment_manually_confirmed_and_subscription_activated"),
       "Journal d'audit de confirmation absent.");
   });
-  await check("droit multi-magasins Créateur — attribution et retrait avec écritures Firestore réelles", async () => {
+  await check("route multi-magasins Créateur — JWT Firebase réel vérifié par Worker, attribution et retrait Firestore", async () => {
     const revoke = await call("/api/admin/subscriptions/multi-store-entitlement", creatorToken, "POST", {
       merchantUid: ownerUid, enabled: false
     });
