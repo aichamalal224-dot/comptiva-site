@@ -86,11 +86,11 @@ jobs:
             process.stdin.on("data", chunk => body += chunk);
             process.stdin.on("end", () => {
               const data = JSON.parse(body);
-              if (data.success !== true || !Array.isArray(data.result)) {
+              if (data.success !== true || !Array.isArray(data.result?.schedules)) {
                 console.error("Cloudflare API n’a pas confirmé les déclencheurs du Worker TEST.");
                 process.exit(1);
               }
-              const crons = data.result.map(item => item.cron).filter(Boolean);
+              const crons = data.result.schedules.map(item => item.cron).filter(Boolean);
               if (!crons.includes("0 9 * * *")) {
                 console.error("Cron quotidien 09:00 UTC absent du Worker TEST.", crons);
                 process.exit(1);
