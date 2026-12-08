@@ -37,6 +37,7 @@ import { handleComptivaPreviewLegacyMigration, handleComptivaMigrateLegacyData }
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
+// /health is GET; keep GET advertised alongside POST and preflight for browser clients.
 function response(data, status, origin, allowedOrigin) {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
