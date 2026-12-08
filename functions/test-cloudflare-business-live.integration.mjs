@@ -2,8 +2,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
-import { createComptivaPaymentReviewHandler } from "../cloudflare-payment-review.mjs";
-import { createComptivaSubscriptionHandlers } from "../cloudflare-subscriptions.mjs";
+import { getAuth } from "firebase-admin/auth";
 import testWorker from "../cloudflare-business-worker-test.mjs";
 
 const PROJECT = "comptiva-test";
@@ -24,18 +23,6 @@ const testWorkerEnv = {
   FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
   FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET
 };
-const creatorPrincipalFixture = {
-  uid: "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2",
-  claims: { sub: "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2" }
-};
-async function callCreatorHandler(handler, body) {
-  const response = await handler(new Request("https://worker.test", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  }), testWorkerEnv);
-  return { status: response.status, data: await response.json() };
-}
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const apiKey = html.match(/apiKey:\s*"([^"]+)"/)?.[1];
 if (!apiKey) throw new Error("Clé Web publique Firebase TEST introuvable dans index.html.");
@@ -84,11 +71,7 @@ async function call(path, token, method = "GET", body) {
 }
 async function check(name, fn) {
   const result = await fn();
-  if (result && result.skip === true) {
-    report.push({ name, result: "SKIP" });
-    console.log("SKIP — " + name + " : " + result.reason);
-    return result;
-  }
+  assert(!(result && result.skip === true), "Un contrôle obligatoire a été ignoré : " + name);
   report.push({ name, result: "PASS" });
   console.log("PASS — " + name);
   return result;
@@ -136,6 +119,16 @@ try {
   const trial = await createIdentity("trial");
   ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
+  await getAuth(app).getUser(creatorUid);
+  const creatorCustomToken = await getAuth(app).createCustomToken(creatorUid);
+  const creatorSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: creatorCustomToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
+  });
+  const creatorAuth = await creatorSignIn.json().catch(() => ({}));
+  assert(creatorSignIn.ok && typeof creatorAuth.idToken === "string" && creatorAuth.localId === creatorUid,
+    "Impossible d'obtenir un véritable jeton Firebase pour l'identité Créateur existante.");
+  const creatorToken = creatorAuth.idToken;
 
   const future = Timestamp.fromMillis(Date.now() + 30 * 86400000);
   await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: owner.email, displayName: "COMPTIVA TEST " + runId });
@@ -423,10 +416,7 @@ try {
   });
 
   await check("validation paiement Créateur — transaction Firestore réelle avec principal de test contrôlé", async () => {
-    const handler = createComptivaPaymentReviewHandler({
-      authenticate: async () => creatorPrincipalFixture
-    });
-    const result = await callCreatorHandler(handler, {
+    const result = await call("/api/admin/payment-requests/review", creatorToken, "POST", {
       requestId: paymentRequestId,
       decision: "confirm_manual",
       note: "Paiement de test simulé ; contrôle de la transaction dans Firebase TEST."
@@ -442,30 +432,27 @@ try {
     ]);
     assert(requestDoc.exists && requestDoc.data().status === "paid" &&
       requestDoc.data().paymentConfirmed === true &&
-      requestDoc.data().reviewedBy === creatorPrincipalFixture.uid,
+      requestDoc.data().reviewedBy === creatorUid,
       "La demande de paiement n'est pas confirmée dans Firestore.");
     assert(subscription.exists && subscription.data().status === "paid" &&
       subscription.data().lastPaymentRequestId === paymentRequestId &&
-      subscription.data().lastPaymentConfirmedBy === creatorPrincipalFixture.uid &&
+      subscription.data().lastPaymentConfirmedBy === creatorUid &&
       subscription.data().paidUntil.toMillis() >= Date.now() + 29 * 86400000,
       "L'abonnement payé pour 30 jours n'est pas confirmé dans Firestore.");
     assert(audits.docs.some(doc => doc.data().action === "merchant_payment_manually_confirmed_and_subscription_activated"),
       "Journal d'audit de confirmation absent.");
   });
   await check("droit multi-magasins Créateur — attribution et retrait avec écritures Firestore réelles", async () => {
-    const handlers = createComptivaSubscriptionHandlers({
-      authenticate: async () => creatorPrincipalFixture
-    });
-    const revoke = await callCreatorHandler(handlers.setMultiStoreEntitlement, {
+    const revoke = await call("/api/admin/subscriptions/multi-store-entitlement", creatorToken, "POST", {
       merchantUid: ownerUid, enabled: false
     });
     assert(revoke.status === 200 && revoke.data.multiStoreEnabled === false,
       "Retrait du droit multi-magasins refusé (HTTP " + revoke.status + ").");
     let subscription = (await db.doc("merchantSubscriptions/" + ownerUid).get()).data();
     assert(subscription.multiStoreEnabled === false &&
-      subscription.multiStoreEntitlementUpdatedBy === creatorPrincipalFixture.uid,
+      subscription.multiStoreEntitlementUpdatedBy === creatorUid,
       "Retrait non confirmé dans Firestore.");
-    const grant = await callCreatorHandler(handlers.setMultiStoreEntitlement, {
+    const grant = await call("/api/admin/subscriptions/multi-store-entitlement", creatorToken, "POST", {
       merchantUid: ownerUid, enabled: true
     });
     assert(grant.status === 200 && grant.data.multiStoreEnabled === true,
@@ -479,19 +466,14 @@ try {
       "Journal d'audit attribution/retrait incomplet.");
   });
   await check("rappels d'abonnement — traitement réel limité aux données temporaires du test", async () => {
-    const subscriptions = await db.collection("merchantSubscriptions").get();
-    const allowedUids = new Set([ownerUid, trialUid, creatorUid]);
-    const unrelated = subscriptions.docs.filter(doc => !allowedUids.has(doc.id));
-    if (unrelated.length) {
-      return { skip: true, reason: "autres abonnements TEST présents ; aucun traitement global déclenché" };
-    }
     const expiry = Date.now() + 7 * 86400000;
     await db.doc("merchantSubscriptions/" + trialUid).update({ trialEnd: Timestamp.fromMillis(expiry) });
     const env = {
       COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: PROJECT,
       FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
       FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET,
-      COMPTIVA_ALLOWED_ORIGIN: process.env.COMPTIVA_ALLOWED_ORIGIN
+      COMPTIVA_ALLOWED_ORIGIN: process.env.COMPTIVA_ALLOWED_ORIGIN,
+      COMPTIVA_REMINDER_UIDS: trialUid
     };
     assert(typeof env.FIREBASE_CURSOR_SECRET === "string" && env.FIREBASE_CURSOR_SECRET.length >= 32, "Secret de curseur TEST absent.");
     let scheduledRun;
@@ -503,8 +485,8 @@ try {
     assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
   });
   const passed = report.filter(x => x.result === "PASS").length;
-  const skipped = report.filter(x => x.result === "SKIP").length;
-  console.log("BILAN TEST RÉEL : " + passed + " contrôles réussis ; " + skipped + " ignorés.");
+  assert(passed === report.length, "Tous les contrôles d’intégration doivent réussir sans omission.");
+  console.log("BILAN TEST RÉEL : " + passed + " contrôles réussis ; 0 ignoré.");
 } finally {
   await cleanup();
   console.log("NETTOYAGE TEST : identités Auth, organisation, magasins, produits, dettes, transferts, demandes de paiement, tickets et abonnements temporaires supprimés.");
