@@ -82,10 +82,16 @@ async function cleanup() {
     await db.doc("merchantSubscriptions/" + uid).delete().catch(() => {});
     await recursiveDelete("users/" + uid).catch(() => {});
   }
-  for (const token of createdAuthTokens) {\n    await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }) }).catch(() => {});\n  }
+  for (const token of createdAuthTokens) {
+    await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token }) }).catch(() => {});
+  }
 }
 try {
-  const owner = await createIdentity("owner");\n  const seller = await createIdentity("seller");\n  const trial = await createIdentity("trial");\n  ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;\n  ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
+  const owner = await createIdentity("owner");
+  const seller = await createIdentity("seller");
+  const trial = await createIdentity("trial");
+  ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
+  ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
 
   const future = Timestamp.fromMillis(Date.now() + 30 * 86400000);
   await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: owner.email, displayName: "COMPTIVA TEST " + runId });
