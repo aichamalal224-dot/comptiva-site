@@ -119,13 +119,19 @@ try {
   const trial = await createIdentity("trial");
   ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
-  await getAuth(app).getUser(creatorUid);
   const creatorCustomToken = await getAuth(app).createCustomToken(creatorUid);
   const creatorSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: creatorCustomToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
   });
   const creatorAuth = await creatorSignIn.json().catch(() => ({}));
+  if (creatorSignIn.ok && creatorAuth.isNewUser === true && typeof creatorAuth.idToken === "string") {
+    await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: creatorAuth.idToken }), signal: AbortSignal.timeout(10000)
+    });
+    throw new Error("L'identité Créateur configurée n'existe pas déjà dans Firebase TEST ; aucun compte Créateur temporaire n'est conservé.");
+  }
   assert(creatorSignIn.ok && typeof creatorAuth.idToken === "string" && creatorAuth.localId === creatorUid,
     "Impossible d'obtenir un véritable jeton Firebase pour l'identité Créateur existante.");
   const creatorToken = creatorAuth.idToken;
