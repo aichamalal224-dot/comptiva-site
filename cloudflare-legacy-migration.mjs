@@ -135,6 +135,7 @@ function validateLegacy(source, now) {
 export function createComptivaLegacyMigrationHandlers(deps={}) {
   const auth=deps.authenticate||authenticateFirebaseRequest;
   const read=deps.read||((env,path)=>firestoreDocumentRequest(env,path));
+  const readOptional=async(env,path)=>{try{return await read(env,path);}catch(error){if(error?.status===404)return null;throw error;}};
   const begin=deps.begin||beginFirestoreTransaction, get=deps.get||getFirestoreDocumentInTransaction;
   const commit=deps.commit||commitFirestoreTransaction, rollback=deps.rollback||rollbackFirestoreTransaction;
   const now=deps.now||(()=>Date.now());
@@ -184,7 +185,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
       const ids=rows.filter(r=>r&&safeId(r.id)).map(r=>r.id);
       let collisions=0;
       for(let offset=0;offset<ids.length;offset+=200) {
-        const docs=await Promise.all(ids.slice(offset,offset+200).map(id=>read(env,root+"/stores/"+ctx.storeId+"/"+table+"/"+id)));
+        const docs=await Promise.all(ids.slice(offset,offset+200).map(id=>readOptional(env,root+"/stores/"+ctx.storeId+"/"+table+"/"+id)));
         collisions+=docs.filter(Boolean).length;
       }
       source.tables[table].collisions=collisions;
@@ -192,7 +193,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
     }
     let profileCollision=false;
     if(result.profilePresent) {
-      profileCollision=!!await read(env,root+"/stores/"+ctx.storeId+"/settings/profile");
+      profileCollision=!!await readOptional(env,root+"/stores/"+ctx.storeId+"/settings/profile");
       if(profileCollision) source.blockers.push("profile:destination_collision");
     }
     const blockers=[...new Set(source.blockers)];
