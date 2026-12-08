@@ -460,7 +460,7 @@ try {
     subscription = (await db.doc("merchantSubscriptions/" + ownerUid).get()).data();
     const audits = await db.collection("creatorAuditLog").where("merchantUid", "==", ownerUid).get();
     assert(subscription.multiStoreEnabled === true &&
-      subscription.multiStoreEntitlementUpdatedBy === creatorPrincipalFixture.uid,
+      subscription.multiStoreEntitlementUpdatedBy === creatorUid,
       "Attribution non confirmée dans Firestore.");
     assert(audits.docs.filter(doc => doc.data().action === "merchant_multi_store_entitlement_changed").length >= 2,
       "Journal d'audit attribution/retrait incomplet.");
