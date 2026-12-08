@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { processComptivaSubscriptionReminders } from "../cloudflare-subscription-reminders.mjs";
+import { createComptivaPaymentReviewHandler } from "../cloudflare-payment-review.mjs";
+import { createComptivaSubscriptionHandlers } from "../cloudflare-subscriptions.mjs";
 
 const PROJECT = "comptiva-test";
 const WORKER = process.env.COMPTIVA_TEST_WORKER_URL || "https://comptiva-business-test.aichamalal224.workers.dev";
@@ -16,6 +18,24 @@ if (serviceAccount.project_id !== PROJECT || !String(serviceAccount.client_email
 }
 const app = getApps()[0] || initializeApp({ credential: cert(serviceAccount), projectId: PROJECT });
 const db = getFirestore(app);
+const testWorkerEnv = {
+  COMPTIVA_ENVIRONMENT: "test",
+  FIREBASE_PROJECT_ID: PROJECT,
+  FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+  FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET
+};
+const creatorPrincipalFixture = {
+  uid: "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2",
+  claims: { sub: "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2" }
+};
+async function callCreatorHandler(handler, body) {
+  const response = await handler(new Request("https://worker.test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  }), testWorkerEnv);
+  return { status: response.status, data: await response.json() };
+}
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const apiKey = html.match(/apiKey:\s*"([^"]+)"/)?.[1];
 if (!apiKey) throw new Error("Clé Web publique Firebase TEST introuvable dans index.html.");
@@ -383,6 +403,62 @@ try {
     assert(requestDoc.docs[0]?.data().status === "pending_manual_verification" && subscription.data().multiStoreEnabled === true, "Une tentative refusée a modifié les données.");
   });
 
+  await check("validation paiement Créateur — transaction Firestore réelle avec principal de test contrôlé", async () => {
+    const handler = createComptivaPaymentReviewHandler({
+      authenticate: async () => creatorPrincipalFixture
+    });
+    const result = await callCreatorHandler(handler, {
+      requestId: paymentRequestId,
+      decision: "confirm_manual",
+      note: "Paiement de test simulé ; contrôle de la transaction dans Firebase TEST."
+    });
+    assert(result.status === 200 && result.data.ok === true &&
+      result.data.status === "paid" && result.data.paymentConfirmed === true &&
+      result.data.subscriptionActivated === true,
+      "Confirmation paiement Créateur impossible (HTTP " + result.status + "): " + JSON.stringify(result.data));
+    const [requestDoc, subscription, audits] = await Promise.all([
+      db.doc("merchantPaymentRequests/" + paymentRequestId).get(),
+      db.doc("merchantSubscriptions/" + ownerUid).get(),
+      db.collection("creatorAuditLog").where("merchantUid", "==", ownerUid).get()
+    ]);
+    assert(requestDoc.exists && requestDoc.data().status === "paid" &&
+      requestDoc.data().paymentConfirmed === true &&
+      requestDoc.data().reviewedBy === creatorPrincipalFixture.uid,
+      "La demande de paiement n'est pas confirmée dans Firestore.");
+    assert(subscription.exists && subscription.data().status === "paid" &&
+      subscription.data().lastPaymentRequestId === paymentRequestId &&
+      subscription.data().lastPaymentConfirmedBy === creatorPrincipalFixture.uid &&
+      subscription.data().paidUntil.toMillis() >= Date.now() + 29 * 86400000,
+      "L'abonnement payé pour 30 jours n'est pas confirmé dans Firestore.");
+    assert(audits.docs.some(doc => doc.data().action === "merchant_payment_manually_confirmed_and_subscription_activated"),
+      "Journal d'audit de confirmation absent.");
+  });
+  await check("droit multi-magasins Créateur — attribution et retrait avec écritures Firestore réelles", async () => {
+    const handlers = createComptivaSubscriptionHandlers({
+      authenticate: async () => creatorPrincipalFixture
+    });
+    const revoke = await callCreatorHandler(handlers.setMultiStoreEntitlement, {
+      merchantUid: ownerUid, enabled: false
+    });
+    assert(revoke.status === 200 && revoke.data.multiStoreEnabled === false,
+      "Retrait du droit multi-magasins refusé (HTTP " + revoke.status + ").");
+    let subscription = (await db.doc("merchantSubscriptions/" + ownerUid).get()).data();
+    assert(subscription.multiStoreEnabled === false &&
+      subscription.multiStoreEntitlementUpdatedBy === creatorPrincipalFixture.uid,
+      "Retrait non confirmé dans Firestore.");
+    const grant = await callCreatorHandler(handlers.setMultiStoreEntitlement, {
+      merchantUid: ownerUid, enabled: true
+    });
+    assert(grant.status === 200 && grant.data.multiStoreEnabled === true,
+      "Attribution du droit multi-magasins refusée (HTTP " + grant.status + ").");
+    subscription = (await db.doc("merchantSubscriptions/" + ownerUid).get()).data();
+    const audits = await db.collection("creatorAuditLog").where("merchantUid", "==", ownerUid).get();
+    assert(subscription.multiStoreEnabled === true &&
+      subscription.multiStoreEntitlementUpdatedBy === creatorPrincipalFixture.uid,
+      "Attribution non confirmée dans Firestore.");
+    assert(audits.docs.filter(doc => doc.data().action === "merchant_multi_store_entitlement_changed").length >= 2,
+      "Journal d'audit attribution/retrait incomplet.");
+  });
   await check("rappels d'abonnement — traitement réel limité aux données temporaires du test", async () => {
     const subscriptions = await db.collection("merchantSubscriptions").get();
     const allowedUids = new Set([ownerUid, trialUid, creatorUid]);
