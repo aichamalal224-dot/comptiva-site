@@ -278,7 +278,16 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
       else ops.push({type:"create",path:jobPath,fields:{...fields,createdBy:str(ctx.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
       await commit(env,tx,ops);committed=true;
       return json({status:done?"completed":"in_progress",migrated:next,total,remaining:total-next,chunkSize:chunk.length,sourcePreserved:true});
-    } catch(_) { return json({error:"Migration impossible pour le moment. La source historique est conservée."},500); }
+    } catch(error) {
+      // Keep client responses generic; emit only bounded diagnostic metadata for TEST Worker observability.
+      console.error("COMPTIVA_TEST_LEGACY_MIGRATION_FAILED", {
+        status: Number.isInteger(error?.status) ? error.status : null,
+        code: typeof error?.code === "string" ? error.code.slice(0, 80) : null,
+        reason: typeof error?.reason === "string" ? error.reason.slice(0, 200) : null,
+        details: typeof error?.details === "string" ? error.details.slice(0, 200) : null
+      });
+      return json({error:"Migration impossible pour le moment. La source historique est conservée."},500);
+    }
     finally { if(tx&&!committed) try{await rollback(env,tx);}catch(_){} }
   }
   return {handlePreview,handleMigrate};
