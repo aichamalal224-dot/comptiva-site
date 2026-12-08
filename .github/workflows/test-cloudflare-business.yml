@@ -36,3 +36,5 @@ jobs:
 # Re-run full Cloudflare test glob after adding positive transaction coverage.
 
 # Re-run after supplying a structurally valid supplier receipt test payload.
+
+# Re-run route smoke tests with expected validation failures included.
