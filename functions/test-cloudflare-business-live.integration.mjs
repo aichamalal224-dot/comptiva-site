@@ -38,6 +38,7 @@ const headers = token => ({ Authorization: "Bearer " + token, "Content-Type": "a
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const report = [];
 let ownerToken, sellerToken, trialToken;
+let paymentRequestId = "";
 
 async function createIdentity(label) {
   const identityEmail = "comptiva-test-" + runId + "-" + label + "@example.com";
@@ -172,6 +173,7 @@ try {
       reference: "TEST-" + runId, method: "Orange Money"
     });
     assert(r.status === 201 && r.data.ok === true && r.data.paymentConfirmed === false, "Demande paiement inattendue (HTTP " + r.status + ").");
+    paymentRequestId = r.data.requestId;
     const snap = await db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get();
     assert(snap.size === 1 && snap.docs[0].data().status === "pending_manual_verification", "Demande absente ou statut incorrect dans Firestore.");
     return r.data.requestId;
@@ -203,6 +205,192 @@ try {
     assert(r.status === 201 && r.data.created === true && r.data.status === "trial", "Essai non créé (HTTP " + r.status + ").");
     const sub = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
     assert(sub.status === "trial" && sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000, "Dates d'essai incorrectes dans Firestore.");
+  });
+  let patronTaskId = "";
+  await check("tâche patron-vendeur — création atomique par le patron", async () => {
+    const r = await call("/api/orders/patron-task?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
+      orderId: "task_" + runId.slice(0, 16), idempotencyKey: "taskidem_" + runId.slice(0, 12),
+      assignedSellerUid: sellerUid, title: "Tâche temporaire TEST", description: "Vérifier le parcours patron-vendeur"
+    });
+    assert(r.status === 201 && r.data.status === "assigned", "Création tâche refusée (HTTP " + r.status + ").");
+    patronTaskId = "task_" + runId.slice(0, 16);
+    const doc = await db.doc("organizations/" + orgId + "/orders/" + patronTaskId).get();
+    assert(doc.exists && doc.data().workflowType === "patron_task" && doc.data().assignedSellerUid === sellerUid, "Tâche absente de Firestore.");
+  });
+  await check("tâches vendeur — lecture et transitions acceptée/en cours/terminée", async () => {
+    const list = await call("/api/orders/seller-tasks?orgId=" + orgId, sellerToken);
+    assert(list.status === 200 && list.data.orders?.some(x => x.id === patronTaskId), "Tâche absente du compte vendeur (HTTP " + list.status + ").");
+    for (const [status, suffix] of [["accepted","accept"],["in_progress","start"],["completed","complete"]]) {
+      const r = await call("/api/orders/patron-task/transition?orgId=" + orgId, sellerToken, "POST", {
+        orderId: patronTaskId, transitionId: "tr_" + suffix + "_" + runId.slice(0, 8),
+        idempotencyKey: "idem_" + suffix + "_" + runId.slice(0, 8), status
+      });
+      assert(r.status === 200 && r.data.status === status, "Transition " + status + " refusée (HTTP " + r.status + ").");
+    }
+    const order = (await db.doc("organizations/" + orgId + "/orders/" + patronTaskId).get()).data();
+    assert(order.status === "completed", "Statut final de tâche incorrect dans Firestore.");
+  });
+
+  const supplierOrderId = "sup_" + runId.slice(0, 16);
+  await check("commande fournisseur — création patron et écriture idempotente", async () => {
+    const r = await call("/api/orders/supplier?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
+      orderId: supplierOrderId, idempotencyKey: "supidem_" + runId.slice(0, 12),
+      supplierName: "Fournisseur TEST", supplierPhone: "+224600000001", notes: "Commande temporaire",
+      lines: [{ productId, quantity: 2, unitCost: 500 }]
+    });
+    assert(r.status === 201 && r.data.status === "submitted", "Commande fournisseur non créée (HTTP " + r.status + ").");
+    const doc = await db.doc("organizations/" + orgId + "/orders/" + supplierOrderId).get();
+    assert(doc.exists && doc.data().workflowType === "supplier_order" && doc.data().status === "submitted", "Commande absente de Firestore.");
+  });
+  await check("commande fournisseur — acceptation puis réception partielle et stock atomique", async () => {
+    const transition = await call("/api/orders/supplier/transition?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
+      orderId: supplierOrderId, transitionId: "supplier_accept_" + runId.slice(0, 8),
+      idempotencyKey: "supplier_accept_idem_" + runId.slice(0, 8), status: "supplier_accepted"
+    });
+    assert(transition.status === 200 && transition.data.status === "supplier_accepted", "Acceptation fournisseur refusée (HTTP " + transition.status + ").");
+    const receiptId = "receipt_" + runId.slice(0, 16);
+    const receive = await call("/api/orders/supplier/receive?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
+      orderId: supplierOrderId, receiptId, idempotencyKey: "receiptidem_" + runId.slice(0, 12),
+      receivedLines: [{ productId, quantity: 1 }], method: "Crédit fournisseur"
+    });
+    assert(receive.status === 200 && receive.data.status === "partially_received", "Réception fournisseur incorrecte (HTTP " + receive.status + ").");
+    const [order, product] = await Promise.all([
+      db.doc("organizations/" + orgId + "/orders/" + supplierOrderId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId).get()
+    ]);
+    assert(order.data().status === "partially_received" && order.data().lines[0].receivedQuantity === 1, "État de réception non persisté.");
+    assert(product.data().quantity === 11, "Le stock n'a pas augmenté exactement d'une unité.");
+  });
+
+  const stockTransferId = "stock_" + runId.slice(0, 16);
+  const stockTransferKey = "stockidem_" + runId.slice(0, 12);
+  await check("transfert de stock — création, expédition et réception entre deux magasins", async () => {
+    const create = await call("/api/transfers/create?orgId=" + orgId + "&fromStoreId=" + storeId, ownerToken, "POST", {
+      transferId: stockTransferId, idempotencyKey: stockTransferKey,
+      toStoreId: secondStoreId, productId, quantity: 2
+    });
+    assert(create.status === 201 && create.data.status === "pending_dispatch", "Création transfert refusée (HTTP " + create.status + ").");
+    const dispatch = await call("/api/transfers/dispatch?orgId=" + orgId + "&fromStoreId=" + storeId, ownerToken, "POST", {
+      transferId: stockTransferId, idempotencyKey: stockTransferKey
+    });
+    assert(dispatch.status === 200 && dispatch.data.status === "in_transit", "Expédition transfert refusée (HTTP " + dispatch.status + ").");
+    const receive = await call("/api/transfers/receive?orgId=" + orgId + "&toStoreId=" + secondStoreId, ownerToken, "POST", {
+      transferId: stockTransferId, idempotencyKey: "receipt_stock_" + runId.slice(0, 10),
+      acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
+    });
+    assert(receive.status === 200 && receive.data.ok === true, "Réception transfert refusée (HTTP " + receive.status + ").");
+    const [source, destination, transfer] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + secondStoreId + "/products/" + productId).get(),
+      db.doc("organizations/" + orgId + "/transfers/" + stockTransferId).get()
+    ]);
+    assert(source.data().quantity === 9, "Le stock source doit être passé de 11 à 9.");
+    assert(destination.exists && destination.data().quantity === 2, "Le stock destinataire n'a pas reçu deux unités.");
+    assert(transfer.data().status === "received", "Le transfert n'est pas marqué reçu.");
+  });
+
+  const saleId = "sale_" + runId.slice(0, 16);
+  await check("vente — débit atomique du stock, registre et idempotence", async () => {
+    const r = await call("/api/sales/record?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
+      saleId, idempotencyKey: "saleidem_" + runId.slice(0, 12),
+      productId, quantity: 1, method: "Espèces"
+    });
+    assert(r.status === 200 && r.data.ok === true && r.data.saleId === saleId, "Vente refusée (HTTP " + r.status + ").");
+    const [sale, product, movement] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + saleId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId).get(),
+      db.doc("organizations/" + orgId + "/stockMovements/sale_" + saleId).get()
+    ]);
+    assert(sale.exists && sale.data().total === 1000 && movement.exists && product.data().quantity === 8, "Vente, mouvement ou stock incorrect après vente.");
+  });
+
+  await check("remboursement partagé — paiement dans un autre magasin et solde recalculé", async () => {
+    const paymentId = "pay_" + runId.slice(0, 16);
+    const r = await call("/api/debts/shared-payment", ownerToken, "POST", {
+      orgId, storeId: secondStoreId, debtStoreId: storeId, debtId, paymentId,
+      idempotencyKey: "payidem_" + runId.slice(0, 12), amount: 1000, method: "Espèces"
+    });
+    assert(r.status === 200 && r.data.ok === true, "Remboursement partagé refusé (HTTP " + r.status + "): " + JSON.stringify(r.data));
+    const [debt, payment] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + debtId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + secondStoreId + "/payments/" + paymentId).get()
+    ]);
+    assert(debt.data().paidAmount === 1000 && debt.data().remaining === 2000 && payment.exists, "Remboursement et solde Firestore incohérents.");
+  });
+
+  let createdStoreId = "";
+  await check("multi-magasins — création contrôlée du troisième magasin", async () => {
+    const r = await call("/api/organizations/store/create", ownerToken, "POST", { orgId, name: "Magasin TEST supplémentaire" });
+    assert(r.status === 201 && r.data.storeCount === 3 && r.data.storeId, "Création du magasin supplémentaire refusée (HTTP " + r.status + ").");
+    createdStoreId = r.data.storeId;
+    const [org, store] = await Promise.all([
+      db.doc("organizations/" + orgId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + createdStoreId).get()
+    ]);
+    assert(org.data().storeCount === 3 && store.exists && store.data().status === "active", "Magasin ou compteur non confirmé dans Firestore.");
+  });
+  await check("tableau de bord patron — agrégation réelle des magasins et commandes", async () => {
+    const r = await call("/api/dashboard/patron?orgId=" + orgId, ownerToken);
+    assert(r.status === 200 && r.data.organizationId === orgId && r.data.stores?.length === 3, "Tableau de bord patron incorrect (HTTP " + r.status + "): " + JSON.stringify(r.data));
+    assert(r.data.totals.salesCount >= 1 && r.data.supplierOrders?.some(x => x.id === supplierOrderId), "Ventes ou commandes fournisseur absentes du tableau de bord.");
+  });
+
+  await check("migration historique — prévisualisation sans écriture", async () => {
+    await db.doc("users/" + ownerUid + "/comptivaData/main").set({
+      db: { clients: [{ id: "legacy_client", name: "Client historique TEST" }], sales: [], debts: [] }
+    });
+    const r = await call("/api/migration/preview", ownerToken, "POST", { orgId, storeId });
+    assert(r.status === 200 && r.data.status === "preview_ready" && r.data.writable === false, "Prévisualisation migration incorrecte (HTTP " + r.status + "): " + JSON.stringify(r.data));
+    const destination = await db.doc("organizations/" + orgId + "/stores/" + storeId + "/clients/legacy_client").get();
+    assert(!destination.exists, "La prévisualisation ne doit rien écrire.");
+  });
+  await check("migration historique — copie contrôlée et source conservée", async () => {
+    const r = await call("/api/migration/run", ownerToken, "POST", { orgId, storeId, confirm: true });
+    assert(r.status === 200 && r.data.status === "completed" && r.data.migrated === 1, "Migration contrôlée incorrecte (HTTP " + r.status + "): " + JSON.stringify(r.data));
+    const [source, destination, job] = await Promise.all([
+      db.doc("users/" + ownerUid + "/comptivaData/main").get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/clients/legacy_client").get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/migrationJobs/legacy-main-v1").get()
+    ]);
+    assert(source.exists && destination.exists && destination.data().legacyMigrationId === "legacy-main-v1" && job.data().status === "completed", "Source, copie ou journal de migration incorrect.");
+  });
+
+  await check("protections Créateur — un commerçant ne peut ni confirmer un paiement ni activer multi-magasins", async () => {
+    const payment = await call("/api/admin/payment-requests/review", ownerToken, "POST", {
+      requestId: paymentRequestId, decision: "confirm_manual", note: "Tentative non autorisée depuis identité commerçant TEST"
+    });
+    const entitlement = await call("/api/admin/subscriptions/multi-store-entitlement", ownerToken, "POST", {
+      merchantUid: ownerUid, enabled: false
+    });
+    const [requestDoc, subscription] = await Promise.all([
+      db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get(),
+      db.doc("merchantSubscriptions/" + ownerUid).get()
+    ]);
+    assert(payment.status === 403 && entitlement.status === 403, "Une opération réservée au Créateur a été autorisée.");
+    assert(requestDoc.docs[0]?.data().status === "pending_manual_verification" && subscription.data().multiStoreEnabled === true, "Une tentative refusée a modifié les données.");
+  });
+
+  await check("rappels d'abonnement — traitement réel limité aux données temporaires du test", async () => {
+    const subscriptions = await db.collection("merchantSubscriptions").get();
+    const allowedUids = new Set([ownerUid, trialUid, creatorUid]);
+    const unrelated = subscriptions.docs.filter(doc => !allowedUids.has(doc.id));
+    if (unrelated.length) {
+      report.push({ name: "rappels d'abonnement", result: "SKIP — autres abonnements TEST présents, aucune notification globale déclenchée" });
+      console.log("SKIP — rappels : autres abonnements présents dans Firebase TEST, aucune modification globale.");
+      return;
+    }
+    const expiry = Date.now() + 7 * 86400000;
+    await db.doc("merchantSubscriptions/" + trialUid).update({ trialEnd: Timestamp.fromMillis(expiry) });
+    const env = {
+      COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: PROJECT,
+      FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+      FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET
+    };
+    assert(typeof env.FIREBASE_CURSOR_SECRET === "string" && env.FIREBASE_CURSOR_SECRET.length >= 32, "Secret de curseur TEST absent.");
+    const result = await processComptivaSubscriptionReminders(env);
+    const notificationId = "subscription_expiring_7_" + expiry;
+    const notification = await db.doc("users/" + trialUid + "/notifications/" + notificationId).get();
+    assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
   });
   console.log("BILAN TEST RÉEL : " + report.length + " contrôles réussis.");
 } finally {
