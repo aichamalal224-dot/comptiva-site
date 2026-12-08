@@ -74,9 +74,29 @@ function isolatedTestConfig(env) {
 }
 
 export default {
-  async scheduled(_event, env, ctx) {
+  async scheduled(event, env, ctx) {
     if (!isolatedTestConfig(env)) throw new Error("Worker métier TEST non configuré pour les rappels.");
-    ctx.waitUntil(processComptivaSubscriptionReminders(env));
+    const cron = typeof event?.cron === "string" ? event.cron : "unknown";
+    ctx.waitUntil(processComptivaSubscriptionReminders(env).then(result => {
+      // Safe operational evidence: counts only, never merchant identifiers or notification content.
+      console.log("COMPTIVA_TEST_CRON_EXECUTED", JSON.stringify({
+        environment: "test",
+        project: "comptiva-test",
+        cron,
+        scanned: result.scanned,
+        created: result.created,
+        completedAt: new Date().toISOString()
+      }));
+      return result;
+    }).catch(error => {
+      console.error("COMPTIVA_TEST_CRON_FAILED", JSON.stringify({
+        environment: "test",
+        project: "comptiva-test",
+        cron,
+        errorName: error?.name || "Error"
+      }));
+      throw error;
+    }));
   },
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
