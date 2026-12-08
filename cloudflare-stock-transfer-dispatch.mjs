@@ -53,7 +53,7 @@ export function createComptivaStockTransferDispatchHandler(deps={}) {
    await commit(env,tx,[
     {type:"update",path:productPath,fields:{quantity:encode((units(product.quantity)-units(current.quantity))/100)},updateMask:["quantity"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]},
     {type:"create",path:movementPath,fields:{id:encode("dispatch_"+transferId),organizationId:encode(orgId),storeId:encode(current.fromStoreId),productId:encode(current.productId),movementType:encode("transfer_dispatch"),operationId:encode(transferId),quantityDelta:encode(-current.quantity),idempotencyKey:encode("dispatch_"+idempotencyKey),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
-    {type:"update",path:transferPath,fields:{status:encode("in_transit"),dispatchedBy:encode(access.uid)},transforms:[{fieldPath:"dispatchedAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}
+    {type:"update",path:transferPath,fields:{status:encode("in_transit"),dispatchedBy:encode(access.uid)},updateMask:["status","dispatchedBy"],transforms:[{fieldPath:"dispatchedAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}
    ]);
    done=true;return json({ok:true,status:"in_transit"});
   }catch(_){return json({error:"Expédition impossible pour le moment."},500);}
