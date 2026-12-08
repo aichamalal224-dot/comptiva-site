@@ -165,7 +165,7 @@ export function createComptivaPaymentRequestListHandler(deps={}) {
     try {
       const docs=await query(env,"merchantPaymentRequests",{
         ...(creator?{}:{where:{fieldPath:"merchantUid",op:"EQUAL",value:s(p.uid)}}),
-        limit:200
+        limit:100
       });
       const requests=docs.map(d=>{
         const v=decode(d)||{};
