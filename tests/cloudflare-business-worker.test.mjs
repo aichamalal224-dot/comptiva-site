@@ -113,3 +113,32 @@ test("le déclencheur quotidien existe et refuse toute configuration hors TEST",
     /Worker métier TEST non configuré/
   );
 });
+
+
+test("all remaining mounted business routes are wired and reject unauthenticated requests", async () => {
+  const cases = [
+    ["https://worker.test/api/orders/supplier/receive", "POST"],
+    ["https://worker.test/api/transfers/create", "POST"],
+    ["https://worker.test/api/transfers/dispatch", "POST"],
+    ["https://worker.test/api/transfers/receive", "POST"],
+    ["https://worker.test/api/sales/record", "POST"],
+    ["https://worker.test/api/orders/patron-task/transition", "POST"],
+    ["https://worker.test/api/payments/request", "POST"],
+    ["https://worker.test/api/admin/payment-requests/review", "POST"],
+    ["https://worker.test/api/subscriptions/start-trial", "POST"],
+    ["https://worker.test/api/admin/subscriptions/multi-store-entitlement", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/sale-catalog", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/open-debts", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/incoming-transfers", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/transfer-products", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/seller-presence", "POST"]
+  ];
+  for (const [url, method] of cases) {
+    const response = await worker.fetch(new Request(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ online: true })
+    }), env);
+    assert.ok([401, 403].includes(response.status), `${url} must reject missing Firebase identity, got ${response.status}`);
+  }
+});
