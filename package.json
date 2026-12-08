@@ -11,7 +11,7 @@
     "test:customer-credits": "node tests/customer-credits.test.js",
     "test:patron-tasks-integration": "firebase emulators:exec --only firestore,functions,auth --project demo-comptiva-patron-tasks \"mocha tests/patron-tasks.integration.test.js\"",
     "test:service-worker": "node tests/service-worker.test.js",
-    "test:cloudflare-worker": "node tests/cloudflare-worker-config.test.js && node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs"
+    "test:cloudflare-worker": "node tests/cloudflare-worker-config.test.js && node --test tests/cloudflare-firebase.test.mjs tests/cloudflare-authorization.test.mjs tests/cloudflare-request-auth.test.mjs tests/cloudflare-store-api.test.mjs tests/cloudflare-store-read.test.mjs tests/cloudflare-business-worker-test.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
