@@ -30,8 +30,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: "22"
-      - uses: actions/setup-java@v4
+          node-version: "24.12"
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -44,6 +44,6 @@ jobs:
         working-directory: functions
         run: node -e "require.resolve('@google-cloud/firestore'); console.log('Firestore SDK available')"
       - name: Run subscription reminder unit tests
-        run: npm test --prefix functions
+        run: node --test functions/creator-auth.test.js functions/subscription-reminders.test.js
       - name: Run patron and seller Firebase Emulator integration tests
         run: npm run test:patron-tasks-integration
