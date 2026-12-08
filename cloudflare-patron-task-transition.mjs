@@ -58,7 +58,7 @@ export function createComptivaPatronTaskTransitionHandler(deps={}) {
    await commit(env,tx,[
     {type:"create",path:eventPath,fields,transforms:eventTransforms},
     {type:"create",path:idemPath,fields:idemFields,transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
-    {type:"update",path:orderPath,fields:orderFields,transforms:orderTransforms}
+    {type:"update",path:orderPath,fields:orderFields,updateMask:Object.keys(orderFields),transforms:orderTransforms}
    ]);
    done=true;return json({ok:true,orderId,status});
   }catch(_){return json({error:"Transition de commande impossible pour le moment."},500);}
