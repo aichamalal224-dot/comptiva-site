@@ -95,3 +95,5 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
           node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==29) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés.");'
+
+# Re-deploy the isolated TEST Worker after route and transaction coverage updates.
