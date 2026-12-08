@@ -219,12 +219,15 @@ try {
     const messages = await db.collection("supportTickets/" + ticketId + "/messages").get();
     assert(ticket.exists && ticket.data().merchantUid === ownerUid && messages.size === 1, "Ticket/message non confirmé dans Firestore.");
   });
-  await check("support — liste et conversation du propriétaire", async () => {
+  await check("support — liste des tickets du propriétaire", async () => {
     const list = await call("/api/support/tickets", ownerToken);
-    const conversation = await call("/api/support/conversation?ticketId=" + encodeURIComponent(ticketId), ownerToken);
     assert(list.status === 200 && list.data.tickets?.some(t => t.id === ticketId), "Ticket absent de la liste (HTTP " + list.status + "): " + JSON.stringify(list.data));
+  });
+  await check("support — lecture de la conversation du propriétaire", async () => {
+    const conversation = await call("/api/support/conversation?ticketId=" + encodeURIComponent(ticketId), ownerToken);
     assert(conversation.status === 200 && conversation.data.messages?.some(m => m.body.includes(runId)), "Conversation absente.");
   });
+
   await check("essai 14 jours — création côté serveur", async () => {
     const r = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
     assert(r.status === 201 && r.data.created === true && r.data.status === "trial", "Essai non créé (HTTP " + r.status + ").");
@@ -242,9 +245,11 @@ try {
     const doc = await db.doc("organizations/" + orgId + "/orders/" + patronTaskId).get();
     assert(doc.exists && doc.data().workflowType === "patron_task" && doc.data().assignedSellerUid === sellerUid, "Tâche absente de Firestore.");
   });
-  await check("tâches vendeur — lecture et transitions acceptée/en cours/terminée", async () => {
+  await check("tâches vendeur — lecture de la liste personnelle", async () => {
     const list = await call("/api/orders/seller-tasks?orgId=" + orgId, sellerToken);
     assert(list.status === 200 && list.data.orders?.some(x => x.id === patronTaskId), "Tâche absente du compte vendeur (HTTP " + list.status + ").");
+  });
+  await check("tâches patron-vendeur — transition acceptée, en cours puis terminée", async () => {
     for (const [status, suffix] of [["accepted","accept"],["in_progress","start"],["completed","complete"]]) {
       const r = await call("/api/orders/patron-task/transition?orgId=" + orgId, sellerToken, "POST", {
         orderId: patronTaskId, transitionId: "tr_" + suffix + "_" + runId.slice(0, 8),
@@ -267,15 +272,19 @@ try {
     const doc = await db.doc("organizations/" + orgId + "/orders/" + supplierOrderId).get();
     assert(doc.exists && doc.data().workflowType === "supplier_order" && doc.data().status === "submitted", "Commande absente de Firestore.");
   });
-  await check("commande fournisseur — acceptation puis réception partielle et stock atomique", async () => {
+  await check("commande fournisseur — acceptation par le patron", async () => {
     const transition = await call("/api/orders/supplier/transition?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
       orderId: supplierOrderId, transitionId: "supplier_accept_" + runId.slice(0, 8),
       idempotencyKey: "supplier_accept_idem_" + runId.slice(0, 8), status: "supplier_accepted"
     });
     assert(transition.status === 200 && transition.data.status === "supplier_accepted", "Acceptation fournisseur refusée (HTTP " + transition.status + ").");
-    const receiptId = "receipt_" + runId.slice(0, 16);
+    const order = (await db.doc("organizations/" + orgId + "/orders/" + supplierOrderId).get()).data();
+    assert(order.status === "supplier_accepted", "Acceptation non persistée dans Firestore.");
+  });
+  const supplierReceiptId = "receipt_" + runId.slice(0, 16);
+  await check("commande fournisseur — réception partielle et mise à jour atomique du stock", async () => {
     const receive = await call("/api/orders/supplier/receive?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
-      orderId: supplierOrderId, receiptId, idempotencyKey: "receiptidem_" + runId.slice(0, 12),
+      orderId: supplierOrderId, receiptId: supplierReceiptId, idempotencyKey: "receiptidem_" + runId.slice(0, 12),
       receivedLines: [{ productId, quantity: 1 }], method: "Crédit fournisseur"
     });
     assert(receive.status === 200 && receive.data.status === "partially_received", "Réception fournisseur incorrecte (HTTP " + receive.status + ").");
@@ -289,16 +298,24 @@ try {
 
   const stockTransferId = "stock_" + runId.slice(0, 16);
   const stockTransferKey = "stockidem_" + runId.slice(0, 12);
-  await check("transfert de stock — création, expédition et réception entre deux magasins", async () => {
+  await check("transfert de stock — création", async () => {
     const create = await call("/api/transfers/create?orgId=" + orgId + "&fromStoreId=" + storeId, ownerToken, "POST", {
       transferId: stockTransferId, idempotencyKey: stockTransferKey,
       toStoreId: secondStoreId, productId, quantity: 2
     });
     assert(create.status === 201 && create.data.status === "pending_dispatch", "Création transfert refusée (HTTP " + create.status + ").");
+    const doc = (await db.doc("organizations/" + orgId + "/transfers/" + stockTransferId).get()).data();
+    assert(doc.status === "pending_dispatch", "Création du transfert non persistée.");
+  });
+  await check("transfert de stock — expédition", async () => {
     const dispatch = await call("/api/transfers/dispatch?orgId=" + orgId + "&fromStoreId=" + storeId, ownerToken, "POST", {
       transferId: stockTransferId, idempotencyKey: stockTransferKey
     });
     assert(dispatch.status === 200 && dispatch.data.status === "in_transit", "Expédition transfert refusée (HTTP " + dispatch.status + ").");
+    const doc = (await db.doc("organizations/" + orgId + "/transfers/" + stockTransferId).get()).data();
+    assert(doc.status === "in_transit", "Expédition non persistée.");
+  });
+  await check("transfert de stock — réception dans le magasin destinataire", async () => {
     const receive = await call("/api/transfers/receive?orgId=" + orgId + "&toStoreId=" + secondStoreId, ownerToken, "POST", {
       transferId: stockTransferId, idempotencyKey: "receipt_stock_" + runId.slice(0, 10),
       acceptedQuantity: 2, refusedQuantity: 0, damagedQuantity: 0
