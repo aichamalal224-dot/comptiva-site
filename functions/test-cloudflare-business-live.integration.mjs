@@ -1,8 +1,7 @@
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, createHash, createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
-import { getAuth } from "firebase-admin/auth";
 import testWorker from "../cloudflare-business-worker-test.mjs";
 
 const PROJECT = "comptiva-test";
@@ -119,7 +118,21 @@ try {
   const trial = await createIdentity("trial");
   ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
-  const creatorCustomToken = await getAuth(app).createCustomToken(creatorUid);
+  const tokenHeader = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const tokenPayload = Buffer.from(JSON.stringify({
+    iss: serviceAccount.client_email,
+    sub: serviceAccount.client_email,
+    aud: "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
+    iat: issuedAt,
+    exp: issuedAt + 3600,
+    uid: creatorUid
+  })).toString("base64url");
+  const unsignedCreatorToken = tokenHeader + "." + tokenPayload;
+  const signer = createSign("RSA-SHA256");
+  signer.update(unsignedCreatorToken);
+  signer.end();
+  const creatorCustomToken = unsignedCreatorToken + "." + signer.sign(serviceAccount.private_key).toString("base64url");
   const creatorSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: creatorCustomToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
