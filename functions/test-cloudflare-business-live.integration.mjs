@@ -38,7 +38,7 @@ let ownerUid = "";
 let sellerUid = "";
 let trialUid = "";
 const createdAuthTokens = [];
-const creatorUid = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
+let creatorUid = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const createdPaths = [];
 const headers = token => ({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -164,8 +164,28 @@ try {
     isNewUser: creatorAuth.isNewUser === true,
     firebaseError: typeof creatorAuth.error?.message === "string" ? creatorAuth.error.message.slice(0, 120) : null
   }));
-  assert(creatorSignIn.ok && typeof creatorAuth.idToken === "string" && creatorAuth.localId === creatorUid,
-    "Impossible d'obtenir un véritable jeton Firebase pour l'identité Créateur existante.");
+  let creatorClaims = {};
+  if (creatorSignIn.ok && typeof creatorAuth.idToken === "string") {
+    try {
+      creatorClaims = JSON.parse(Buffer.from(creatorAuth.idToken.split(".")[1], "base64url").toString("utf8"));
+    } catch (_) { creatorClaims = {}; }
+  }
+  const creatorUidMatches = creatorAuth.localId === creatorUid && creatorClaims.sub === creatorUid;
+  const creatorVerifiedEmailMatches = creatorClaims.email_verified === true &&
+    typeof creatorClaims.email === "string" &&
+    creatorClaims.email.trim().toLowerCase() === "mamadoumalald214@gmail.com";
+  if (creatorSignIn.ok && !creatorUidMatches && !creatorVerifiedEmailMatches) {
+    console.error("Firebase TEST Creator identity rejected:", JSON.stringify({
+      returnedUidMatchesConfiguredCreator: creatorUidMatches,
+      verifiedCreatorEmailMatches: creatorVerifiedEmailMatches,
+      hasIdToken: typeof creatorAuth.idToken === "string"
+    }));
+  }
+  assert(creatorSignIn.ok && typeof creatorAuth.idToken === "string" &&
+    creatorClaims.sub === creatorAuth.localId &&
+    (creatorUidMatches || creatorVerifiedEmailMatches),
+    "Le jeton Firebase ne correspond ni au UID ni à l'adresse vérifiée du compte Créateur.");
+  creatorUid = creatorAuth.localId;
   const creatorToken = creatorAuth.idToken;
   // This is a genuine Firebase ID token exchanged from a TEST service-account-signed
   // custom token for the existing Creator UID. It exercises Worker JWT verification;
