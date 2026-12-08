@@ -125,12 +125,12 @@ try {
   const trial = await createIdentity("trial");
   ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
-  // Resolve the configured Creator from Firebase TEST and let the Admin SDK
-  // mint the custom token. Never handcraft a Firebase custom-token JWT.
-  const creatorUser = await getAuth(app).getUser(creatorUid);
-  assert(creatorUser.uid === creatorUid, "Le compte Créateur configuré est introuvable dans Firebase TEST.");
-  assert(creatorUser.disabled !== true, "Le compte Créateur Firebase TEST est désactivé.");
-  const creatorCustomToken = await getAuth(app).createCustomToken(creatorUser.uid);
+  // Use the explicitly configured Creator UID in Firebase TEST. Avoid accounts:lookup:
+  // the deploy service account may mint custom tokens without Firebase Auth user-read access.
+  // Never handcraft a Firebase custom-token JWT.
+  assert(typeof creatorUid === "string" && creatorUid.length >= 20,
+    "UID du compte Créateur TEST absent ou invalide.");
+  const creatorCustomToken = await getAuth(app).createCustomToken(creatorUid);
   const creatorSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: creatorCustomToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
@@ -149,18 +149,15 @@ try {
   }
   const creatorIdentityValid = creatorSignIn.ok &&
     typeof creatorAuth.idToken === "string" &&
-    creatorAuth.localId === creatorUser.uid &&
-    creatorClaims.sub === creatorUser.uid;
+    creatorAuth.localId === creatorUid &&
+    creatorClaims.sub === creatorUid;
   console.log("Diagnostic identité Créateur TEST :", JSON.stringify({
     httpStatus: creatorSignIn.status,
     hasIdToken: typeof creatorAuth.idToken === "string",
-    uidMatches: creatorAuth.localId === creatorUser.uid && creatorClaims.sub === creatorUser.uid,
-    accountExists: true,
-    accountDisabled: creatorUser.disabled === true
+    uidMatches: creatorAuth.localId === creatorUid && creatorClaims.sub === creatorUid
   }));
   assert(creatorIdentityValid,
-    "Le jeton Firebase retourné ne correspond pas au compte Créateur existant dans Firebase TEST.");
-  creatorUid = creatorUser.uid;
+    "Le jeton Firebase retourné ne correspond pas à l'UID Créateur configuré dans Firebase TEST.");
   const creatorToken = creatorAuth.idToken;
   // This is a genuine Firebase ID token exchanged from a TEST service-account-signed
   // custom token for the existing Creator UID. It exercises Worker JWT verification;
