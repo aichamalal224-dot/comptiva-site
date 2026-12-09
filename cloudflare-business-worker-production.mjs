@@ -4,7 +4,7 @@
  * This entrypoint is intentionally separate from cloudflare-worker.js:
  * - no production D1 binding;
  * - refuses any environment other than comptiva-6c3cb;
- * - exposes only explicitly mounted TEST routes with server-side identity,
+ * - exposes only explicitly mounted Production routes with server-side identity,
  *   tenant/store authorization and bounded Firestore transactions;
  * - never accepts a UID/role from request JSON as identity;
  * - keeps the Production environment separate from the TEST Worker and public D1 API.
@@ -37,8 +37,7 @@ import { handleComptivaPreviewLegacyMigration, handleComptivaMigrateLegacyData }
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
-// Allow the configured TEST Pages origin and Cloudflare's short-lived
-// 8-hex deployment previews for that exact Pages project only.
+// Production accepts exactly the published COMPTIVA origin; no TEST preview host.
 function isAllowedProductionOrigin(origin, allowedOrigin) {
   return typeof origin === "string" && origin === PRODUCTION_ORIGIN &&
     typeof allowedOrigin === "string" && allowedOrigin === PRODUCTION_ORIGIN;
@@ -62,22 +61,20 @@ function response(data, status, origin, allowedOrigin) {
 }
 
 function isolatedProductionConfig(env) {
-  if (!env || env.COMPTIVA_ENVIRONMENT !== "test" || env.FIREBASE_PROJECT_ID !== "comptiva-test" ||
+  if (!env || env.COMPTIVA_ENVIRONMENT !== "production" || env.FIREBASE_PROJECT_ID !== "comptiva-6c3cb" ||
       typeof env.FIREBASE_SERVICE_ACCOUNT_JSON !== "string" || !env.FIREBASE_SERVICE_ACCOUNT_JSON) return false;
   let serviceAccount;
   try { serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON); }
   catch (_) { return false; }
   if (!serviceAccount || serviceAccount.type !== "service_account" ||
-      serviceAccount.project_id !== "comptiva-test" ||
+      serviceAccount.project_id !== "comptiva-6c3cb" ||
       typeof serviceAccount.client_email !== "string" ||
-      !/^[^\s@]+@comptiva-test\.iam\.gserviceaccount\.com$/.test(serviceAccount.client_email) ||
+      !/^[^\\s@]+@comptiva-6c3cb\\.iam\\.gserviceaccount\\.com$/.test(serviceAccount.client_email) ||
       typeof serviceAccount.private_key !== "string" ||
       !serviceAccount.private_key.includes("BEGIN PRIVATE KEY")) return false;
   return typeof env.FIREBASE_CURSOR_SECRET === "string" &&
     env.FIREBASE_CURSOR_SECRET.length >= 32 &&
-    typeof env.COMPTIVA_ALLOWED_ORIGIN === "string" &&
-    /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(env.COMPTIVA_ALLOWED_ORIGIN) &&
-    env.COMPTIVA_ALLOWED_ORIGIN !== PRODUCTION_ORIGIN;
+    env.COMPTIVA_ALLOWED_ORIGIN === PRODUCTION_ORIGIN;
 }
 
 export default {
