@@ -313,6 +313,23 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(otherEmail, 'merchantSubscriptions/creator-rules-target')));
   });
 
+  it('refreshes and verifies Creator token claims before protected directory reads', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const helperStart = html.indexOf('async function krediVerifyCreatorToken()');
+    const helperEnd = html.indexOf('async function loadCreatorDirectory()', helperStart);
+    assert.ok(helperStart >= 0 && helperEnd > helperStart, 'Creator token verification must be defined before directory loading');
+    const helper = html.slice(helperStart, helperEnd);
+    assert.match(helper, /getIdTokenResult\\(true\\)/);
+    assert.match(helper, /claims\\.email_verified===true/);
+    assert.match(helper, /user\\.uid===KREDI_CREATOR_UID/);
+    const loaderStart = html.indexOf('async function loadCreatorDirectory()');
+    const loaderEnd = html.indexOf('async function creatorSetMultiStoreEntitlement', loaderStart);
+    const loader = html.slice(loaderStart, loaderEnd);
+    assert.ok(loader.indexOf('await krediVerifyCreatorToken()') >= 0 &&
+      loader.indexOf('await krediVerifyCreatorToken()') < loader.indexOf("collection('merchantDirectory').get()"),
+      'The fresh Creator token must be verified before reading the merchant directory');
+  });
+
   it('blocks direct client access to support tickets and their messages', async () => {
     const merchant = testEnv.authenticatedContext('support-merchant').firestore();
     const creator = testEnv.authenticatedContext(CREATOR_UID).firestore();
