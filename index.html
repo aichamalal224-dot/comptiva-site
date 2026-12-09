@@ -1145,7 +1145,7 @@ let comptivaPaymentConfig=null;
 let comptivaPaymentConfigLoading=false;
 function comptivaIsTestPreview(){
  const host=String(location.hostname||'').toLowerCase();
- return host==='localhost'||host==='127.0.0.1'||host==='comptiva-frontend-test.pages.dev'||/^[a-f0-9]{8}\\.comptiva-frontend-test\\.pages\\.dev$/.test(host);
+ return host==='localhost'||host==='127.0.0.1'||host==='comptiva-frontend-test.pages.dev'||/^[a-f0-9]{8}\.comptiva-frontend-test\.pages\.dev$/.test(host);
 }
 function renderPaymentConfig(){
  const status=document.getElementById('paymentConfigStatus'),list=document.getElementById('paymentProviderList');
