@@ -94,7 +94,9 @@ export function createComptivaAuthorizer(env, readDocument = async path => {
       return Object.freeze({ uid, orgId, storeId, ownerUid: org.ownerUid, role: "owner", org, store });
     }
     const member = await readDocument(orgPath + "/members/" + uid);
-    if (!member || member.uid !== uid || member.role !== "seller" || member.status !== "active" ||
+    if (!member || member.uid !== uid ||
+        (member.organizationId && member.organizationId !== orgId) ||
+        member.role !== "seller" || member.status !== "active" ||
         !Array.isArray(member.storeIds) || !member.storeIds.includes(storeId)) {
       throw new Error("Accès à ce magasin refusé.");
     }
