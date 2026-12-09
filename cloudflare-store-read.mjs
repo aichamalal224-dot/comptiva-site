@@ -1,7 +1,7 @@
 /**
- * First read-only Cloudflare implementations for store-scoped operations.
- * These are not mounted on the public Worker until a separately reviewed
- * route integration is approved.
+ * Read-only Cloudflare implementations for store-scoped operations.
+ * Mounted through the dispatcher on the isolated TEST business Worker.
+ * This does not enable these operations on the public Worker.
  */
 import { firestoreCollectionQuery } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
