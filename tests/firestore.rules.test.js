@@ -159,6 +159,35 @@ describe('COMPTIVA subscription cloud-write guard', function () {
   });
 });
 
+describe('COMPTIVA manual Creator subscription activation safeguards', function () {
+  it('requires Creator authorization, verified payment details, a 30-day server expiry, and an audit record', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'functions', 'index.js'), 'utf8');
+    const start = source.indexOf('exports.activateMerchantSubscriptionManually =');
+    const end = source.indexOf("// Création de l'essai marchand", start);
+    assert.ok(start >= 0 && end > start, 'The independent manual activation callable must exist');
+    const handler = source.slice(start, end);
+    assert.match(handler, /isCreatorAuth\(request\.auth\)/);
+    assert.match(handler, /\['Orange Money', 'MTN MoMo'\]/);
+    assert.match(handler, /reference\.length > 80/);
+    assert.match(handler, /!note \|\| note\.length > 500/);
+    assert.match(handler, /lastPaymentAmount: 75000/);
+    assert.match(handler, /lastPaymentCurrency: 'GNF'/);
+    assert.match(handler, /30 \* 24 \* 60 \* 60 \* 1000/);
+    assert.match(handler, /creatorAuditLog/);
+    assert.match(handler, /merchant_subscription_manually_activated/);
+    assert.match(handler, /already-exists/);
+    assert.match(handler, /runTransaction/);
+  });
+
+  it('exposes a separate activation action only for merchants present in the secure directory', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    assert.match(html, /creatorActivateMerchantSubscription/);
+    assert.match(html, /activateMerchantSubscriptionManually/);
+    assert.match(html, /isPaidSubscriptionCurrent\(item\).*disabled/);
+    assert.match(html, /note d’audit obligatoire/i);
+  });
+});
+
 describe('COMPTIVA Firestore security rules', function () {
   this.timeout(30000);
 
