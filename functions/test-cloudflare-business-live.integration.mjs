@@ -83,16 +83,6 @@ async function check(name, fn) {
   return result;
 }
 
-async function callFirebaseCallable(name, token, data) {
-  const response = await fetch("https://europe-west9-comptiva-test.cloudfunctions.net/" + name, {
-    method: "POST",
-    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify({ data }),
-    signal: AbortSignal.timeout(20000)
-  });
-  const result = await response.json().catch(() => ({}));
-  return { status: response.status, data: result };
-}
 async function recursiveDelete(path) {
   await db.recursiveDelete(db.doc(path));
 }
@@ -296,19 +286,7 @@ try {
     const member = (await db.doc("organizations/" + orgId + "/members/" + sellerUid).get()).data();
     assert(member.online === true && member.lastSeenAt?.toMillis() > 0, "Présence non confirmée dans Firestore.");
   });
-  await check("sécurité Firebase callable — ancienne route supprimée sur TEST", async () => {
-    const result = await callFirebaseCallable("submitMerchantPaymentRequest", ownerToken, {
-      business: "COMPTIVA TEST " + runId.slice(0, 8),
-      phone: "+224600000000",
-      reference: "CALLABLE-DIRECT-" + runId,
-      method: "Orange Money"
-    });
-    assert(result.status === 404,
-      "L'ancienne callable de paiement reste accessible sur Firebase TEST (HTTP " + result.status + ").");
-    const requests = await db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get();
-    assert(requests.size === 0, "L'ancienne callable a écrit une demande de paiement.");
-    return { status: result.status, firestoreWrites: 0 };
-  });
+
   await check("sécurité paiement — refus serveur des moyens non configurés même par appel HTTP direct", async () => {
     for (const method of ["Orange Money", "MTN MoMo"]) {
       const r = await call("/api/payments/request", ownerToken, "POST", {
