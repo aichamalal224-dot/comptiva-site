@@ -1,7 +1,8 @@
 /**
  * Isolated store API dispatcher for COMPTIVA.
- * It is deliberately not mounted by cloudflare-worker.js yet. A business
- * route must be explicitly registered with its permission and handler.
+ * Mounted by cloudflare-business-worker-test.mjs only. Each business
+ * operation must be explicitly registered with its permission and handler.
+ * This module is not thereby enabled on the public Worker.
  */
 import { authorizeComptivaStoreRequest } from "./cloudflare-request-auth.mjs";
 
