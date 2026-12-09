@@ -10,6 +10,7 @@ import {
   firestoreDocumentRequest
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
+import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
 const PROVIDERS = Object.freeze({"Orange Money":["COMPTIVA_ORANGE_MONEY_NUMBER","COMPTIVA_ORANGE_MONEY_NAME"],"MTN MoMo":["COMPTIVA_MTN_MONEY_NUMBER","COMPTIVA_MTN_MONEY_NAME"]});
 
@@ -57,8 +58,8 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
 
   return async function handle(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
-    if (!env || env.FIREBASE_PROJECT_ID !== "comptiva-test" || env.COMPTIVA_ENVIRONMENT !== "test") {
-      return json({ error: "Service de paiement TEST non configuré." }, 503);
+    if (!isComptivaFirebaseEnvironment(env)) {
+      return json({ error: "Service de paiement indisponible pour cet environnement." }, 503);
     }
 
     let body;
@@ -94,7 +95,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
 
-    // The server checks its own TEST secrets; browser-side checks are not trusted.
+    // The server checks its own environment-specific provider configuration; browser-side checks are not trusted.
     if (!isProviderConfigured(method, env)) {
       return json({ error: "Moyen de paiement non configuré côté serveur." }, 409);
     }
