@@ -6,6 +6,8 @@ on:
       - test/cloudflare-firebase-foundation
     paths:
       - 'package.json'
+      - 'index.html'
+      - 'tests/check-inline-scripts.js'
       - 'cloudflare-business-worker-test.mjs'
       - 'cloudflare-*.mjs'
       - 'tests/cloudflare-*.mjs'
@@ -29,6 +31,8 @@ jobs:
           node-version: '24'
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Verify TEST PWA and Creator inline scripts
+        run: node tests/check-inline-scripts.js
       - name: Run Cloudflare business Worker tests
         run: npm run test:cloudflare-worker
 
