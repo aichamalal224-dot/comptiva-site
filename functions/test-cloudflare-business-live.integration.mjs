@@ -285,16 +285,27 @@ try {
     const member = (await db.doc("organizations/" + orgId + "/members/" + sellerUid).get()).data();
     assert(member.online === true && member.lastSeenAt?.toMillis() > 0, "Présence non confirmée dans Firestore.");
   });
-  await check("demande de paiement commerçant — création atomique", async () => {
-    const r = await call("/api/payments/request", ownerToken, "POST", {
-      business: "COMPTIVA TEST " + runId.slice(0, 8), phone: "+224600000000",
-      reference: "TEST-" + runId, method: "Orange Money"
-    });
-    assert(r.status === 201 && r.data.ok === true && r.data.paymentConfirmed === false, "Demande paiement inattendue (HTTP " + r.status + ").");
-    paymentRequestId = r.data.requestId;
+  await check("sécurité paiement — refus serveur des moyens non configurés même par appel HTTP direct", async () => {
+    for (const method of ["Orange Money", "MTN MoMo"]) {
+      const r = await call("/api/payments/request", ownerToken, "POST", {
+        business: "COMPTIVA TEST " + runId.slice(0, 8), phone: "+224600000000",
+        reference: "DIRECT-" + method.replace(/\\s/g, "") + "-" + runId, method
+      });
+      assert(r.status === 409, "Le serveur a accepté un moyen non configuré (" + method + ", HTTP " + r.status + ").");
+    }
     const snap = await db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get();
-    assert(snap.size === 1 && snap.docs[0].data().status === "pending_manual_verification", "Demande absente ou statut incorrect dans Firestore.");
-    return r.data.requestId;
+    assert(snap.size === 0, "Une demande non configurée a été écrite dans Firestore.");
+    paymentRequestId = "payment_test_" + runId.slice(0, 20);
+    await db.doc("merchantPaymentRequests/" + paymentRequestId).set({
+      merchantUid: ownerUid, merchantEmail: owner.email, business: "Fixture contrôle TEST",
+      phone: "", reference: "FIXTURE-" + runId, method: "Orange Money",
+      amount: 75000, currency: "GNF", status: "pending_manual_verification",
+      paymentConfirmed: false, createdAt: Timestamp.now()
+    });
+    const fixture = await db.doc("merchantPaymentRequests/" + paymentRequestId).get();
+    assert(fixture.exists && fixture.data().status === "pending_manual_verification",
+      "Fixture temporaire de contrôle Créateur non créée.");
+    return { rejectedMethods: 2, firestoreRequestsCreatedByEndpoint: 0 };
   });
   await check("liste des demandes de paiement — lecture propriétaire", async () => {
     const r = await call("/api/payments/requests", ownerToken);
