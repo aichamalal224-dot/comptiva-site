@@ -45,6 +45,40 @@ if (!trialUi.includes("httpsCallable('startMerchantTrial')") || !trialUi.include
   throw new Error('Trial UI must call the secure Firebase function and confirm the record from the server.');
 }
 
+
+/* Mobile Money UI: use the isolated TEST config endpoint and remove local demo controls. */
+for (const legacy of [
+  'id="legacyAdminDemo"',
+  'id="adminOmNumber"',
+  'id="adminOmName"',
+  'function savePaymentSettings()',
+  'function verifyPayment('
+]) {
+  if (html.includes(legacy)) throw new Error('Legacy local payment demo must be removed: ' + legacy);
+}
+if (!html.includes("https://comptiva-business-test.aichamalal224.workers.dev/api/payments/config") ||
+    !html.includes("method:'GET',mode:'cors',credentials:'omit',cache:'no-store'") ||
+    !html.includes("data.environment!=='test'") ||
+    !html.includes("data.manualVerificationRequired!==true") ||
+    !html.includes("data.automaticActivation!==false")) {
+  throw new Error('Subscription UI must load and strictly validate the read-only Mobile Money TEST configuration.');
+}
+if (!html.includes("option.disabled=!provider||!provider.configured") ||
+    !html.includes("provider.configured?provider.number:'Numéro non configuré'")) {
+  throw new Error('Unavailable Mobile Money providers must remain disabled and must never display invented numbers.');
+}
+const testPreviewStart = html.indexOf('function comptivaIsTestPreview(){');
+const testPreviewEnd = html.indexOf('\nfunction renderPaymentConfig()', testPreviewStart);
+if (testPreviewStart < 0 || testPreviewEnd < 0) throw new Error('TEST preview origin guard is missing.');
+const testPreviewSource = html.slice(testPreviewStart, testPreviewEnd);
+const previewContext = { location: { hostname: 'test-cloudflare-firebase-foundation.comptiva-site.pages.dev' } };
+vm.runInNewContext(testPreviewSource + '; this.isTestPreview = comptivaIsTestPreview;', previewContext);
+if (!previewContext.isTestPreview()) throw new Error('A TEST branch preview must be allowed to load TEST payment configuration.');
+previewContext.location.hostname = 'comptiva.example';
+if (previewContext.isTestPreview()) throw new Error('Production/custom public domain must not load the TEST payment endpoint.');
+previewContext.location.hostname = 'aichamalal224-dot.github.io';
+if (previewContext.isTestPreview()) throw new Error('GitHub Pages origin must not load the TEST payment endpoint.');
+
 const timestampStart = html.indexOf('function comptivaIsValidIsoTimestamp(value)');
 if (timestampStart < 0) throw new Error('COMPTIVA cancellation timestamp validator is missing.');
 const timestampEnd = html.indexOf('\n', timestampStart);
