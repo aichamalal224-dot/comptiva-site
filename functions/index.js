@@ -226,7 +226,105 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
   };
 });
 
+// Activation manuelle indépendante d'une demande de paiement : le Créateur atteste
+// avoir vérifié l'encaissement réel sur le compte bénéficiaire. Aucun paiement n'est initié ici.
+exports.activateMerchantSubscriptionManually = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  if (!isCreatorAuth(request.auth)) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  const data = request.data || {};
+  const merchantUid = data.merchantUid;
+  const method = typeof data.method === 'string' ? data.method.trim() : '';
+  const reference = typeof data.reference === 'string' ? data.reference.trim() : '';
+  const note = typeof data.note === 'string' ? data.note.trim() : '';
+  if (!safeId(merchantUid) || !['Orange Money', 'MTN MoMo'].includes(method) ||
+      !reference || reference.length > 80 || !note || note.length > 500) {
+    fail('invalid-argument', 'Commerçant, moyen, référence et note de vérification obligatoires.');
+  }
+  const directoryRef = db.collection('merchantDirectory').doc(merchantUid);
+  const subscriptionRef = db.collection('merchantSubscriptions').doc(merchantUid);
+  const referenceHash = crypto.createHash('sha256').update(reference.toLocaleLowerCase('en-US')).digest('hex');
+  const manualPaymentRef = db.collection('creatorManualPaymentRefs').doc(referenceHash);
+  await db.runTransaction(async tx => {
+    const [directorySnap, subscriptionSnap, paymentReferenceSnap] = await Promise.all([
+      tx.get(directoryRef), tx.get(subscriptionRef), tx.get(manualPaymentRef)
+    ]);
+    if (!directorySnap.exists || (directorySnap.data() || {}).uid !== merchantUid) {
+      fail('not-found', 'Commerçant absent du répertoire sécurisé.');
+    }
+    if (paymentReferenceSnap.exists) {
+      fail('already-exists', 'Cette référence de paiement a déjà été utilisée. Vérifiez l’historique avant toute nouvelle action.');
+    }
+    const current = subscriptionSnap.exists ? (subscriptionSnap.data() || {}) : {};
+    if (subscriptionSnap.exists && current.uid !== merchantUid) {
+      fail('failed-precondition', 'La fiche d’abonnement ne correspond pas au commerçant.');
+    }
+    const now = Date.now();
+    const currentPaidUntil = current.paidUntil && typeof current.paidUntil.toMillis === 'function'
+      ? current.paidUntil.toMillis() : 0;
+    if (['active', 'paid'].includes(String(current.status || '').toLowerCase()) && currentPaidUntil > now) {
+      fail('already-exists', 'Un abonnement payé est déjà actif. Aucun renouvellement supplémentaire n’a été appliqué.');
+    }
+    const paidUntil = Timestamp.fromMillis(Math.max(now, currentPaidUntil) + 30 * 24 * 60 * 60 * 1000);
+    const update = {
+      uid: merchantUid, status: 'paid', paidUntil,
+      trialStart: FieldValue.delete(), trialEnd: FieldValue.delete(),
+      lastPaymentMethod: method, lastPaymentReference: reference,
+      lastPaymentAmount: 75000, lastPaymentCurrency: 'GNF',
+      lastPaymentConfirmedAt: FieldValue.serverTimestamp(),
+      lastPaymentConfirmedBy: uid, activationMode: 'manual_creator',
+      updatedAt: FieldValue.serverTimestamp()
+    };
+    if (subscriptionSnap.exists) tx.update(subscriptionRef, update);
+    else tx.create(subscriptionRef, { ...update, createdAt: FieldValue.serverTimestamp() });
+    tx.create(manualPaymentRef, {
+      merchantUid, reference, paymentMethod: method, paymentAmount: 75000,
+      paymentCurrency: 'GNF', actorUid: uid, createdAt: FieldValue.serverTimestamp()
+    });
+    const auditRef = db.collection('creatorAuditLog').doc();
+    tx.create(auditRef, {
+      action: 'merchant_subscription_manually_activated',
+      merchantUid, actorUid: uid, paymentMethod: method,
+      paymentReference: reference, paymentAmount: 75000,
+      paymentCurrency: 'GNF', durationDays: 30,
+      verificationNote: note, previousStatus: current.status || 'none',
+      previousPaidUntil: current.paidUntil || null,
+      resultingStatus: 'paid', paidUntil,
+      createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok: true, status: 'paid', subscriptionActivated: true, durationDays: 30 };
+});
+
 // Création de l'essai marchand avec une échéance calculée exclusivement côté serveur.
+exports.getCreatorAuditLog = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  if (!isCreatorAuth(request.auth)) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  const snapshot = await db.collection('creatorAuditLog')
+    .orderBy('createdAt', 'desc').limit(100).get();
+  const entries = snapshot.docs.map(doc => {
+    const data = doc.data() || {};
+    const millis = data.createdAt && typeof data.createdAt.toMillis === 'function'
+      ? data.createdAt.toMillis() : null;
+    return {
+      id: doc.id, action: data.action || '',
+      actionLabel: data.action === 'merchant_subscription_manually_activated'
+        ? 'Abonnement activé manuellement'
+        : data.action === 'merchant_payment_manually_confirmed_and_subscription_activated'
+          ? 'Paiement confirmé et abonnement activé'
+          : data.action || 'Action Créateur',
+      merchantUid: data.merchantUid || '',
+      paymentMethod: data.paymentMethod || '',
+      paymentReference: data.paymentReference || data.reference || '',
+      verificationNote: data.verificationNote || data.reviewNote || '',
+      actorUid: data.actorUid || data.reviewedBy || '',
+      createdAt: millis ? new Date(millis).toISOString() : null
+    };
+  });
+  return { ok: true, entries };
+});
+
 exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
