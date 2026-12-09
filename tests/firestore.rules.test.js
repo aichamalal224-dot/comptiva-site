@@ -274,16 +274,25 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), requestPath)));
   });
 
-  it('recognizes only the verified Creator email in Firestore rules', async () => {
+  it('allows only the authenticated Creator to list the merchant directory and read subscriptions', async () => {
     await testEnv.withSecurityRulesDisabled(async context => {
       await setDoc(doc(context.firestore(), 'merchantDirectory/creator-rules-target'), {
         uid: 'creator-rules-target', email: 'merchant@example.test', displayName: 'Marchand',
         updatedAt: Timestamp.fromMillis(Date.now())
       });
+      await setDoc(doc(context.firestore(), 'merchantDirectory/creator-rules-second'), {
+        uid: 'creator-rules-second', email: 'second@example.test', displayName: 'Autre marchand',
+        updatedAt: Timestamp.fromMillis(Date.now())
+      });
+      await setDoc(doc(context.firestore(), 'merchantSubscriptions/creator-rules-target'), {
+        uid: 'creator-rules-target', status: 'trial',
+        trialEnd: Timestamp.fromMillis(Date.now() + 10 * 86400000)
+      });
     });
     const verified = testEnv.authenticatedContext('creator-email-uid', {
       email: 'mamadoumalald214@gmail.com', email_verified: true
     }).firestore();
+    const creatorUid = testEnv.authenticatedContext(CREATOR_UID).firestore();
     const unverified = testEnv.authenticatedContext('creator-unverified-uid', {
       email: 'mamadoumalald214@gmail.com', email_verified: false
     }).firestore();
@@ -292,8 +301,16 @@ describe('COMPTIVA Firestore security rules', function () {
     }).firestore();
     const target = 'merchantDirectory/creator-rules-target';
     await assertSucceeds(getDoc(doc(verified, target)));
+    await assertSucceeds(getDocs(collection(verified, 'merchantDirectory')));
+    await assertSucceeds(getDoc(doc(verified, 'merchantSubscriptions/creator-rules-target')));
+    await assertSucceeds(getDocs(collection(creatorUid, 'merchantDirectory')));
+    await assertSucceeds(getDoc(doc(creatorUid, 'merchantSubscriptions/creator-rules-target')));
     await assertFails(getDoc(doc(unverified, target)));
+    await assertFails(getDocs(collection(unverified, 'merchantDirectory')));
+    await assertFails(getDoc(doc(unverified, 'merchantSubscriptions/creator-rules-target')));
     await assertFails(getDoc(doc(otherEmail, target)));
+    await assertFails(getDocs(collection(otherEmail, 'merchantDirectory')));
+    await assertFails(getDoc(doc(otherEmail, 'merchantSubscriptions/creator-rules-target')));
   });
 
   it('blocks direct client access to support tickets and their messages', async () => {
