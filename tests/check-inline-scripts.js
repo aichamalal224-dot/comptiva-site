@@ -79,6 +79,35 @@ if (previewContext.isTestPreview()) throw new Error('Production/custom public do
 previewContext.location.hostname = 'aichamalal224-dot.github.io';
 if (previewContext.isTestPreview()) throw new Error('GitHub Pages origin must not load the TEST payment endpoint.');
 
+/* Merchant/Creator separation and account-scoped data must remain explicit. */
+if (html.includes('Prototype de démonstration') || html.includes('Version de travail') || html.includes('Prototype à tester')) {
+  throw new Error('Internal prototype wording must not appear in the merchant-facing interface.');
+}
+if (!html.includes('Paiements Mobile Money soumis à vérification manuelle')) {
+  throw new Error('Merchant-facing payment copy must accurately disclose manual Mobile Money verification.');
+}
+const creatorGateStart = html.indexOf('function krediUserIsCreator(user)');
+const creatorGateEnd = html.indexOf('async function loadCreatorDirectory()', creatorGateStart);
+if (creatorGateStart < 0 || creatorGateEnd < 0) throw new Error('Creator identity gate is missing.');
+const creatorGate = html.slice(creatorGateStart, creatorGateEnd);
+if (!creatorGate.includes('user.uid===KREDI_CREATOR_UID') ||
+    !creatorGate.includes('user.emailVerified===true') ||
+    !creatorGate.includes("el.classList.toggle('hidden',!allowed)") ||
+    !creatorGate.includes("page==='creator'&&!krediIsCreator()")) {
+  throw new Error('Creator navigation must remain hidden and route access denied for non-Creator identities.');
+}
+const accountStoreStart = html.indexOf('function krediUseAccountStore(uid)');
+const accountStoreEnd = html.indexOf('function ', accountStoreStart + 20);
+if (accountStoreStart < 0 || accountStoreEnd < 0) throw new Error('UID-scoped local account storage is missing.');
+const accountStoreSource = html.slice(accountStoreStart, accountStoreEnd);
+if (!accountStoreSource.includes("STORE='comptiva_user_v1_'+uid") ||
+    !accountStoreSource.includes("SUB_STORE='comptiva_subscription_v1_'+uid")) {
+  throw new Error('Merchant local data and subscription keys must be isolated by Firebase UID.');
+}
+if (!html.includes("merchantSubscriptions').doc(requestedUid).get({source:'server'})")) {
+  throw new Error('Merchant subscription must be read from the authenticated UID document on the Firebase server.');
+}
+
 const timestampStart = html.indexOf('function comptivaIsValidIsoTimestamp(value)');
 if (timestampStart < 0) throw new Error('COMPTIVA cancellation timestamp validator is missing.');
 const timestampEnd = html.indexOf('\n', timestampStart);
