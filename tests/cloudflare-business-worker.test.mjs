@@ -14,7 +14,7 @@ const env = {
   FIREBASE_PROJECT_ID: "comptiva-test",
   FIREBASE_SERVICE_ACCOUNT_JSON: secret,
   FIREBASE_CURSOR_SECRET: "test-cursor-secret-with-at-least-32-characters",
-  COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-test.example"
+  COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-frontend-test.pages.dev"
 };
 
 test("test Worker health is explicit and never exposes production origin", async () => {
@@ -44,6 +44,23 @@ test("public payment config route is available only as TEST metadata and never i
   assert.equal(body.automaticActivation, false);
   assert.deepEqual(body.providers.map(provider => provider.configured), [false, false]);
   assert.deepEqual(body.providers.map(provider => provider.number), [null, null]);
+});
+
+test("Cloudflare Pages TEST deployment preview origin is allowed only for this exact project", async () => {
+  const previewOrigin = "https://deadbeef.comptiva-frontend-test.pages.dev";
+  const response = await worker.fetch(new Request("https://worker.test/api/payments/config", {
+    headers: { Origin: previewOrigin }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), previewOrigin);
+  const unrelatedPreview = await worker.fetch(new Request("https://worker.test/health", {
+    headers: { Origin: "https://deadbeef.another-project.pages.dev" }
+  }), env);
+  assert.equal(unrelatedPreview.status, 403);
+  const malformedPreview = await worker.fetch(new Request("https://worker.test/health", {
+    headers: { Origin: "https://preview.comptiva-frontend-test.pages.dev" }
+  }), env);
+  assert.equal(malformedPreview.status, 403);
 });
 
 test("production site origin is always rejected by the business TEST Worker", async () => {
