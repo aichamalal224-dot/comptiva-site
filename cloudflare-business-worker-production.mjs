@@ -33,7 +33,6 @@ import { handleComptivaTransitionPatronTask } from "./cloudflare-patron-task-tra
 import { handleComptivaGetPatronDashboard } from "./cloudflare-patron-dashboard.mjs";
 import { handleComptivaCreateOrganizationStore } from "./cloudflare-organization-store-create.mjs";
 import { handleComptivaRecordSharedDebtPayment } from "./cloudflare-shared-debt-payment.mjs";
-import { handleComptivaPreviewLegacyMigration, handleComptivaMigrateLegacyData } from "./cloudflare-legacy-migration.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
