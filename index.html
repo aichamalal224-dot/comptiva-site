@@ -1209,7 +1209,7 @@ function showPaymentInfo(){navigate('subscription');loadPaymentConfig()}
 async function submitManualPayment(){
  const businessInput=document.getElementById('manualBusiness'),phoneInput=document.getElementById('manualPhone'),referenceInput=document.getElementById('manualReference'),methodInput=document.getElementById('manualMethod');
  if(!businessInput||!phoneInput||!referenceInput||!methodInput){alert('Formulaire de paiement indisponible. Recharge la page.');return}
- if(!krediUser||krediIsCreator()||!window.firebase||typeof firebase.functions!=='function'){alert('Connectez-vous avec un compte commerçant pour envoyer une demande.');return}
+ if(!krediUser||krediIsCreator()||typeof krediUser.getIdToken!=='function'){alert('Connectez-vous avec un compte commerçant pour envoyer une demande.');return}
  const business=businessInput.value.trim(),phone=phoneInput.value.trim(),reference=referenceInput.value.trim(),method=methodInput.value;
  const configuredProvider=Array.isArray(comptivaPaymentConfig?.providers)
   ?comptivaPaymentConfig.providers.find(provider=>provider&&provider.method===method&&provider.configured===true&&typeof provider.number==='string'&&provider.number&&typeof provider.beneficiaryName==='string'&&provider.beneficiaryName)
@@ -1219,10 +1219,17 @@ async function submitManualPayment(){
  if(business.length>80||phone.length>30||reference.length>80||!['Orange Money','MTN MoMo'].includes(method)){alert('Vérifie les informations saisies.');return}
  const button=document.getElementById('submitManualPaymentButton');if(button){button.disabled=true;button.textContent='Envoi sécurisé…'}
  try{
-  const result=await firebase.functions('europe-west9').httpsCallable('submitMerchantPaymentRequest')({business,phone,reference,method});
-  if(!result.data||result.data.ok!==true||!result.data.requestId)throw new Error('Réponse serveur invalide.');
+  if(!comptivaIsTestPreview())throw new Error('Service de paiement non activé pour cet environnement TEST.');
+  const token=await krediUser.getIdToken();
+  const response=await fetch('https://comptiva-business-test.aichamalal224.workers.dev/api/payments/request',{
+   method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+   body:JSON.stringify({business,phone,reference,method})
+  });
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result.ok!==true||!result.requestId)throw new Error(result.error||('Réponse serveur invalide (HTTP '+response.status+').'));
   businessInput.value='';phoneInput.value='';referenceInput.value='';
-  flash(result.data.duplicate?'Cette référence a déjà été enregistrée.':'Demande envoyée et enregistrée dans Firebase. Elle reste en attente de vérification.');
+  flash(result.duplicate?'Cette référence a déjà été enregistrée.':'Demande envoyée au serveur COMPTIVA. Elle reste en attente de vérification.');
   await loadMyMerchantPaymentRequests();
  }catch(error){
   console.error('[COMPTIVA Paiement] Envoi sécurisé impossible',error);
