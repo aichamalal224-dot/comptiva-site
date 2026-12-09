@@ -74,6 +74,23 @@ Le socle Firestore Cloudflare fournit maintenant GET/PATCH/DELETE sur documents,
 
 **Il est donc interdit de migrer les fonctions d'écriture avec une succession naïve de lectures et de PATCH.** Il faut compléter et tester les opérations Firestore réellement requises par chaque fonction, puis raccorder les autorisations avant tout accès via compte de service.
 
+## État de l'implémentation vérifié — 9 décembre 2026
+
+Le bloc « État à la date de préparation » ci-dessous décrit un état historique et ne doit plus être lu comme l'état actuel du dépôt. L'audit du code de la branche TEST confirme désormais :
+
+- Le Worker TEST importe et monte `dispatchComptivaStoreRequest`, `createComptivaReadOnlyStoreOperations` et `createComptivaStoreWriteOperations`.
+- Le dispatcher applique l'authentification Firebase puis l'autorisation organisation/magasin avant d'exécuter l'opération.
+- Les opérations actuellement enregistrées dans ce dispatcher sont les lectures du catalogue, des dettes ouvertes, des transferts entrants, des produits transférables, ainsi que la présence vendeur.
+- Les handlers dédiés des autres domaines sont également importés et montés dans le Worker TEST par routes directes : paiements, abonnements, assistance, tâches patron-vendeur, commandes fournisseurs, transferts, ventes, tableau de bord, création de magasin, dettes partagées et migration historique.
+- Plusieurs handlers métier authentifient eux-mêmes la requête et appliquent `requireMerchant`, `requireOrganizationStore` ou un contrôle Créateur dédié. Cette protection doit être vérifiée handler par handler ; le fait qu'un module soit monté ne prouve pas sa conformité complète.
+- Les tests unitaires dédiés au socle d'autorisation, au dispatcher et aux opérations de magasin sont présents dans `tests/cloudflare-authorization.test.mjs`, `tests/cloudflare-request-auth.test.mjs` et `tests/cloudflare-store-api.test.mjs`.
+
+### Statut de certification à ne pas confondre
+
+La présence et le montage des handlers sont confirmés par lecture du code. Cela ne certifie pas encore l'équivalence fonctionnelle de chacune des 29 fonctions Firebase, ni l'exécution réussie de toutes les suites, ni l'isolation réelle sur l'ensemble des routes. Les opérations financières, stock et migration doivent en particulier être testées avec des identités distinctes, des permissions refusées, des abonnements expirés, des répétitions/idempotence et des erreurs transactionnelles.
+
+Le Worker métier TEST est un déploiement distinct du Worker public. Aucun changement de données de production, de secret ou de configuration Firebase de production n'est autorisé dans cette phase.
+
 ## État à la date de préparation
 
 - Branche isolée : `test/cloudflare-firebase-foundation`.
