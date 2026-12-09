@@ -2372,7 +2372,7 @@ window.addEventListener('error',event=>{if(event&&event.message&&event.message!=
 const krediLoginForm=document.getElementById('authForm');
 if(krediLoginForm && !krediLoginForm.dataset.comptivaSubmitBound){
   krediLoginForm.dataset.comptivaSubmitBound='1';
-  krediLoginForm.addEventListener('submit',function(event){
+  krediLoginForm.addEventListener('submit',async function(event){
     event.preventDefault();
     event.stopImmediatePropagation();
     const email=document.getElementById('cloudEmail');
