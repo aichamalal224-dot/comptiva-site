@@ -13,7 +13,7 @@ function clean(value, max) {
 }
 
 function validPhone(value) {
-  return /^[+0-9][0-9 ()-]{5,23}$/.test(value) && value.replace(/\\D/g, "").length >= 6;
+  return /^[+0-9][0-9 ()-]{5,23}$/.test(value) && value.replace(/\D/g, "").length >= 6;
 }
 
 export function createComptivaPaymentConfigHandler() {
