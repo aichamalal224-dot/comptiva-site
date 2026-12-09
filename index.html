@@ -2387,9 +2387,25 @@ if(krediLoginForm && !krediLoginForm.dataset.comptivaSubmitBound){
       krediStatus('Connexion impossible depuis file:// : ouvrez COMPTIVA avec une adresse HTTPS.');
       return;
     }
+    // Ne pas rejeter une connexion simplement parce que le chargement Firebase
+    // est encore en cours : attendre la promesse unique d'initialisation, bornée.
+    const initPromise=krediStartFirebaseOnce();
+    if(!initPromise){
+      krediAuthMessage('Connexion impossible depuis ce fichier local. Ouvrez COMPTIVA depuis son adresse HTTPS.');
+      return;
+    }
+    try{
+      await Promise.race([
+        initPromise,
+        new Promise((_,reject)=>setTimeout(()=>reject(new Error('firebase-auth-init-timeout')),12000))
+      ]);
+    }catch(initError){
+      console.error('[COMPTIVA AUTH] Initialisation avant connexion échouée.',initError);
+    }
     if(!krediAuth){
-      krediAuthMessage('Firebase Authentication n’est pas encore prêt. Attendez le message « Connexion sécurisée prête », puis réessayez.');
-      krediStatus('Connexion non démarrée : Firebase Authentication n’est pas prêt.');
+      const detail=window.krediSdkLoadError||'Firebase Authentication ne s’est pas initialisé.';
+      krediAuthMessage('Connexion indisponible : '+detail+' Vérifiez le réseau puis rechargez la page.');
+      krediStatus('Firebase Authentication indisponible : '+detail);
       return;
     }
     if(krediAuthMode==='signup')krediSignUp();else krediSignIn();
@@ -2400,17 +2416,23 @@ krediSetAuthMode('signin');
 
 let krediFirebaseInitStarted=false;
 function krediStartFirebaseOnce(){
-  if(krediFirebaseInitStarted)return;
-  if(location.protocol==='file:'){krediStatus('Fichier local détecté : pour utiliser Firebase, COMPTIVA doit être ouvert depuis une adresse HTTPS publiée.');}
+  if(location.protocol==='file:'){
+    krediStatus('Fichier local détecté : pour utiliser Firebase, COMPTIVA doit être ouvert depuis une adresse HTTPS publiée.');
+    return null;
+  }
+  if(krediFirebaseInitStarted)return window.__comptivaFirebaseInitPromise||Promise.resolve(krediAuth);
   krediFirebaseInitStarted=true;
-  krediInitFirebase().catch(e=>{
+  window.__comptivaFirebaseInitPromise=Promise.resolve().then(()=>krediInitFirebase()).catch(e=>{
+    window.krediAuthInitError=e&&e.message?e.message:String(e);
     krediStatus('Initialisation COMPTIVA impossible : '+(e&&e.code?e.code+' · ':'')+(e&&e.message||String(e||'erreur inconnue')));
+    throw e;
   });
   setTimeout(()=>{
     if(!krediAuth){
-      krediStatus(window.krediSdkLoadError||'Firebase Auth ne répond pas. Vérifiez Internet et rechargez COMPTIVA.');
+      krediStatus(window.krediSdkLoadError||window.krediAuthInitError||'Firebase Auth ne répond pas. Vérifiez Internet et rechargez COMPTIVA.');
     }
   },15000);
+  return window.__comptivaFirebaseInitPromise;
 }
 if(document.readyState==='complete')krediStartFirebaseOnce();
 else window.addEventListener('load',krediStartFirebaseOnce,{once:true});
