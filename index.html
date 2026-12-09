@@ -1261,7 +1261,7 @@ async function loadMyMerchantPaymentRequests(){
 }
 function creatorPaymentWorkerBaseUrl(){
  const host=String(location.hostname||'').toLowerCase();
- const isTestHost=host==='comptiva-frontend-test.pages.dev'||/^[a-f0-9]{8}\\.comptiva-frontend-test\\.pages\\.dev$/.test(host)||host==='localhost'||host==='127.0.0.1';
+ const isTestHost=host==='comptiva-frontend-test.pages.dev'||/^[a-f0-9]{8}\.comptiva-frontend-test\.pages\.dev$/.test(host)||host==='localhost'||host==='127.0.0.1';
  return isTestHost?'https://comptiva-business-test.aichamalal224.workers.dev':null;
 }
 async function loadCreatorPaymentRequests(){
