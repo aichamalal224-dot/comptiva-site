@@ -1,0 +1,41 @@
+name: COMPTIVA Cloudflare business tests
+
+on:
+  push:
+    branches:
+      - test/cloudflare-firebase-foundation
+    paths:
+      - 'package.json'
+      - 'cloudflare-business-worker-test.mjs'
+      - 'cloudflare-*.mjs'
+      - 'tests/cloudflare-*.mjs'
+      - 'tests/cloudflare-*.js'
+      - 'functions/test-cloudflare-business-live.integration.mjs'
+      - '.github/workflows/test-cloudflare-business.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cloudflare-business-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout TEST branch
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run Cloudflare business Worker tests
+        run: npm run test:cloudflare-worker
+
+# Run the complete Cloudflare test glob, including all 29 operation modules.
+
+# Re-run full Cloudflare test glob after adding positive transaction coverage.
+
+# Re-run after supplying a structurally valid supplier receipt test payload.
+
+# Re-run route smoke tests with expected validation failures included.

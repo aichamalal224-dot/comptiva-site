@@ -135,6 +135,7 @@ function validateLegacy(source, now) {
 export function createComptivaLegacyMigrationHandlers(deps={}) {
   const auth=deps.authenticate||authenticateFirebaseRequest;
   const read=deps.read||((env,path)=>firestoreDocumentRequest(env,path));
+  const readOptional=async(env,path)=>{try{return await read(env,path);}catch(error){if(error?.status===404)return null;throw error;}};
   const begin=deps.begin||beginFirestoreTransaction, get=deps.get||getFirestoreDocumentInTransaction;
   const commit=deps.commit||commitFirestoreTransaction, rollback=deps.rollback||rollbackFirestoreTransaction;
   const now=deps.now||(()=>Date.now());
@@ -184,7 +185,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
       const ids=rows.filter(r=>r&&safeId(r.id)).map(r=>r.id);
       let collisions=0;
       for(let offset=0;offset<ids.length;offset+=200) {
-        const docs=await Promise.all(ids.slice(offset,offset+200).map(id=>read(env,root+"/stores/"+ctx.storeId+"/"+table+"/"+id)));
+        const docs=await Promise.all(ids.slice(offset,offset+200).map(id=>readOptional(env,root+"/stores/"+ctx.storeId+"/"+table+"/"+id)));
         collisions+=docs.filter(Boolean).length;
       }
       source.tables[table].collisions=collisions;
@@ -192,7 +193,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
     }
     let profileCollision=false;
     if(result.profilePresent) {
-      profileCollision=!!await read(env,root+"/stores/"+ctx.storeId+"/settings/profile");
+      profileCollision=!!await readOptional(env,root+"/stores/"+ctx.storeId+"/settings/profile");
       if(profileCollision) source.blockers.push("profile:destination_collision");
     }
     const blockers=[...new Set(source.blockers)];
@@ -215,7 +216,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
     const sourcePath="users/"+ctx.uid+"/comptivaData/main", jobPath=storePath+"/migrationJobs/legacy-main-v1";
     let tx,committed=false;
     try {
-      const jobBefore=decode(await read(env,jobPath));
+      const jobBefore=decode(await readOptional(env,jobPath));
       let expectedVersion=jobBefore?.sourceVersion||null;
       if (!jobBefore) {
         const checked=await preview(env,ctx);
@@ -277,7 +278,25 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
       else ops.push({type:"create",path:jobPath,fields:{...fields,createdBy:str(ctx.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
       await commit(env,tx,ops);committed=true;
       return json({status:done?"completed":"in_progress",migrated:next,total,remaining:total-next,chunkSize:chunk.length,sourcePreserved:true});
-    } catch(_) { return json({error:"Migration impossible pour le moment. La source historique est conservée."},500); }
+    } catch(error) {
+      // Keep client responses generic; emit only bounded diagnostic metadata for TEST Worker observability.
+      console.error("COMPTIVA_TEST_LEGACY_MIGRATION_FAILED", {
+        status: Number.isInteger(error?.status) ? error.status : null,
+        code: typeof error?.code === "string" ? error.code.slice(0, 80) : null,
+        reason: typeof error?.reason === "string" ? error.reason.slice(0, 200) : null,
+        details: typeof error?.details === "string" ? error.details.slice(0, 200) : null
+      });
+      return json({
+        error:"Migration impossible pour le moment. La source historique est conservée.",
+        diagnostic:{
+          status:Number.isInteger(error?.status)?error.status:null,
+          code:typeof error?.code==="string"?error.code.slice(0,80):null,
+          reason:typeof error?.reason==="string"?error.reason.slice(0,200):null,
+          details:typeof error?.details==="string"?error.details.slice(0,200):null,
+          message:typeof error?.message==="string"?error.message.slice(0,200):null
+        }
+      },500);
+    }
     finally { if(tx&&!committed) try{await rollback(env,tx);}catch(_){} }
   }
   return {handlePreview,handleMigrate};

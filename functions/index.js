@@ -6,6 +6,7 @@ const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
 const { isCreatorAuth } = require('./creator-auth');
+const { isPaymentProviderConfigured } = require('./payment-provider-config');
 
 initializeApp();
 const db = getFirestore();
@@ -34,6 +35,12 @@ exports.submitMerchantPaymentRequest = onCall({ region: REGION }, async function
   if (!business || business.length > 80 || phone.length > 30 ||
       !reference || reference.length > 80 || !allowedMethods.includes(method)) {
     fail('invalid-argument', 'Informations de demande de paiement invalides.');
+  }
+  const projectId = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || '';
+  const paymentConfigSnap = await db.doc('systemConfig/paymentProviders').get();
+  const paymentConfig = paymentConfigSnap.exists ? paymentConfigSnap.data() : null;
+  if (!isPaymentProviderConfigured(paymentConfig, method, projectId)) {
+    fail('failed-precondition', 'Moyen de paiement non configuré côté serveur.');
   }
   const directoryRef = db.collection('merchantDirectory').doc(uid);
   const directorySnap = await directoryRef.get();

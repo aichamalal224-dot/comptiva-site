@@ -10,7 +10,7 @@ const fields=value=>Object.fromEntries(Object.entries(value).map(([k,v])=>[k,
 const doc=(name,value)=>({name,fields:fields(value)});
 const req=url=>new Request(url,{method:"GET"});
 
-test("support ticket list matches Firebase order, labels and response shape",async()=>{
+test("support ticket list sorts in memory and preserves response shape",async()=>{
  let options;
  const handlers=createComptivaSupportHandlers({
   authenticate:async()=>principal,
@@ -22,7 +22,8 @@ test("support ticket list matches Firebase order, labels and response shape",asy
  const response=await handlers.tickets(req("https://worker.test/api/support/tickets"),env);
  const body=await response.json();
  assert.equal(response.status,200);
- assert.deepEqual(options.orderBy,[{fieldPath:"updatedAt",direction:"DESCENDING"}]);
+ assert.equal(options.orderBy,undefined);
+ assert.equal(options.limit,100);
  assert.deepEqual(body,{ok:true,tickets:[{
   id:"t-1",subject:"Commande",category:"Stock",status:"answered",statusLabel:"Répondu",
   merchantUid:"merchant-1",merchantEmail:"m@test",updatedAt:new Date(1765000000000).toLocaleString("fr-FR")
@@ -36,6 +37,7 @@ test("support conversation returns only Firebase-compatible message fields",asyn
   query:async(_env,path,opts)=>{
    assert.equal(path,"supportTickets/t-1/messages");
    assert.deepEqual(opts.orderBy,[{fieldPath:"createdAt",direction:"ASCENDING"}]);
+   assert.equal(opts.limit,100);
    return[doc("supportTickets/t-1/messages/m-1",{authorRole:"creator",body:"Bien reçu",createdAt:1765000000000})];
   }
  });
@@ -47,7 +49,7 @@ test("support conversation returns only Firebase-compatible message fields",asyn
  }]});
 });
 
-test("merchant payment request list matches Firebase 200-row response contract",async()=>{
+test("merchant payment request list respects Firestore 100-row query limit",async()=>{
  let options;
  const handler=createComptivaPaymentRequestListHandler({
   authenticate:async()=>principal,
@@ -63,7 +65,7 @@ test("merchant payment request list matches Firebase 200-row response contract",
  const response=await handler(req("https://worker.test/api/payments/requests"),env);
  const body=await response.json();
  assert.equal(response.status,200);
- assert.equal(options.limit,200);
+ assert.equal(options.limit,100);
  assert.equal(options.orderBy,undefined);
  assert.deepEqual(body,{ok:true,requests:[
   {id:"newer",merchantUid:"merchant-1",merchantEmail:"",business:"Boutique B",phone:"",reference:"",method:"",

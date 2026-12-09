@@ -45,6 +45,84 @@ if (!trialUi.includes("httpsCallable('startMerchantTrial')") || !trialUi.include
   throw new Error('Trial UI must call the secure Firebase function and confirm the record from the server.');
 }
 
+
+/* Mobile Money UI: use the isolated TEST config endpoint and remove local demo controls. */
+for (const legacy of [
+  'id="legacyAdminDemo"',
+  'id="adminOmNumber"',
+  'id="adminOmName"',
+  'function savePaymentSettings()',
+  'function verifyPayment('
+]) {
+  if (html.includes(legacy)) throw new Error('Legacy local payment demo must be removed: ' + legacy);
+}
+if (!html.includes("https://comptiva-business-test.aichamalal224.workers.dev/api/payments/config") ||
+    !html.includes("method:'GET',mode:'cors',credentials:'omit',cache:'no-store'") ||
+    !html.includes("data.environment!=='test'") ||
+    !html.includes("data.manualVerificationRequired!==true") ||
+    !html.includes("data.automaticActivation!==false")) {
+  throw new Error('Subscription UI must load and strictly validate the read-only Mobile Money TEST configuration.');
+}
+if (!html.includes("option.disabled=!provider") ||
+    !html.includes("provider.configured?provider.number:'Numéro non configuré'") ||
+    !html.includes("const configuredProviders=data.providers.filter")) {
+  throw new Error('Unavailable Mobile Money providers must remain disabled and must never display invented numbers.');
+}
+if (!html.includes("submitButton.disabled=!configuredProviders.length") ||
+    !html.includes("if(!configuredProvider){alert('Aucun moyen de paiement sélectionné n’est configuré. Aucune demande ne peut être envoyée.');return}") ||
+    !html.includes("!['Orange Money','MTN MoMo'].includes(method)")) {
+  throw new Error('Payment requests must be blocked in the UI when no real Mobile Money destination is configured.');
+}
+if (html.includes("httpsCallable('submitMerchantPaymentRequest')") ||
+    !html.includes("https://comptiva-business-test.aichamalal224.workers.dev/api/payments/request") ||
+    !html.includes("Authorization:'Bearer '+token") ||
+    !html.includes("result.error||('Réponse serveur invalide (HTTP '+response.status+').')")) {
+  throw new Error('Merchant payment submissions must use the authenticated server-guarded TEST Worker, never the legacy Firebase callable.');
+}
+const testPreviewStart = html.indexOf('function comptivaIsTestPreview(){');
+const testPreviewEnd = html.indexOf('\nfunction renderPaymentConfig()', testPreviewStart);
+if (testPreviewStart < 0 || testPreviewEnd < 0) throw new Error('TEST preview origin guard is missing.');
+const testPreviewSource = html.slice(testPreviewStart, testPreviewEnd);
+const previewContext = { location: { hostname: 'bb7952da.comptiva-frontend-test.pages.dev' } };
+vm.runInNewContext(testPreviewSource + '; this.isTestPreview = comptivaIsTestPreview;', previewContext);
+if (!previewContext.isTestPreview()) throw new Error('The actual COMPTIVA TEST Pages preview host must load TEST payment configuration.');
+previewContext.location.hostname = 'comptiva-frontend-test.pages.dev';
+if (!previewContext.isTestPreview()) throw new Error('The COMPTIVA TEST Pages project domain must load TEST payment configuration.');
+previewContext.location.hostname = 'test.unrelated.example';
+if (previewContext.isTestPreview()) throw new Error('An unrelated hostname containing test must not load the TEST payment endpoint.');
+previewContext.location.hostname = 'comptiva.example';
+if (previewContext.isTestPreview()) throw new Error('Production/custom public domain must not load the TEST payment endpoint.');
+previewContext.location.hostname = 'aichamalal224-dot.github.io';
+if (previewContext.isTestPreview()) throw new Error('GitHub Pages origin must not load the TEST payment endpoint.');
+
+/* Merchant/Creator separation and account-scoped data must remain explicit. */
+if (html.includes('Prototype de démonstration') || html.includes('Version de travail') || html.includes('Prototype à tester')) {
+  throw new Error('Internal prototype wording must not appear in the merchant-facing interface.');
+}
+if (!html.includes('Paiements Mobile Money soumis à vérification manuelle')) {
+  throw new Error('Merchant-facing payment copy must accurately disclose manual Mobile Money verification.');
+}
+const creatorGateStart = html.indexOf('function krediUserIsCreator(user)');
+const creatorGateEnd = html.indexOf('async function loadCreatorDirectory()', creatorGateStart);
+if (creatorGateStart < 0 || creatorGateEnd < 0) throw new Error('Creator identity gate is missing.');
+const creatorGate = html.slice(creatorGateStart, creatorGateEnd);
+if (!creatorGate.includes('user.uid===KREDI_CREATOR_UID') ||
+    !creatorGate.includes('user.emailVerified===true') ||
+    !creatorGate.includes("el.classList.toggle('hidden',!allowed)") ||
+    !html.includes("function navigate(page){if(page==='creator'&&!krediIsCreator())")) {
+  throw new Error('Creator navigation must remain hidden and route access denied for non-Creator identities.');
+}
+if (!html.includes("STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid")) {
+  throw new Error('Merchant local data and subscription keys must be isolated by Firebase UID.');
+}
+if (!html.includes("merchantSubscriptions').doc(requestedUid).get({source:'server'})")) {
+  throw new Error('Merchant subscription must be read from the authenticated UID document on the Firebase server.');
+}
+if (!html.includes("krediStore.collection('users').doc(activeUid).collection('comptivaData').doc('main')") ||
+    !html.includes("krediStore.collection('users').doc(uid).collection('comptivaData').doc('main')")) {
+  throw new Error('Firestore business data must be read and written only under the authenticated Firebase UID.');
+}
+
 const timestampStart = html.indexOf('function comptivaIsValidIsoTimestamp(value)');
 if (timestampStart < 0) throw new Error('COMPTIVA cancellation timestamp validator is missing.');
 const timestampEnd = html.indexOf('\n', timestampStart);

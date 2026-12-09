@@ -28,7 +28,7 @@ export function createComptivaPatronDashboardHandler(deps={}) {
     paged(env,root+"/stores",1000),paged(env,root+"/members",500),
     rows(env,root+"/orders",{where:{fieldPath:"workflowType",op:"EQUAL",value:{stringValue:"patron_task"}},limit:100}),
     rows(env,root+"/orders",{where:{fieldPath:"workflowType",op:"EQUAL",value:{stringValue:"supplier_order"}},limit:100}),
-    read(env,"users/"+uid+"/comptivaData/main")
+    read(env,"users/"+uid+"/comptivaData/main").catch(error=>error?.status===404?null:Promise.reject(error))
    ]);
    const storeDocs=storePage.docs,memberDocs=memberPage.docs;
    const legacyDb=legacy?.db,legacyDataDetected=!!(legacyDb&&typeof legacyDb==="object"&&["clients","sales","debts","payments","products","purchases","expenses"].some(k=>Array.isArray(legacyDb[k])&&legacyDb[k].length));
@@ -46,7 +46,7 @@ export function createComptivaPatronDashboardHandler(deps={}) {
    const [orders,supplierOrders]=await Promise.all([mapOrders(orderDocs),mapOrders(supplierDocs,true)]);
    const totals=stores.reduce((t,s)=>({salesCount:t.salesCount+s.salesCount,salesTotal:t.salesTotal+s.salesTotal,debtCount:t.debtCount+s.debtCount,debtRemaining:t.debtRemaining+s.debtRemaining,repaymentsTotal:t.repaymentsTotal+s.repaymentsTotal,productCount:t.productCount+s.productCount,lowStockCount:t.lowStockCount+s.lowStockCount}),{salesCount:0,salesTotal:0,debtCount:0,debtRemaining:0,repaymentsTotal:0,productCount:0,lowStockCount:0});
    return json({organizationId:orgId,generatedAt:new Date().toISOString(),stores,sellers,orders,supplierOrders,ordersTruncated:orderDocs.length===100,supplierOrdersTruncated:supplierDocs.length===100,sellersTruncated:memberPage.truncated,metricsTruncated,sellerTotals:{total:sellers.length,active:sellers.filter(s=>s.status==="active").length,online:sellers.filter(s=>s.online).length},migration:{status:legacyDataDetected?"legacy_data_pending":(stores.some(s=>s.salesCount||s.debtCount||s.repaymentsTotal||s.productCount)?"multi_store_data":"no_store_data"),legacyDataDetected,message:legacyDataDetected?"Des données historiques existent encore dans le compte principal ; elles ne sont pas incluses dans ces totaux tant que la migration contrôlée n’est pas effectuée.":"Aucune donnée historique détectée dans le document principal."},totals});
-  }catch(_){return json({error:"Lecture du tableau de bord impossible pour le moment."},500);}
+  }catch(error){return json({error:"Lecture du tableau de bord impossible pour le moment.",diagnostic:String(error?.details||error?.message||error?.code||"UNKNOWN").slice(0,180)},500);}
  };
 }
 export const handleComptivaGetPatronDashboard=createComptivaPatronDashboardHandler();

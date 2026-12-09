@@ -26,14 +26,17 @@ const envOk = env => env && env.COMPTIVA_ENVIRONMENT === "test" && env.FIREBASE_
 async function principalFor(request, env) {
   return authenticateFirebaseRequest(request, env.FIREBASE_PROJECT_ID);
 }
-async function runAtomic(env, writes) {
-  const tx = await beginFirestoreTransaction(env);
+async function runAtomic(env, writes, transaction = {}) {
+  const begin = transaction.begin || beginFirestoreTransaction;
+  const commit = transaction.commit || commitFirestoreTransaction;
+  const rollback = transaction.rollback || rollbackFirestoreTransaction;
+  const tx = await begin(env);
   let committed = false;
   try {
-    await commitFirestoreTransaction(env, tx, writes);
+    await commit(env, tx, writes);
     committed = true;
   } finally {
-    if (!committed) { try { await rollbackFirestoreTransaction(env, tx); } catch (_) {} }
+    if (!committed) { try { await rollback(env, tx); } catch (_) {} }
   }
 }
 
@@ -76,7 +79,7 @@ export function createComptivaSupportHandlers(deps={}) {
           {type:"create",path:ticketPath+"/messages/"+messageId,fields:{
             authorUid:s(p.uid),authorRole:s("merchant"),body:s(message)
           },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
-        ]);
+        ], {begin,commit,rollback});
         return json({ok:true,ticketId:id},201);
       } catch (_) { return json({error:"Envoi impossible pour le moment."},500); }
     }
@@ -112,7 +115,7 @@ export function createComptivaSupportHandlers(deps={}) {
     try {
       const docs=await query(env,"supportTickets",{
         ...(creator?{}:{where:{fieldPath:"merchantUid",op:"EQUAL",value:s(p.uid)}}),
-        orderBy:[{fieldPath:"updatedAt",direction:"DESCENDING"}],limit:100
+        limit:100
       });
       const rows=docs.map(d=>{
         const v=decode(d)||{};
@@ -120,8 +123,10 @@ export function createComptivaSupportHandlers(deps={}) {
           status:v.status||"open",
           statusLabel:v.status==="answered"?"Répondu":v.status==="resolved"?"Résolu":"En cours",
           merchantUid:v.merchantUid||"",merchantEmail:v.merchantEmail||"",
-          updatedAt:Number.isFinite(v.updatedAt)&&v.updatedAt?new Date(v.updatedAt).toLocaleString("fr-FR"):""};
-      });
+          updatedAt:Number.isFinite(v.updatedAt)&&v.updatedAt?new Date(v.updatedAt).toLocaleString("fr-FR"):"",
+          _sortUpdatedAt:Number.isFinite(v.updatedAt)?v.updatedAt:0};
+      }).sort((a,b)=>b._sortUpdatedAt-a._sortUpdatedAt)
+        .map(({_sortUpdatedAt,...ticket})=>ticket);
       return json({ok:true,tickets:rows});
     } catch(_){return json({error:"Lecture des demandes impossible."},500);}
   }
@@ -135,7 +140,7 @@ export function createComptivaSupportHandlers(deps={}) {
       const ticket=await read(env,"supportTickets/"+id);
       if(!ticket) return json({error:"Demande introuvable."},404);
       if(!isCreator(p) && ticket.merchantUid!==p.uid) return json({error:"Accès refusé."},403);
-      const docs=await query(env,"supportTickets/"+id+"/messages",{orderBy:[{fieldPath:"createdAt",direction:"ASCENDING"}],limit:200});
+      const docs=await query(env,"supportTickets/"+id+"/messages",{orderBy:[{fieldPath:"createdAt",direction:"ASCENDING"}],limit:100});
       const messages=docs.map(d=>{
         const v=decode(d)||{};
         return {authorRole:v.authorRole==="creator"?"creator":"merchant",body:v.body||"",
@@ -162,7 +167,7 @@ export function createComptivaPaymentRequestListHandler(deps={}) {
     try {
       const docs=await query(env,"merchantPaymentRequests",{
         ...(creator?{}:{where:{fieldPath:"merchantUid",op:"EQUAL",value:s(p.uid)}}),
-        limit:200
+        limit:100
       });
       const requests=docs.map(d=>{
         const v=decode(d)||{};

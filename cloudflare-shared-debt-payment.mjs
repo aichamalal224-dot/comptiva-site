@@ -42,19 +42,33 @@ export function createComptivaSharedDebtPaymentHandler(deps={}) {
     get(env,debtPath,tx),get(env,paymentPath,tx),get(env,idemPath,tx)
    ]);
    if(!debtDoc)return json({error:"Dette introuvable dans le magasin d’origine."},404);
-   // Parcourir tout l'historique dans la même transaction : ne jamais tronquer
-   // le calcul du solde après les 100 premiers paiements.
+   // Parcourir chaque magasin de l'organisation dans la même transaction.
+   // Le chemin magasin + un seul filtre évite une dépendance à un index composite
+   // collection-group et conserve l'historique complet de la dette.
    const history=[];
-   let pageToken=null;
+   const stores=[];
+   let storePageToken=null;
    do {
-    const page=await query(env,"payments",{where:[
-      {fieldPath:"organizationId",op:"EQUAL",value:s(orgId)},
-      {fieldPath:"debtId",op:"EQUAL",value:s(debtId)}
-    ],limit:100,transaction:tx,allDescendants:true,pagination:true,...(pageToken?{pageToken}:{})});
-    if(!Array.isArray(page))return json({error:"Historique des remboursements illisible. Vérification nécessaire."},409);
-    history.push(...page);
-    pageToken=page.nextPageToken||null;
-   } while(pageToken);
+    const page=await query(env,root+"/stores",{limit:100,transaction:tx,pagination:true,...(storePageToken?{pageToken:storePageToken}:{})});
+    if(!Array.isArray(page))return json({error:"Liste des magasins illisible. Vérification nécessaire."},409);
+    stores.push(...page);
+    storePageToken=page.nextPageToken||null;
+   } while(storePageToken);
+   for(const storeDoc of stores){
+    const path=typeof storeDoc.name==="string"?storeDoc.name.split("/documents/")[1]?.split("/"):[];
+    const paymentStoreId=path.length===4&&path[0]==="organizations"&&path[1]===orgId&&path[2]==="stores"?path[3]:"";
+    if(!safeId(paymentStoreId))return json({error:"Magasin invalide dans l'organisation."},409);
+    let pageToken=null;
+    do {
+     const page=await query(env,root+"/stores/"+paymentStoreId+"/payments",{
+      where:{fieldPath:"debtId",op:"EQUAL",value:s(debtId)},
+      limit:100,transaction:tx,pagination:true,...(pageToken?{pageToken}:{})
+     });
+     if(!Array.isArray(page))return json({error:"Historique des remboursements illisible. Vérification nécessaire."},409);
+     history.push(...page);
+     pageToken=page.nextPageToken||null;
+    } while(pageToken);
+   }
    const debt=decode(debtDoc),prior=decode(paymentDoc),idem=decode(idemDoc);
    if(paymentDoc||idemDoc){
     const same=!!prior&&!!idem&&idem.paymentId===paymentId&&idem.debtId===debtId&&idem.debtStoreId===debtStoreId&&
@@ -92,7 +106,7 @@ export function createComptivaSharedDebtPaymentHandler(deps={}) {
       updateMask:["paidAmount","remaining","status"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}
    ]);
    committed=true;return json({ok:true,debtStoreId,paymentStoreId:storeId},200);
-  }catch(_){return json({error:"Enregistrement du remboursement impossible pour le moment."},500);}
+  }catch(error){return json({error:"Enregistrement du remboursement impossible pour le moment.",diagnostic:String(error?.details||error?.message||error?.code||error?.status||"UNKNOWN").slice(0,180)},500);}
   finally{if(tx&&!committed)try{await rollback(env,tx);}catch(_){}}
  };
 }

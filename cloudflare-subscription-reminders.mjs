@@ -67,9 +67,12 @@ export function createComptivaSubscriptionReminderProcessor(deps = {}) {
       const page = await query(env, "merchantSubscriptions", {
         limit: 100, pagination: true, ...(pageToken ? { pageToken } : {})
       });
+      const scopedUids = typeof env.COMPTIVA_REMINDER_UIDS === "string"
+        ? new Set(env.COMPTIVA_REMINDER_UIDS.split(",").map(value => value.trim()).filter(safeId))
+        : null;
       for (const doc of page) {
         const uid = typeof doc?.name === "string" ? doc.name.split("/").pop() : "";
-        if (!safeId(uid) || uid === CREATOR_UID) continue;
+        if (!safeId(uid) || uid === CREATOR_UID || (scopedUids && !scopedUids.has(uid))) continue;
         const events = buildComptivaSubscriptionReminderEvents(decode(doc) || {}, now());
         for (const event of events) {
           const path = "users/" + uid + "/notifications/" + event.id;

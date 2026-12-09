@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import worker from "../cloudflare-business-worker-test.mjs";
 
 const secret = JSON.stringify({
@@ -13,7 +14,7 @@ const env = {
   FIREBASE_PROJECT_ID: "comptiva-test",
   FIREBASE_SERVICE_ACCOUNT_JSON: secret,
   FIREBASE_CURSOR_SECRET: "test-cursor-secret-with-at-least-32-characters",
-  COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-test.example"
+  COMPTIVA_ALLOWED_ORIGIN: "https://comptiva-frontend-test.pages.dev"
 };
 
 test("test Worker health is explicit and never exposes production origin", async () => {
@@ -22,11 +23,44 @@ test("test Worker health is explicit and never exposes production origin", async
   }), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), env.COMPTIVA_ALLOWED_ORIGIN);
+  assert.match(response.headers.get("Access-Control-Allow-Methods") || "", /\bGET\b/);
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data"
   ]);
+});
+
+
+test("public payment config route is available only as TEST metadata and never invents numbers", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/api/payments/config", {
+    headers: { Origin: env.COMPTIVA_ALLOWED_ORIGIN }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), env.COMPTIVA_ALLOWED_ORIGIN);
+  const body = await response.json();
+  assert.equal(body.environment, "test");
+  assert.equal(body.manualVerificationRequired, true);
+  assert.equal(body.automaticActivation, false);
+  assert.deepEqual(body.providers.map(provider => provider.configured), [false, false]);
+  assert.deepEqual(body.providers.map(provider => provider.number), [null, null]);
+});
+
+test("Cloudflare Pages TEST deployment preview origin is allowed only for this exact project", async () => {
+  const previewOrigin = "https://deadbeef.comptiva-frontend-test.pages.dev";
+  const response = await worker.fetch(new Request("https://worker.test/api/payments/config", {
+    headers: { Origin: previewOrigin }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), previewOrigin);
+  const unrelatedPreview = await worker.fetch(new Request("https://worker.test/health", {
+    headers: { Origin: "https://deadbeef.another-project.pages.dev" }
+  }), env);
+  assert.equal(unrelatedPreview.status, 403);
+  const malformedPreview = await worker.fetch(new Request("https://worker.test/health", {
+    headers: { Origin: "https://preview.comptiva-frontend-test.pages.dev" }
+  }), env);
+  assert.equal(malformedPreview.status, 403);
 });
 
 test("production site origin is always rejected by the business TEST Worker", async () => {
@@ -111,4 +145,41 @@ test("le déclencheur quotidien existe et refuse toute configuration hors TEST",
     () => worker.scheduled({}, { ...env, FIREBASE_PROJECT_ID: "comptiva-production" }, { waitUntil() {} }),
     /Worker métier TEST non configuré/
   );
+});
+
+
+test("all remaining mounted business routes are wired and fail closed on malformed or unauthenticated requests", async () => {
+  const cases = [
+    ["https://worker.test/api/orders/supplier/receive?orgId=org-1&storeId=store-1", "POST"],
+    ["https://worker.test/api/transfers/create", "POST"],
+    ["https://worker.test/api/transfers/dispatch", "POST"],
+    ["https://worker.test/api/transfers/receive", "POST"],
+    ["https://worker.test/api/sales/record", "POST"],
+    ["https://worker.test/api/orders/patron-task/transition", "POST"],
+    ["https://worker.test/api/payments/request", "POST"],
+    ["https://worker.test/api/admin/payment-requests/review", "POST"],
+    ["https://worker.test/api/subscriptions/start-trial", "POST"],
+    ["https://worker.test/api/admin/subscriptions/multi-store-entitlement", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/sale-catalog", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/open-debts", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/incoming-transfers", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/transfer-products", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/seller-presence", "POST"]
+  ];
+  for (const [url, method] of cases) {
+    const response = await worker.fetch(new Request(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(url.includes("/api/orders/supplier/receive") ? { orderId: "order-1", receiptId: "receipt-1", idempotencyKey: "idem-receipt-1", receivedLines: [{ productId: "product-1", quantity: 1 }] } : { online: true })
+    }), env);
+    assert.ok([400, 401, 403].includes(response.status), `${url} must fail closed, got ${response.status}`);
+  }
+});
+
+test("la configuration déployée programme bien le rappel quotidien UTC", () => {
+  const config = readFileSync(new URL("../wrangler.business-test.toml", import.meta.url), "utf8");
+  assert.match(config, /\[triggers\][\s\S]*?crons\s*=\s*\["0 9 \* \* \*"\]/,
+    "Le Worker TEST doit conserver le déclencheur quotidien à 09:00 UTC.");
+  assert.match(config, /COMPTIVA_ENVIRONMENT\s*=\s*"test"/);
+  assert.match(config, /FIREBASE_PROJECT_ID\s*=\s*"comptiva-test"/);
 });

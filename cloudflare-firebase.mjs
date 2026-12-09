@@ -277,6 +277,7 @@ export async function getFirestoreDocumentInTransaction(env, documentPath, trans
     const error = new Error("Lecture transactionnelle Firestore refusée (HTTP " + response.status + ").");
     error.status = response.status;
     error.code = data && data.error && data.error.status || "UNKNOWN";
+    error.details = data && data.error ? String(data.error.message || JSON.stringify(data.error)).slice(0,240) : JSON.stringify(data).slice(0,240);
     throw error;
   }
   return data;
@@ -534,11 +535,14 @@ export async function firestoreCollectionQuery(env, collectionPath, options = {}
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({ structuredQuery, ...(options.transaction ? { transaction: options.transaction } : {}) })
   });
-  const data = await response.json().catch(() => null);
+  const rawResponse = await response.text();
+  let data = null;
+  try { data = rawResponse ? JSON.parse(rawResponse) : null; } catch (_) {}
   if (!response.ok) {
     const error = new Error("Requête de collection Firestore refusée (HTTP " + response.status + ").");
     error.status = response.status;
     error.code = data && data.error && data.error.status || "UNKNOWN";
+    error.details = String(rawResponse || response.statusText || "Réponse Firestore vide").slice(0,240);
     throw error;
   }
   if (!Array.isArray(data)) throw new Error("Réponse de collection Firestore invalide.");

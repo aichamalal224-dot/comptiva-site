@@ -1,0 +1,51 @@
+name: COMPTIVA live business integration TEST
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-test:
+    timeout-minutes: 8
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout TEST branch
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Firebase Admin SDK
+        working-directory: functions
+        run: npm install --no-audit --no-fund
+      - name: Verify isolated TEST Worker health
+        env:
+          WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+          TEST_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const r = await fetch(process.env.WORKER_URL + "/health", { headers: { Origin: process.env.TEST_ORIGIN } });
+          const body = await r.json();
+          if (!r.ok || body.ok !== true || body.environment !== "test" ||
+              body.enabledOperations?.length !== 29) throw new Error("Worker TEST health check failed");
+          console.log("Worker TEST health OK — 29 opérations déclarées.");
+          NODE
+      - name: Test real Firebase identities and disposable business data against Worker TEST
+        working-directory: functions
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+        run: node test-cloudflare-business-live.integration.mjs
+
+# Re-run after fixing public TEST Firebase API key extraction in the live integration harness.
+
+# Re-run with disposable Firebase Auth REST identities; no Auth Admin permission is required.
+
+# Re-run after normalizing line breaks in the integration test harness.
+
+# Re-run with bounded HTTP requests and visible per-operation progress.

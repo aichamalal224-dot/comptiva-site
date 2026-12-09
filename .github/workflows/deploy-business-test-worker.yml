@@ -21,11 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Vérifier les paramètres TEST
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_COMPTIVA_TEST }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
           FIREBASE_CURSOR_SECRET: ${{ secrets.FIREBASE_CURSOR_SECRET }}
@@ -39,24 +39,69 @@ jobs:
           test "${#FIREBASE_CURSOR_SECRET}" -ge 32
           test -n "$COMPTIVA_ALLOWED_ORIGIN"
           node -e 'const u=new URL(process.env.COMPTIVA_ALLOWED_ORIGIN); if(u.protocol!=="https:" || u.origin==="https://aichamalal224-dot.github.io") process.exit(1)'
-          node -e 'const a=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON); if(a.type!=="service_account" || a.project_id!=="comptiva-test" || !/^[^\\s@]+@comptiva-test\\.iam\\.gserviceaccount\\.com$/.test(a.client_email||"") || typeof a.private_key!=="string" || !a.private_key.includes("BEGIN PRIVATE KEY")) process.exit(1)'
+          node - <<'NODE'
+          const a = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+          const failures = [];
+          if (a.type !== "service_account") failures.push("type");
+          if (a.project_id !== "comptiva-test") failures.push("project_id");
+          if (typeof a.client_email !== "string" || !a.client_email.endsWith("@comptiva-test.iam.gserviceaccount.com")) failures.push("client_email");
+          if (typeof a.private_key !== "string" || !a.private_key.includes("BEGIN PRIVATE KEY")) failures.push("private_key");
+          if (failures.length) {
+            console.error("Firebase TEST service account invalid fields:", failures.join(", "));
+            process.exit(1);
+          }
+          console.log("Firebase TEST service account fields validated.");
+          NODE
           node --check cloudflare-business-worker-test.mjs
+
+      - name: Installer Wrangler
+        run: |
+          set -euo pipefail
+          npm install --global wrangler@4
+          wrangler --version
 
       - name: Créer le Worker métier TEST isolé
         id: initial-deploy
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_COMPTIVA_TEST }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           wrangler deploy --config wrangler.business-test.toml 2>&1 | tee /tmp/comptiva-worker-deploy.log
-          worker_url="$(grep -Eo 'https://comptiva-business-test\\.[^[:space:]]+\\.workers\\.dev' /tmp/comptiva-worker-deploy.log | tail -n 1)"
+          worker_url="$(grep -Eo 'https://comptiva-business-test\.[^[:space:]]+\.workers\.dev' /tmp/comptiva-worker-deploy.log | tail -n 1)"
           test -n "$worker_url"
           echo "worker_url=$worker_url" >> "$GITHUB_OUTPUT"
 
+      - name: Vérifier le Cron réellement enregistré chez Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_COMPTIVA_TEST }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/comptiva-business-test/schedules")"
+          printf '%s' "$response" | node -e '
+            let body = "";
+            process.stdin.on("data", chunk => body += chunk);
+            process.stdin.on("end", () => {
+              const data = JSON.parse(body);
+              if (data.success !== true || !Array.isArray(data.result?.schedules)) {
+                console.error("Cloudflare API n’a pas confirmé les déclencheurs du Worker TEST.");
+                process.exit(1);
+              }
+              const crons = data.result.schedules.map(item => item.cron).filter(Boolean);
+              if (!crons.includes("0 9 * * *")) {
+                console.error("Cron quotidien 09:00 UTC absent du Worker TEST.", crons);
+                process.exit(1);
+              }
+              console.log("Cron confirmé dans Cloudflare :", crons.join(", "));
+            });
+          '
+
       - name: Configurer les secrets du Worker TEST existant
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_COMPTIVA_TEST }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
           FIREBASE_CURSOR_SECRET: ${{ secrets.FIREBASE_CURSOR_SECRET }}
@@ -76,4 +121,37 @@ jobs:
           test -n "$WORKER_URL"
           curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
-          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==29) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés.");'
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==30) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés.");'
+
+# Re-deploy the isolated TEST Worker after route and transaction coverage updates.
+
+
+  live-integration:
+    needs: deploy-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout TEST branch
+        uses: actions/checkout@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install Firebase Admin SDK
+        working-directory: functions
+        run: npm install --no-audit --no-fund
+      - name: Run Firebase Cloud Functions unit tests
+        working-directory: functions
+        run: npm test
+      - name: Test real Firebase identities and disposable business data against deployed Worker TEST
+        working-directory: functions
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          FIREBASE_CURSOR_SECRET: ${{ secrets.FIREBASE_CURSOR_SECRET }}
+          COMPTIVA_ALLOWED_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
+          COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+        run: node test-cloudflare-business-live.integration.mjs
+
+# Re-deploy and run live integration after support listing index hardening.

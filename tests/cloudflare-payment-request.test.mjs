@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createComptivaPaymentRequestHandler } from "../cloudflare-payment-request.mjs";
 
 const env = { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" };
+const configuredEnv = { ...env, COMPTIVA_ORANGE_MONEY_NUMBER: "+224620000000", COMPTIVA_ORANGE_MONEY_NAME: "COMPTIVA TEST", COMPTIVA_MTN_MONEY_NUMBER: "+224660000000", COMPTIVA_MTN_MONEY_NAME: "COMPTIVA TEST" };
 const principal = { uid: "merchant-1", claims: { sub: "merchant-1", email: "merchant@example.test" } };
 function request(body) {
   return new Request("https://worker.test/api/payments/request", {
@@ -21,7 +22,7 @@ test("payment request creates a pending manual-verification record atomically", 
   });
   const response = await handler(request({
     business: "Boutique test", phone: "620000000", reference: "REF-123", method: "Orange Money"
-  }), env);
+  }), configuredEnv);
   assert.equal(response.status, 201);
   const body = await response.json();
   assert.equal(body.duplicate, false);
@@ -47,7 +48,7 @@ test("repeated payment reference returns the existing request without a second c
   });
   const response = await handler(request({
     business: "Boutique test", phone: "", reference: "REF-123", method: "MTN MoMo"
-  }), env);
+  }), configuredEnv);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     ok: true, requestId: "existing-request-1", duplicate: true,
@@ -68,7 +69,7 @@ test("payment requests never accept client claims of payment, UID or amount", as
   const response = await handler(request({
     business: "Boutique", reference: "REF", method: "Orange Money",
     uid: "victim", amount: 1, paymentConfirmed: true
-  }), env);
+  }), configuredEnv);
   assert.equal(response.status, 400);
   assert.equal(authCalls, 0);
 });
@@ -84,7 +85,7 @@ test("expired subscription is not required to submit a payment request", async (
   });
   const response = await handler(request({
     business: "Boutique", reference: "REF", method: "Orange Money"
-  }), env);
+  }), configuredEnv);
   assert.equal(response.status, 201);
   assert.equal(allowExpired, true);
 });
@@ -100,4 +101,40 @@ test("payment request rejects production project and invalid payment method", as
   assert.equal((await handler(request({
     business: "Boutique", reference: "REF", method: "Crypto"
   }), env)).status, 400);
+});
+
+test("direct submission is refused server-side when both providers are unconfigured", async () => {
+  let writes = 0;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async () => { writes++; }
+  });
+  for (const method of ["Orange Money", "MTN MoMo"]) {
+    const response = await handler(request({ business: "Boutique", reference: "REF-" + method, method }), env);
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /non configuré côté serveur/);
+  }
+  assert.equal(writes, 0);
+});
+
+test("direct submission rejects invalid server configuration and legacy payment methods", async () => {
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async () => {}
+  });
+  for (const invalidEnv of [
+    { ...configuredEnv, COMPTIVA_ORANGE_MONEY_NAME: "" },
+    { ...configuredEnv, COMPTIVA_ORANGE_MONEY_NUMBER: "numéro-invalide" }
+  ]) {
+    const response = await handler(request({ business: "Boutique", reference: "REF", method: "Orange Money" }), invalidEnv);
+    assert.equal(response.status, 409);
+  }
+  for (const method of ["Virement", "Autre", "Crypto"]) {
+    const response = await handler(request({ business: "Boutique", reference: "REF", method }), configuredEnv);
+    assert.equal(response.status, 400);
+  }
 });

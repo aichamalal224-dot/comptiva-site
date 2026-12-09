@@ -84,14 +84,14 @@ export function createComptivaStockTransferReceiveHandler(deps={}) {
     refusedQuantity:encode(fromUnits(r)),damagedQuantity:encode(fromUnits(d)),receivedBy:encode(access.uid)
    },transforms:[{fieldPath:"receivedAt",setToServerValue:"REQUEST_TIME"}]}];
    if(a>0){
-    if(product)ops.push({type:"update",path:productPath,fields:{quantity:encode(fromUnits(units(product.quantity)+a))},transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
+    if(product)ops.push({type:"update",path:productPath,fields:{quantity:encode(fromUnits(units(product.quantity)+a))},updateMask:["quantity"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
     else {
      const newProduct={...base,organizationId:orgId,storeId:toStoreId,productId:current.productId,quantity:fromUnits(a)};
      ops.push({type:"create",path:productPath,fields:Object.fromEntries(Object.entries(newProduct).filter(([k])=>!["createdAt","updatedAt"].includes(k)).map(([k,v])=>[k,encode(v)])),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
     }
     ops.push({type:"create",path:movementPath,fields:{id:encode("receipt_"+idempotencyKey),organizationId:encode(orgId),storeId:encode(toStoreId),productId:encode(current.productId),movementType:encode("transfer_receipt"),operationId:encode(idempotencyKey),quantityDelta:encode(fromUnits(a)),idempotencyKey:encode("receipt_"+idempotencyKey),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
    }
-   ops.push({type:"update",path:transferPath,fields:{accountedQuantity:encode(fromUnits(accountedTotal)),acceptedQuantity:encode(fromUnits(acceptedTotal)),refusedQuantity:encode(fromUnits(refusedTotal)),damagedQuantity:encode(fromUnits(damagedTotal)),status:encode(status)},transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
+   ops.push({type:"update",path:transferPath,fields:{accountedQuantity:encode(fromUnits(accountedTotal)),acceptedQuantity:encode(fromUnits(acceptedTotal)),refusedQuantity:encode(fromUnits(refusedTotal)),damagedQuantity:encode(fromUnits(damagedTotal)),status:encode(status)},updateMask:["accountedQuantity","acceptedQuantity","refusedQuantity","damagedQuantity","status"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
    await commit(env,tx,ops);done=true;return json({ok:true});
   }catch(_){return json({error:"Réception impossible pour le moment."},500);}
   finally{if(tx&&!done)try{await rollback(env,tx);}catch(_){}}
