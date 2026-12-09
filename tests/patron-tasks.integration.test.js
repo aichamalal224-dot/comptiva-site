@@ -1461,16 +1461,33 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   });
 
   it('stores merchant payment requests centrally and never activates a subscription from a reference', async () => {
-    await adminDb.collection('merchantSubscriptions').doc(trialUid).set({
-      uid: trialUid, status: 'trial', trialStart: Timestamp.fromMillis(Date.now()),
-      trialEnd: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000)
-    });
+    const paymentConfigRef = adminDb.doc('systemConfig/paymentProviders');
     await login(trialUid);
     const submit = callable('submitMerchantPaymentRequest');
     const payload = {
       business: 'Boutique test', phone: '+224600000000',
       reference: 'OM-TEST-2026-001', method: 'Orange Money', amount: 1
     };
+    await assert.rejects(
+      submit(payload),
+      error => error.code === 'functions/failed-precondition'
+    );
+    assert.equal((await adminDb.collection('merchantPaymentRequests').where('merchantUid', '==', trialUid).get()).size, 0);
+
+    // Emulator fixture: only a server-controlled, project-bound config enables a provider.
+    await paymentConfigRef.set({
+      projectId: 'demo-comptiva-patron-tasks',
+      environment: 'test',
+      providers: {
+        orange_money: { enabled: true, number: '+224620000000', beneficiaryName: 'COMPTIVA TEST' },
+        mtn_momo: { enabled: true, number: '+224660000000', beneficiaryName: 'COMPTIVA TEST' }
+      }
+    });
+    await adminDb.collection('merchantSubscriptions').doc(trialUid).set({
+      uid: trialUid, status: 'trial', trialStart: Timestamp.fromMillis(Date.now()),
+      trialEnd: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000)
+    });
+    await login(trialUid);
     const first = await submit(payload);
     assert.equal(first.data.ok, true);
     assert.equal(first.data.duplicate, false);
@@ -1492,6 +1509,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await assert.rejects(
       submit({ ...payload, reference: 'INVALID-METHOD-001', method: 'Crypto' }),
       error => error.code === 'functions/invalid-argument'
+    );
+    await assert.rejects(
+      submit({ ...payload, reference: 'UNCONFIGURED-METHOD-001', method: 'Virement' }),
+      error => error.code === 'functions/failed-precondition'
     );
 
     const ownList = await callable('getMerchantPaymentRequests')({});
