@@ -273,18 +273,33 @@ body:not(.auth-ready) #authScreen .auth-card,
 body:not(.auth-ready) #authScreen #authForm{display:block!important;visibility:visible!important;opacity:1!important}
 body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
 </style>
-<!-- Configuration publique Firebase du projet TEST uniquement. Ne jamais y placer de secret serveur. -->
+<!-- Configuration publique Firebase sélectionnée strictement selon l'hôte. Aucun secret serveur ici. -->
 <script>
-window.COMPTIVA_ENV_CONFIG = Object.freeze({
-  firebase: Object.freeze({
-    apiKey: "AIzaSyAsHOPKsu37sVn-6gzELYCZADm8dKFnCaE",
-    authDomain: "comptiva-test.firebaseapp.com",
-    projectId: "comptiva-test",
-    storageBucket: "comptiva-test.firebasestorage.app",
-    messagingSenderId: "444267118376",
-    appId: "1:444267118376:web:c5207c1e11844eff931a1d"
-  })
-});
+(function(){
+  var host=String(location.hostname||'').toLowerCase();
+  var isTest=host==='comptiva-frontend-test.pages.dev' ||
+    /^[a-f0-9]{8}\\.comptiva-frontend-test\\.pages\\.dev$/.test(host) ||
+    host==='localhost' || host==='127.0.0.1';
+  var firebaseConfig=isTest?{
+    apiKey:'AIzaSyAsHOPKsu37sVn-6gzELYCZADm8dKFnCaE',
+    authDomain:'comptiva-test.firebaseapp.com',
+    projectId:'comptiva-test',
+    storageBucket:'comptiva-test.firebasestorage.app',
+    messagingSenderId:'444267118376',
+    appId:'1:444267118376:web:c5207c1e11844eff931a1d'
+  }:{
+    apiKey:'AIzaSyCaSdPxt35_zhkBbMOlY4s0-2kPtsvGMHw',
+    authDomain:'comptiva-6c3cb.firebaseapp.com',
+    projectId:'comptiva-6c3cb',
+    storageBucket:'comptiva-6c3cb.firebasestorage.app',
+    messagingSenderId:'273024333402',
+    appId:'1:273024333402:web:b106b4a4630773006f4a63'
+  };
+  window.COMPTIVA_ENV_CONFIG=Object.freeze({
+    environment:isTest?'test':'production',
+    firebase:Object.freeze(firebaseConfig)
+  });
+})();
 </script>
 </head>
 <body>
@@ -1861,10 +1876,10 @@ function krediMergeDatabases(localData,remoteData,preferLocal){
   return out;
 }
 async function krediInitFirebase(){try{
-  // Séparation stricte TEST/PRODUCTION : aucune configuration de secours vers le projet principal.
-  // Le cloud reste désactivé tant que la configuration web du projet comptiva-test n’est pas fournie.
-  if(!krediFirebaseConfig||KREDI_FIREBASE_REQUIRED_FIELDS.some(key=>typeof krediFirebaseConfig[key]!=='string'||!krediFirebaseConfig[key].trim())||krediFirebaseConfig.projectId!=='comptiva-test'){
-    krediStatus('Configuration Firebase TEST absente, incomplète ou incorrecte : connexion cloud bloquée pour protéger les données. Aucun accès au projet principal.');
+  // L'hôte détermine l'environnement ; le projet Firebase doit correspondre exactement.
+  const expectedFirebaseProject=COMPTIVA_ENV_CONFIG&&COMPTIVA_ENV_CONFIG.environment==='test'?'comptiva-test':'comptiva-6c3cb';
+  if(!krediFirebaseConfig||KREDI_FIREBASE_REQUIRED_FIELDS.some(key=>typeof krediFirebaseConfig[key]!=='string'||!krediFirebaseConfig[key].trim())||krediFirebaseConfig.projectId!==expectedFirebaseProject){
+    krediStatus('Configuration Firebase absente, incomplète ou incorrecte pour cet environnement. Connexion cloud bloquée pour protéger les données.');
     return;
   }
   // V16 : ne jamais laisser l'écran de connexion attendre indéfiniment le chargement des SDK.
@@ -2248,8 +2263,9 @@ function krediQueueCloudSave(){
   },650);
 }
 async function krediTestAuthNetwork(){
-  if(!krediFirebaseConfig||krediFirebaseConfig.projectId!=='comptiva-test'){
-    krediAuthMessage('Configuration Firebase TEST absente ou incorrecte. Aucun test réseau ni accès au projet principal ne sera lancé.');
+  const expectedFirebaseProject=COMPTIVA_ENV_CONFIG&&COMPTIVA_ENV_CONFIG.environment==='test'?'comptiva-test':'comptiva-6c3cb';
+  if(!krediFirebaseConfig||krediFirebaseConfig.projectId!==expectedFirebaseProject){
+    krediAuthMessage('Configuration Firebase absente ou incorrecte pour cet environnement. Aucun test réseau ne sera lancé.');
     return;
   }
   const email=(document.getElementById('cloudEmail')?.value||'').trim();
