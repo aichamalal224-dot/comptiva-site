@@ -278,7 +278,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
 (function(){
   var host=String(location.hostname||'').toLowerCase();
   var isTest=host==='comptiva-frontend-test.pages.dev' ||
-    /^[a-f0-9]{8}\\.comptiva-frontend-test\\.pages\\.dev$/.test(host) ||
+    /^[a-z0-9-]+\.comptiva-frontend-test\.pages\.dev$/.test(host) ||
     host==='localhost' || host==='127.0.0.1';
   var firebaseConfig=isTest?{
     apiKey:'AIzaSyAsHOPKsu37sVn-6gzELYCZADm8dKFnCaE',
