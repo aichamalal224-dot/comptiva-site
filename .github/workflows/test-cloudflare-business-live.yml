@@ -31,14 +31,16 @@ jobs:
           const r = await fetch(process.env.WORKER_URL + "/health", { headers: { Origin: process.env.TEST_ORIGIN } });
           const body = await r.json();
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              body.enabledOperations?.length !== 29) throw new Error("Worker TEST health check failed");
-          console.log("Worker TEST health OK — 29 opérations déclarées.");
+              body.enabledOperations?.length !== 30) throw new Error("Worker TEST health check failed");
+          console.log("Worker TEST health OK — 30 opérations déclarées.");
           NODE
       - name: Test real Firebase identities and disposable business data against Worker TEST
         working-directory: functions
         env:
           FIREBASE_PROJECT_ID: comptiva-test
           FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          FIREBASE_CURSOR_SECRET: ${{ secrets.FIREBASE_CURSOR_SECRET }}
+          COMPTIVA_ALLOWED_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
           COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
         run: node test-cloudflare-business-live.integration.mjs
 
