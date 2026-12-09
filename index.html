@@ -649,16 +649,28 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
     }
     return attempt(0);
   }
+  // Auth ne dépend que de Firebase App + Authentication.
+  // Les SDK secondaires (Functions/Firestore) ne doivent jamais retarder la connexion.
   window.__comptivaFirebaseSdkReady=(async function(){
     await loadOne('firebase-app-compat',function(){return !!(window.firebase&&firebase.initializeApp&&firebase.apps)});
     await loadOne('firebase-auth-compat',function(){return !!(window.firebase&&typeof firebase.auth==='function')});
-    await loadOne('firebase-functions-compat',function(){return !!(window.firebase&&firebase.functions)});
     window.krediSdkLoadError=null;
     return true;
   })().catch(function(e){
     window.krediSdkLoadError=e&&e.message?e.message:String(e);
     console.error('[COMPTIVA] Firebase App/Auth non chargés.',e);
     throw e;
+  });
+  // Functions est chargé indépendamment : son indisponibilité n'empêche pas Auth.
+  window.__comptivaFunctionsSdkReady=window.__comptivaFirebaseSdkReady.then(function(){
+    return loadOne('firebase-functions-compat',function(){return !!(window.firebase&&firebase.functions)});
+  }).then(function(){
+    window.krediFunctionsSdkLoadError=null;
+    return true;
+  }).catch(function(e){
+    window.krediFunctionsSdkLoadError=e&&e.message?e.message:String(e);
+    console.warn('[COMPTIVA] Firebase Functions non chargé ; Authentication reste disponible.',e);
+    return false;
   });
   // Firestore charge en parallèle et ne bloque jamais le démarrage de la connexion.
   window.__comptivaFirestoreSdkReady=window.__comptivaFirebaseSdkReady.then(function(){
