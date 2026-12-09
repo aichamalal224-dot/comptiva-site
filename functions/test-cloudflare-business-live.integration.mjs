@@ -296,20 +296,18 @@ try {
     const member = (await db.doc("organizations/" + orgId + "/members/" + sellerUid).get()).data();
     assert(member.online === true && member.lastSeenAt?.toMillis() > 0, "Présence non confirmée dans Firestore.");
   });
-  await check("sécurité Firebase callable — refus d'une demande directe sans configuration serveur", async () => {
-    const config = await db.doc("systemConfig/paymentProviders").get();
-    assert(!config.exists, "Une configuration de paiement inattendue existe dans Firebase TEST.");
+  await check("sécurité Firebase callable — ancienne route supprimée sur TEST", async () => {
     const result = await callFirebaseCallable("submitMerchantPaymentRequest", ownerToken, {
       business: "COMPTIVA TEST " + runId.slice(0, 8),
       phone: "+224600000000",
       reference: "CALLABLE-DIRECT-" + runId,
       method: "Orange Money"
     });
-    assert(result.status === 400 && result.data.error?.status === "FAILED_PRECONDITION",
-      "La callable Firebase n'a pas bloqué la demande non configurée (HTTP " + result.status + "): " + JSON.stringify(result.data));
+    assert(result.status === 404,
+      "L'ancienne callable de paiement reste accessible sur Firebase TEST (HTTP " + result.status + ").");
     const requests = await db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get();
-    assert(requests.size === 0, "La callable a écrit une demande sans configuration serveur.");
-    return { status: result.data.error.status, firestoreWrites: 0 };
+    assert(requests.size === 0, "L'ancienne callable a écrit une demande de paiement.");
+    return { status: result.status, firestoreWrites: 0 };
   });
   await check("sécurité paiement — refus serveur des moyens non configurés même par appel HTTP direct", async () => {
     for (const method of ["Orange Money", "MTN MoMo"]) {
