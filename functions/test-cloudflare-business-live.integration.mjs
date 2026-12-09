@@ -133,6 +133,14 @@ try {
       "La configuration Mobile Money publique TEST est indisponible.");
     assert(response.headers.get("access-control-allow-origin") === allowedOrigin,
       "Le Worker TEST n'autorise pas exactement l'origine de l'interface COMPTIVA TEST.");
+    const previewOrigin = "https://deadbeef." + new URL(allowedOrigin).hostname;
+    const previewResponse = await fetch(WORKER + "/api/payments/config", {
+      headers: { Origin: previewOrigin, Accept: "application/json" },
+      signal: AbortSignal.timeout(15000)
+    });
+    assert(previewResponse.status === 200 &&
+      previewResponse.headers.get("access-control-allow-origin") === previewOrigin,
+      "Le Worker TEST doit autoriser le domaine de prévisualisation Cloudflare Pages du projet.");
     assert(data.amount === 75000 && data.durationDays === 30 &&
       data.manualVerificationRequired === true && data.automaticActivation === false,
       "Les règles de paiement manuel ne sont pas correctement déclarées.");
