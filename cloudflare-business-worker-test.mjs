@@ -38,6 +38,26 @@ import { handleComptivaPreviewLegacyMigration, handleComptivaMigrateLegacyData }
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
+// Allow the configured TEST Pages origin and Cloudflare's short-lived
+// 8-hex deployment previews for that exact Pages project only.
+function isAllowedTestOrigin(origin, allowedOrigin) {
+  if (typeof origin !== "string" || !origin || typeof allowedOrigin !== "string" || !allowedOrigin) return false;
+  if (origin === allowedOrigin) return true;
+  try {
+    const base = new URL(allowedOrigin);
+    const candidate = new URL(origin);
+    if (base.protocol !== "https:" || candidate.protocol !== "https:" ||
+        base.port || candidate.port || !base.hostname.endsWith(".pages.dev") ||
+        candidate.origin !== origin) return false;
+    const suffix = "." + base.hostname;
+    if (!candidate.hostname.endsWith(suffix)) return false;
+    const previewId = candidate.hostname.slice(0, -suffix.length);
+    return /^[a-f0-9]{8}$/.test(previewId);
+  } catch (_) {
+    return false;
+  }
+}
+
 // /health is GET; keep GET advertised alongside POST and preflight for browser clients.
 function response(data, status, origin, allowedOrigin) {
   const headers = {
@@ -45,8 +65,8 @@ function response(data, status, origin, allowedOrigin) {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff"
   };
-  if (origin && allowedOrigin && origin === allowedOrigin) {
-    headers["Access-Control-Allow-Origin"] = allowedOrigin;
+  if (origin && isAllowedTestOrigin(origin, allowedOrigin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
     headers["Vary"] = "Origin";
     headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-COMPTIVA-PAGE-TOKEN";
@@ -106,15 +126,15 @@ export default {
     if (!isolatedTestConfig(env)) {
       return response({ error: "Worker métier TEST non configuré." }, 503, origin, allowedOrigin);
     }
-    if (origin && (!allowedOrigin || origin !== allowedOrigin || origin === PRODUCTION_ORIGIN)) {
+    if (origin && (!isAllowedTestOrigin(origin, allowedOrigin) || origin === PRODUCTION_ORIGIN)) {
       return response({ error: "Origine non autorisée pour l'environnement TEST." }, 403, origin, allowedOrigin);
     }
     if (request.method === "OPTIONS") {
-      if (!origin || origin !== allowedOrigin) return new Response(null, { status: 403 });
+      if (!origin || !isAllowedTestOrigin(origin, allowedOrigin)) return new Response(null, { status: 403 });
       return new Response(null, {
         status: 204,
         headers: {
-          "Access-Control-Allow-Origin": allowedOrigin,
+          "Access-Control-Allow-Origin": origin,
           "Vary": "Origin",
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
           "Access-Control-Allow-Headers": "Authorization, Content-Type, X-COMPTIVA-PAGE-TOKEN",
@@ -150,8 +170,8 @@ export default {
     if (directHandler) {
       const handled = await directHandler(request, env);
       const headers = new Headers(handled.headers);
-      if (origin && allowedOrigin && origin === allowedOrigin) {
-        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+      if (origin && isAllowedTestOrigin(origin, allowedOrigin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Vary", "Origin");
       }
       headers.set("X-Content-Type-Options", "nosniff");
@@ -160,8 +180,8 @@ export default {
     if (url.pathname === "/api/subscriptions/start-trial") {
       const trialResponse = await handleComptivaStartTrial(request, env);
       const headers = new Headers(trialResponse.headers);
-      if (origin && allowedOrigin && origin === allowedOrigin) {
-        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+      if (origin && isAllowedTestOrigin(origin, allowedOrigin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Vary", "Origin");
       }
       headers.set("X-Content-Type-Options", "nosniff");
@@ -170,8 +190,8 @@ export default {
     if (url.pathname === "/api/admin/subscriptions/multi-store-entitlement") {
       const entitlementResponse = await handleComptivaSetMultiStoreEntitlement(request, env);
       const headers = new Headers(entitlementResponse.headers);
-      if (origin && allowedOrigin && origin === allowedOrigin) {
-        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+      if (origin && isAllowedTestOrigin(origin, allowedOrigin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Vary", "Origin");
       }
       headers.set("X-Content-Type-Options", "nosniff");
@@ -180,8 +200,8 @@ export default {
     if (url.pathname === "/api/admin/payment-requests/review") {
       const reviewResponse = await handleComptivaPaymentReview(request, env);
       const headers = new Headers(reviewResponse.headers);
-      if (origin && allowedOrigin && origin === allowedOrigin) {
-        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+      if (origin && isAllowedTestOrigin(origin, allowedOrigin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Vary", "Origin");
       }
       headers.set("X-Content-Type-Options", "nosniff");
@@ -190,8 +210,8 @@ export default {
     if (url.pathname === "/api/payments/request") {
       const paymentResponse = await handleComptivaPaymentRequest(request, env);
       const headers = new Headers(paymentResponse.headers);
-      if (origin && allowedOrigin && origin === allowedOrigin) {
-        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+      if (origin && isAllowedTestOrigin(origin, allowedOrigin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Vary", "Origin");
       }
       headers.set("X-Content-Type-Options", "nosniff");
@@ -212,8 +232,8 @@ export default {
       { operations: Object.freeze({ ...createComptivaReadOnlyStoreOperations(), ...createComptivaStoreWriteOperations() }) }
     );
     const headers = new Headers(result.headers);
-    if (origin && allowedOrigin && origin === allowedOrigin) {
-      headers.set("Access-Control-Allow-Origin", allowedOrigin);
+    if (origin && isAllowedTestOrigin(origin, allowedOrigin)) {
+      headers.set("Access-Control-Allow-Origin", origin);
       headers.set("Vary", "Origin");
     }
     headers.set("X-Content-Type-Options", "nosniff");
