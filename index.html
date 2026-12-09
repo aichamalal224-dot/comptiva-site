@@ -1259,14 +1259,21 @@ async function loadMyMerchantPaymentRequests(){
   history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Demande refusée':x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande enregistrée dans Firebase.</div>';
  }catch(error){history.innerHTML='<div class="notice">Historique indisponible : '+esc(error&&error.code||error&&error.message||'erreur')+'</div>'}
 }
+function creatorPaymentWorkerBaseUrl(){
+ const host=String(location.hostname||'').toLowerCase();
+ const isTestHost=host==='comptiva-frontend-test.pages.dev'||/^[a-f0-9]{8}\\.comptiva-frontend-test\\.pages\\.dev$/.test(host)||host==='localhost'||host==='127.0.0.1';
+ return isTestHost?'https://comptiva-business-test.aichamalal224.workers.dev':null;
+}
 async function loadCreatorPaymentRequests(){
   const status=document.getElementById('creatorPaymentRequestsStatus'),list=document.getElementById('creatorPaymentRequestsList');
   if(!status||!list)return;
   if(!krediIsCreator()||!krediUser){status.textContent='Accès réservé au compte Créateur.';list.innerHTML='';return}
   status.textContent='Lecture sécurisée des demandes…';list.innerHTML='<div class="empty">Chargement…</div>';
   try{
+   const workerBase=creatorPaymentWorkerBaseUrl();
+   if(!workerBase)throw new Error('La gestion des paiements Créateur est désactivée hors de l’environnement TEST.');
    const token=await krediUser.getIdToken();
-   const response=await fetch('https://comptiva-business-test.aichamalal224.workers.dev/api/payments/requests',{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
+   const response=await fetch(workerBase+'/api/payments/requests',{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||result.ok!==true)throw new Error(result.error||('HTTP '+response.status));
    if(!krediIsCreator())return;
@@ -1286,8 +1293,10 @@ async function creatorReviewMerchantPaymentRequest(requestId,decision){
   :(prompt('Motif du refus (facultatif, 500 caractères maximum) :')||'').trim();
  if(decision==='confirm_manual'&&!note){alert('Activation annulée : la vérification réelle du paiement doit être notée.');return}
  try{
+  const workerBase=creatorPaymentWorkerBaseUrl();
+  if(!workerBase)throw new Error('La validation manuelle des paiements est désactivée hors de l’environnement TEST.');
   const token=await krediUser.getIdToken();
-  const response=await fetch('https://comptiva-business-test.aichamalal224.workers.dev/api/admin/payment-requests/review',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({requestId,decision,note})});
+  const response=await fetch(workerBase+'/api/admin/payment-requests/review',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({requestId,decision,note})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||result.ok!==true)throw new Error(result.error||('HTTP '+response.status));
   await loadCreatorPaymentRequests();
