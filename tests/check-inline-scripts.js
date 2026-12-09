@@ -73,6 +73,12 @@ if (!html.includes("submitButton.disabled=!configuredProviders.length") ||
     !html.includes("!['Orange Money','MTN MoMo'].includes(method)")) {
   throw new Error('Payment requests must be blocked in the UI when no real Mobile Money destination is configured.');
 }
+if (html.includes("httpsCallable('submitMerchantPaymentRequest')") ||
+    !html.includes("https://comptiva-business-test.aichamalal224.workers.dev/api/payments/request") ||
+    !html.includes("Authorization:'Bearer '+token") ||
+    !html.includes("result.error||('Réponse serveur invalide (HTTP '+response.status+').')")) {
+  throw new Error('Merchant payment submissions must use the authenticated server-guarded TEST Worker, never the legacy Firebase callable.');
+}
 const testPreviewStart = html.indexOf('function comptivaIsTestPreview(){');
 const testPreviewEnd = html.indexOf('\nfunction renderPaymentConfig()', testPreviewStart);
 if (testPreviewStart < 0 || testPreviewEnd < 0) throw new Error('TEST preview origin guard is missing.');
