@@ -121,10 +121,18 @@ async function cleanup() {
 }
 try {
   await check("configuration publique des moyens Orange Money et MTN MoMo — TEST sans numéro réel", async () => {
-    const response = await fetch(WORKER + "/api/payments/config", { signal: AbortSignal.timeout(15000) });
+    const allowedOrigin = process.env.COMPTIVA_ALLOWED_ORIGIN;
+    assert(typeof allowedOrigin === "string" && allowedOrigin.startsWith("https://"),
+      "L'origine HTTPS de l'interface COMPTIVA TEST n'est pas configurée.");
+    const response = await fetch(WORKER + "/api/payments/config", {
+      headers: { Origin: allowedOrigin, Accept: "application/json" },
+      signal: AbortSignal.timeout(15000)
+    });
     const data = await response.json().catch(() => ({}));
     assert(response.status === 200 && data.ok === true && data.environment === "test",
       "La configuration Mobile Money publique TEST est indisponible.");
+    assert(response.headers.get("access-control-allow-origin") === allowedOrigin,
+      "Le Worker TEST n'autorise pas exactement l'origine de l'interface COMPTIVA TEST.");
     assert(data.amount === 75000 && data.durationDays === 30 &&
       data.manualVerificationRequired === true && data.automaticActivation === false,
       "Les règles de paiement manuel ne sont pas correctement déclarées.");
