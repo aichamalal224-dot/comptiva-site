@@ -31,8 +31,8 @@ jobs:
           const r = await fetch(process.env.WORKER_URL + "/health", { headers: { Origin: process.env.TEST_ORIGIN } });
           const body = await r.json();
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              body.enabledOperations?.length !== 29) throw new Error("Worker TEST health check failed");
-          console.log("Worker TEST health OK — 29 opérations déclarées.");
+              body.enabledOperations?.length !== 30) throw new Error("Worker TEST health check failed");
+          console.log("Worker TEST health OK — 30 opérations déclarées.");
           NODE
       - name: Test real Firebase identities and disposable business data against Worker TEST
         working-directory: functions
