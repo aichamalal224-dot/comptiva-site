@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
-const match = html.match(/<!-- Configuration publique Firebase[\s\\S]*?<script>([\s\\S]*?)<\/script>/);
+const match = html.match(/<!-- Configuration publique Firebase[\s\S]*?<script>([\s\S]*?)<\/script>/);
 assert.ok(match, 'Environment Firebase configuration script must exist.');
 
 function configFor(hostname) {
