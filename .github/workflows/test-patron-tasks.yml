@@ -46,4 +46,7 @@ jobs:
       - name: Run subscription reminder unit tests
         run: node --test functions/creator-auth.test.js functions/subscription-reminders.test.js
       - name: Run patron and seller Firebase Emulator integration tests
+        env:
+          GCLOUD_PROJECT: demo-comptiva-patron-tasks
+          GCP_PROJECT: demo-comptiva-patron-tasks
         run: npm run test:patron-tasks-integration
