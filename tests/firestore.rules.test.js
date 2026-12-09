@@ -319,9 +319,9 @@ describe('COMPTIVA Firestore security rules', function () {
     const helperEnd = html.indexOf('async function loadCreatorDirectory()', helperStart);
     assert.ok(helperStart >= 0 && helperEnd > helperStart, 'Creator token verification must be defined before directory loading');
     const helper = html.slice(helperStart, helperEnd);
-    assert.match(helper, /getIdTokenResult\\(true\\)/);
-    assert.match(helper, /claims\\.email_verified===true/);
-    assert.match(helper, /user\\.uid===KREDI_CREATOR_UID/);
+    assert.ok(helper.includes('getIdTokenResult(true)'));
+    assert.ok(helper.includes('claims.email_verified===true'));
+    assert.ok(helper.includes('user.uid===KREDI_CREATOR_UID'));
     const loaderStart = html.indexOf('async function loadCreatorDirectory()');
     const loaderEnd = html.indexOf('async function creatorSetMultiStoreEntitlement', loaderStart);
     const loader = html.slice(loaderStart, loaderEnd);
