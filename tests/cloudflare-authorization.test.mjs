@@ -93,6 +93,14 @@ test("seller requires active membership, assigned store and explicit permission"
   await assert.rejects(auth.requireOrganizationStore({ principal: principal("seller-1"), orgId: "org-1", storeId: "store-a", action: "sales:create" }), /refusé/);
 });
 
+test("seller membership rejects a contradictory organizationId", async () => {
+  const { auth, docs } = fixture();
+  docs["organizations/org-1/members/seller-1"].organizationId = "org-other";
+  await assert.rejects(auth.requireOrganizationStore({
+    principal: principal("seller-1"), orgId: "org-1", storeId: "store-a", action: "sales:create"
+  }), /refusé/);
+});
+
 test("expired owner subscription blocks both owner and seller access", async () => {
   const { auth, docs } = fixture();
   docs["merchantSubscriptions/owner-1"].paidUntil = now - 1;
