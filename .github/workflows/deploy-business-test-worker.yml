@@ -141,7 +141,30 @@ jobs:
       - name: Install Firebase Admin SDK
         working-directory: functions
         run: npm install --no-audit --no-fund
-      - name: Run Firebase Cloud Functions unit tests (without deployment)
+      - name: Authentifier exclusivement Firebase TEST pour la fonction callable
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+      - name: Vérifier l'identité Firebase TEST avant déploiement callable
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const path = process.env.GOOGLE_GHA_CREDS_PATH;
+          if (!path || !fs.existsSync(path)) throw new Error('ADC Firebase TEST absent.');
+          const credentials = JSON.parse(fs.readFileSync(path, 'utf8'));
+          if (credentials.project_id !== 'comptiva-test' ||
+              credentials.client_email !== 'comptiva-firebase-test-deploy@comptiva-test.iam.gserviceaccount.com') {
+            throw new Error('Arrêt de sécurité : compte différent de Firebase TEST.');
+          }
+          console.log('Identité Firebase TEST confirmée.');
+          NODE
+      - name: Déployer uniquement la fonction callable de demande de paiement sur TEST
+        run: |
+          set -euo pipefail
+          npx --yes firebase-tools deploy --only functions:submitMerchantPaymentRequest --project comptiva-test --non-interactive
+      - name: Run Firebase Cloud Functions unit tests
         working-directory: functions
         run: npm test
       - name: Test real Firebase identities and disposable business data against deployed Worker TEST
