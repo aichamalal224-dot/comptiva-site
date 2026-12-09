@@ -27,5 +27,5 @@ La réponse donne le montant (75 000 GNF), la durée (30 jours), les deux moyens
 - Les secrets d'un éventuel prestataire devront être stockés dans les secrets Cloudflare, jamais dans les variables publiques ni dans le dépôt Git.
 - Cet endpoint ne déclenche aucun transfert, ne vérifie aucun paiement et n'active aucun abonnement.
 - L'activation demeure réservée au compte Créateur après vérification réelle du paiement reçu.
-- L'interface COMPTIVA actuelle conserve encore un ancien panneau de démonstration local et les appels Firebase Callable historiques. Le nouvel endpoint TEST est monté côté Worker, mais il ne faut pas présenter l'intégration comme terminée côté interface tant que celle-ci n'a pas été migrée et testée contre cet endpoint.
+- L'interface COMPTIVA TEST charge les coordonnées Orange Money et MTN MoMo depuis `GET /api/payments/config` avec CORS, sans identifiants ni cookies. L'ancien panneau local de démonstration a été retiré. La création et le suivi des demandes restent traités par les fonctions Firebase sécurisées historiques ; aucun prestataire de paiement ni transfert automatique n'est connecté. La validation du paiement et l'activation restent manuelles par le compte Créateur.
 - Ne pas recopier ces variables vers le Worker de production sans autorisation explicite et audit séparé.
