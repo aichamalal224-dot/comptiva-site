@@ -179,6 +179,20 @@ describe('COMPTIVA manual Creator subscription activation safeguards', function 
     assert.match(handler, /runTransaction/);
   });
 
+  it('loads the audit history only through a Creator-protected server callable', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'functions', 'index.js'), 'utf8');
+    const start = source.indexOf('exports.getCreatorAuditLog =');
+    const end = source.indexOf('exports.startMerchantTrial =', start);
+    assert.ok(start >= 0 && end > start, 'The Creator audit-history callable must exist');
+    const handler = source.slice(start, end);
+    assert.match(handler, /isCreatorAuth\(request\.auth\)/);
+    assert.match(handler, /creatorAuditLog/);
+    assert.match(handler, /orderBy\('createdAt', 'desc'\)\.limit\(100\)/);
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    assert.match(html, /getCreatorAuditLog/);
+    assert.match(html, /creatorAuditList/);
+  });
+
   it('exposes a separate activation action only for merchants present in the secure directory', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     assert.match(html, /creatorActivateMerchantSubscription/);
