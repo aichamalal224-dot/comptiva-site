@@ -98,3 +98,16 @@ Le Worker métier TEST est un déploiement distinct du Worker public. Aucun chan
 - Aucune fonction métier n'est encore raccordée au Worker.
 - Aucun secret de service, aucune donnée réelle et aucun déploiement utilisés.
 - Les tests actuels sont des tests automatisés/émulateurs ; les tests sur un Worker et un projet Firebase de test restent à faire.
+
+## État de certification automatisée — exécution GitHub Actions #474 (9 décembre 2026)
+
+Résultats relus dans les journaux de l'exécution #474 :
+
+- Les trois jobs GitHub Actions sont terminés avec la conclusion `success`.
+- La suite Node.js affiche **133 tests, 133 réussis, 0 échec et 0 ignoré**.
+- Les tests couvrent notamment l'identité Firebase, l'isolation des organisations/magasins, les permissions vendeur, les abonnements expirés, les transactions Firestore, les ventes, dettes, transferts, commandes fournisseurs, paiements, tâches, assistance et rappels.
+- La connexion réelle au projet Firebase TEST confirme l'authentification Google ainsi que l'écriture et la lecture Firestore.
+- Les deux audits npm (racine et dossier `functions`) indiquent zéro vulnérabilité connue au moment de l'exécution.
+- Un avertissement Node.js de dépréciation du module `punycode` apparaît dans les journaux ; il n'a pas fait échouer les jobs et reste à surveiller.
+
+**Limite importante :** cette exécution n'est pas le workflow d'intégration live métier distinct qui exécute les 36 contrôles avec des comptes et documents temporaires. Ces 36 contrôles restent à lancer sur la branche TEST. Les 133 tests réussis ne remplacent pas cette validation métier live, et ne certifient pas encore la parité complète des 29 exports Firebase.
