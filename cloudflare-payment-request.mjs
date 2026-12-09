@@ -11,7 +11,19 @@ import {
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
 
-const ALLOWED_METHODS = ["Orange Money", "MTN MoMo", "Virement", "Autre"];
+const PROVIDERS = Object.freeze({"Orange Money":["COMPTIVA_ORANGE_MONEY_NUMBER","COMPTIVA_ORANGE_MONEY_NAME"],"MTN MoMo":["COMPTIVA_MTN_MONEY_NUMBER","COMPTIVA_MTN_MONEY_NAME"]});
+
+function isValidPhone(value) {
+  return typeof value === "string" && /^[+0-9][0-9 ()-]{5,23}$/.test(value) && value.replace(/\D/g, "").length >= 6;
+}
+
+function isProviderConfigured(method, env) {
+  const keys = PROVIDERS[method];
+  if (!keys) return false;
+  const number = typeof env[keys[0]] === "string" ? env[keys[0]].trim() : "";
+  const beneficiary = typeof env[keys[1]] === "string" ? env[keys[1]].trim() : "";
+  return Boolean(number && beneficiary && isValidPhone(number));
+}
 
 function json(data, status) {
   return new Response(JSON.stringify(data), {
@@ -65,7 +77,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     const reference = stringField(body.reference, 80);
     const method = body.method;
     if (!business || business.length > 80 || phone.length > 30 ||
-        !reference || reference.length > 80 || !ALLOWED_METHODS.includes(method) ||
+        !reference || reference.length > 80 || !Object.prototype.hasOwnProperty.call(PROVIDERS, method) ||
         Object.keys(body).some(key => !["business", "phone", "reference", "method"].includes(key))) {
       return json({ error: "Informations de demande de paiement invalides." }, 400);
     }
@@ -80,6 +92,11 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     }
     if (!merchant || typeof merchant.uid !== "string" || merchant.uid !== principal.uid || !/^[A-Za-z0-9_-]{1,128}$/.test(merchant.uid)) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
+    }
+
+    // The server checks its own TEST secrets; browser-side checks are not trusted.
+    if (!isProviderConfigured(method, env)) {
+      return json({ error: "Moyen de paiement non configuré côté serveur." }, 409);
     }
 
     const normalizedReference = reference.toLocaleLowerCase("en-US");
