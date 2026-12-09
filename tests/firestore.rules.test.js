@@ -303,14 +303,34 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertSucceeds(getDoc(doc(verified, target)));
     await assertSucceeds(getDocs(collection(verified, 'merchantDirectory')));
     await assertSucceeds(getDoc(doc(verified, 'merchantSubscriptions/creator-rules-target')));
+    await assertSucceeds(getDocs(collection(verified, 'merchantSubscriptions')));
     await assertSucceeds(getDocs(collection(creatorUid, 'merchantDirectory')));
     await assertSucceeds(getDoc(doc(creatorUid, 'merchantSubscriptions/creator-rules-target')));
+    await assertSucceeds(getDocs(collection(creatorUid, 'merchantSubscriptions')));
     await assertFails(getDoc(doc(unverified, target)));
     await assertFails(getDocs(collection(unverified, 'merchantDirectory')));
     await assertFails(getDoc(doc(unverified, 'merchantSubscriptions/creator-rules-target')));
+    await assertFails(getDocs(collection(unverified, 'merchantSubscriptions')));
     await assertFails(getDoc(doc(otherEmail, target)));
     await assertFails(getDocs(collection(otherEmail, 'merchantDirectory')));
     await assertFails(getDoc(doc(otherEmail, 'merchantSubscriptions/creator-rules-target')));
+  });
+
+  it('reads merchant subscriptions independently of the merchant directory', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const loaderStart = html.indexOf('async function loadCreatorDirectory()');
+    const loaderEnd = html.indexOf('async function creatorSetMultiStoreEntitlement', loaderStart);
+    assert.ok(loaderStart >= 0 && loaderEnd > loaderStart, 'The Creator collections loader must be present');
+    const loader = html.slice(loaderStart, loaderEnd);
+    const directoryRead = loader.indexOf("collection('merchantDirectory').get()");
+    const subscriptionRead = loader.indexOf("collection('merchantSubscriptions').get()");
+    const parallelReads = loader.indexOf('Promise.all([');
+    assert.ok(parallelReads >= 0 && directoryRead > parallelReads && subscriptionRead > parallelReads,
+      'Both Creator collections must be queried independently in the same parallel read block');
+    assert.ok(loader.includes('Lecture réussie de merchantSubscriptions'));
+    assert.ok(loader.includes('Lecture impossible de merchantSubscriptions'));
+    assert.ok(html.includes('id="creatorSubscriptionReadStatus"'),
+      'The Creator screen must show the independent subscription-read result');
   });
 
   it('refreshes and verifies Creator token claims before protected directory reads', () => {
