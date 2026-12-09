@@ -9,6 +9,7 @@ on:
       - 'wrangler.business-production.toml'
       - 'tests/cloudflare-*.mjs'
       - '.github/workflows/test-cloudflare-production-worker.yml'
+      - '.github/workflows/deploy-business-production-worker.yml'
   push:
     branches:
       - production/business-worker-isolated-foundation
