@@ -3,21 +3,21 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
 
-// Firebase environment isolation: the TEST branch must never fall back to production.
-if (html.includes('projectId:"comptiva-6c3cb"') || html.includes('authDomain:"comptiva-6c3cb.firebaseapp.com"')) {
-  throw new Error('Production Firebase fallback must never be embedded in the TEST application.');
+// Firebase environment isolation: host-based config must map TEST and Production explicitly.
+if (!html.includes("environment:isTest?'test':'production'") ||
+    !html.includes("projectId:'comptiva-test'") ||
+    !html.includes("projectId:'comptiva-6c3cb'") ||
+    !html.includes("expectedFirebaseProject=COMPTIVA_ENV_CONFIG&&COMPTIVA_ENV_CONFIG.environment==='test'?'comptiva-test':'comptiva-6c3cb'")) {
+  throw new Error('Firebase must select the exact TEST or Production project from the deployment hostname and fail closed on mismatch.');
 }
 if (html.includes("'https://comptiva-public-api.aichamalal224.workers.dev'")) {
-  throw new Error('TEST application must never fall back to the production COMPTIVA PUB Worker.');
+  throw new Error('An unconfigured environment must never fall back to the production COMPTIVA PUB Worker.');
 }
 if (!html.includes("typeof COMPTIVA_ENV_CONFIG.publicApiUrl==='string'") || !html.includes('if(!COMPTIVA_PUBLIC_API)throw new Error')) {
   throw new Error('COMPTIVA PUB API must be explicitly configured per environment and fail closed when absent.');
 }
-if (!html.includes("krediFirebaseConfig.projectId!=='comptiva-test'")) {
-  throw new Error('Firebase initialization must fail closed unless the exact TEST project is configured.');
-}
-if (!html.includes('Configuration Firebase TEST absente, incomplète ou incorrecte')) {
-  throw new Error('Missing or invalid TEST Firebase configuration must be clearly blocked.');
+if (!html.includes("krediFirebaseConfig.projectId!==expectedFirebaseProject")) {
+  throw new Error('Firebase initialization must fail closed unless the exact environment project is configured.');
 }
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 let checked = 0;
