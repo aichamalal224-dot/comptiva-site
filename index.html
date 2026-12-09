@@ -1460,6 +1460,18 @@ const KREDI_CREATOR_UID='7w8Sc6k8pSahL4vhEgIu8BZ2UCs2';
 const KREDI_CREATOR_EMAIL='mamadoumalald214@gmail.com';
 function krediUserIsCreator(user){return !!(user&&typeof user.uid==='string'&&user.uid.length>0&&(user.uid===KREDI_CREATOR_UID||(user.emailVerified===true&&String(user.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL)))}
 function krediIsCreator(){return krediUserIsCreator(krediUser)}
+async function krediVerifyCreatorToken(){
+ const user=(krediAuth&&krediAuth.currentUser)||krediUser;
+ if(!user||!krediUserIsCreator(user))throw new Error('creator-client-identity-not-authorized');
+ if(typeof user.getIdTokenResult!=='function')throw new Error('creator-token-refresh-unavailable');
+ const tokenResult=await user.getIdTokenResult(true);
+ const claims=tokenResult&&tokenResult.claims||{};
+ const authorized=user.uid===KREDI_CREATOR_UID||
+  (claims.email_verified===true&&String(claims.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL);
+ if(!authorized)throw new Error('creator-token-claims-not-authorized');
+ if(krediAuth&&krediAuth.currentUser&&krediAuth.currentUser.uid!==user.uid)throw new Error('creator-session-changed');
+ return true;
+}
 function krediShowApp(user){document.body.classList.add('auth-ready');const authScreen=document.getElementById('authScreen');if(authScreen)authScreen.setAttribute('aria-hidden','true');const allowed=krediUserIsCreator(user);['creatorNav','creatorTopButton'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.toggle('hidden',!allowed)});if(typeof navigate==='function')navigate('dashboard');const who=document.getElementById('topTitle');if(who)who.textContent='Tableau de bord';const subtitle=document.querySelector('.topbar .welcome-tagline');if(subtitle)subtitle.textContent='Votre commerce, toujours sous contrôle. · '+(user.email||'Compte connecté');}
 function krediShowLogin(){document.body.classList.remove('auth-ready');const authScreen=document.getElementById('authScreen');if(authScreen)authScreen.removeAttribute('aria-hidden');krediSetAuthMode('signin');}
 async function loadCreatorDirectory(){
@@ -1469,6 +1481,7 @@ async function loadCreatorDirectory(){
  if(!krediStore){list.innerHTML='<div class="empty">Firestore n’est pas encore disponible. Réessayez lorsque la synchronisation est prête.</div>';if(subList)subList.innerHTML='<div class="empty">Firestore indisponible.</div>';const st=document.getElementById('creatorDirectoryStatus');if(st)st.textContent='Hors ligne';return}
  list.innerHTML='<div class="empty">Lecture sécurisée du répertoire…</div>';if(subList)subList.innerHTML='<div class="empty">Lecture des abonnements…</div>';
  try{
+  await krediVerifyCreatorToken();
   const snap=await krediStore.collection('merchantDirectory').get();
   if(!krediIsCreator())return;
   const merchants=[];snap.forEach(doc=>merchants.push({uid:doc.id,data:doc.data()||{}}));
