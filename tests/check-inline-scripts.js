@@ -67,6 +67,11 @@ if (!html.includes("option.disabled=!provider||!provider.configured") ||
     !html.includes("provider.configured?provider.number:'Numéro non configuré'")) {
   throw new Error('Unavailable Mobile Money providers must remain disabled and must never display invented numbers.');
 }
+if (!html.includes("submitButton.disabled=!configuredProviders.length") ||
+    !html.includes("if(!configuredProvider){alert('Aucun moyen de paiement sélectionné n’est configuré. Aucune demande ne peut être envoyée.');return}") ||
+    !html.includes("!['Orange Money','MTN MoMo'].includes(method)")) {
+  throw new Error('Payment requests must be blocked in the UI when no real Mobile Money destination is configured.');
+}
 const testPreviewStart = html.indexOf('function comptivaIsTestPreview(){');
 const testPreviewEnd = html.indexOf('\nfunction renderPaymentConfig()', testPreviewStart);
 if (testPreviewStart < 0 || testPreviewEnd < 0) throw new Error('TEST preview origin guard is missing.');
