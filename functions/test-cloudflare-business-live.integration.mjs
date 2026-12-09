@@ -120,6 +120,19 @@ async function cleanup() {
   }
 }
 try {
+  await check("configuration publique des moyens Orange Money et MTN MoMo — TEST sans numéro réel", async () => {
+    const response = await fetch(WORKER + "/api/payments/config", { signal: AbortSignal.timeout(15000) });
+    const data = await response.json().catch(() => ({}));
+    assert(response.status === 200 && data.ok === true && data.environment === "test",
+      "La configuration Mobile Money publique TEST est indisponible.");
+    assert(data.amount === 75000 && data.durationDays === 30 &&
+      data.manualVerificationRequired === true && data.automaticActivation === false,
+      "Les règles de paiement manuel ne sont pas correctement déclarées.");
+    assert(Array.isArray(data.providers) && data.providers.length === 2 &&
+      data.providers.every(provider => provider.configured === false && provider.number === null),
+      "Un numéro réel ou fictif ne doit pas être publié sans configuration.");
+    return { configuredProviders: 0 };
+  });
   const owner = await createIdentity("owner");
   const seller = await createIdentity("seller");
   const trial = await createIdentity("trial");
