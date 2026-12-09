@@ -1,8 +1,10 @@
 /**
- * Public payment destination settings for the isolated COMPTIVA TEST Worker.
+ * Public payment destination settings for an isolated COMPTIVA environment.
  * Only beneficiary labels and receiving numbers are returned; provider secrets,
  * credentials and payment confirmation data are never exposed here.
  */
+import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
+
 const PROVIDERS = Object.freeze([
   { id: "orange_money", method: "Orange Money", numberKey: "COMPTIVA_ORANGE_MONEY_NUMBER", nameKey: "COMPTIVA_ORANGE_MONEY_NAME" },
   { id: "mtn_momo", method: "MTN MoMo", numberKey: "COMPTIVA_MTN_MONEY_NUMBER", nameKey: "COMPTIVA_MTN_MONEY_NAME" }
@@ -24,8 +26,8 @@ export function createComptivaPaymentConfigHandler() {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
       });
     }
-    if (!env || env.COMPTIVA_ENVIRONMENT !== "test" || env.FIREBASE_PROJECT_ID !== "comptiva-test") {
-      return new Response(JSON.stringify({ error: "Configuration de paiement TEST indisponible." }), {
+    if (!isComptivaFirebaseEnvironment(env)) {
+      return new Response(JSON.stringify({ error: "Configuration de paiement indisponible pour cet environnement." }), {
         status: 503,
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
       });
@@ -44,7 +46,7 @@ export function createComptivaPaymentConfigHandler() {
     });
     return new Response(JSON.stringify({
       ok: true,
-      environment: "test",
+      environment: env.COMPTIVA_ENVIRONMENT,
       currency: "GNF",
       amount: 75000,
       durationDays: 30,

@@ -1,0 +1,40 @@
+name: COMPTIVA isolated Production Worker tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'cloudflare-*.mjs'
+      - 'wrangler.business-production.toml'
+      - 'tests/cloudflare-*.mjs'
+      - '.github/workflows/test-cloudflare-production-worker.yml'
+  push:
+    branches:
+      - production/business-worker-isolated-foundation
+    paths:
+      - 'cloudflare-*.mjs'
+      - 'wrangler.business-production.toml'
+      - 'tests/cloudflare-*.mjs'
+      - '.github/workflows/test-cloudflare-production-worker.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  production-isolation-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check Production Worker syntax
+        run: node --check cloudflare-business-worker-production.mjs
+      - name: Run complete Cloudflare regression suite
+        run: npm run test:cloudflare-worker

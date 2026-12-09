@@ -61,3 +61,15 @@ test("payment config accepts GET only", async () => {
   );
   assert.equal(response.status, 405);
 });
+
+test("Production payment config is isolated and exposes no beneficiary until configured", async () => {
+  const productionEnv = { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-6c3cb" };
+  const response = await createComptivaPaymentConfigHandler()(request(), productionEnv);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.environment, "production");
+  assert.equal(body.manualVerificationRequired, true);
+  assert.equal(body.automaticActivation, false);
+  assert.deepEqual(body.providers.map(p => p.configured), [false, false]);
+  assert.deepEqual(body.providers.map(p => p.number), [null, null]);
+});
