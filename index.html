@@ -599,7 +599,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       <div class="pagehead"><div><h2>🛡️ Espace Créateur COMPTIVA</h2><p>Vue réservée au compte propriétaire de la plateforme.</p></div><button class="soft" onclick="loadCreatorDirectory();loadCreatorPublicAds();loadCreatorPaymentRequests()">↻ Actualiser</button></div>
       <div class="notice">Accès réservé au compte Créateur autorisé. Le répertoire des commerçants et l’état des essais/abonnements sont consultés séparément. Les paiements Mobile Money ne sont pas encore connectés.</div>
       <div class="stats"><div class="card"><div class="stat-label">Commerçants répertoriés</div><div class="stat-number" id="creatorMerchantCount">—</div></div><div class="card"><div class="stat-label">Abonnements en attente</div><div class="stat-number" id="creatorPendingSubscriptionCount">—</div></div><div class="card"><div class="stat-label">État du répertoire</div><div class="stat-number" id="creatorDirectoryStatus">À charger</div></div></div>
-      <div class="card"><h3>Comptes commerçants</h3><div id="creatorMerchantList" class="table-wrap"><div class="empty">Chargement du répertoire sécurisé…</div></div></div><div class="card" style="margin-top:16px"><h3>Suivi des essais et abonnements</h3><p>Lecture indépendante de merchantSubscriptions. Un commerçant sans fiche d’abonnement est compté comme « En attente ».</p><div id="creatorSubscriptionReadStatus" class="notice">Lecture indépendante des abonnements en attente…</div><div id="creatorSubscriptionList" class="table-wrap"><div class="empty">Chargement des abonnements…</div></div></div>
+      <div class="card"><h3>Comptes commerçants</h3><div id="creatorMerchantList" class="table-wrap"><div class="empty">Chargement du répertoire sécurisé…</div></div></div><div class="card" style="margin-top:16px"><h3>Suivi des essais et abonnements</h3><p>Lecture indépendante de merchantSubscriptions. Un commerçant sans fiche d’abonnement est compté comme « En attente ».</p><div id="creatorSubscriptionReadStatus" class="notice">Lecture indépendante des abonnements en attente…</div><div id="creatorSubscriptionList" class="table-wrap"><div class="empty">Chargement des abonnements…</div></div><div style="margin-top:16px"><h4>Historique des actions Créateur</h4><div id="creatorAuditStatus" class="notice">Chargement de l’historique…</div><div id="creatorAuditList" class="table-wrap"><div class="empty">Chargement…</div></div></div></div>
       <div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes de paiement commerçants</h3><p>Demandes centralisées dans Firebase. Une référence ou une revue manuelle ne confirme jamais la réception d’argent.</p></div><button class="soft" type="button" onclick="loadCreatorPaymentRequests()">↻ Actualiser</button></div><div id="creatorPaymentRequestsStatus" class="notice">Chargement des demandes…</div><div id="creatorPaymentRequestsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Assistance des commerçants</h3><p>Demandes privées reçues des comptes commerçants.</p></div><button class="soft" type="button" onclick="loadCreatorSupportTickets()">↻ Actualiser</button></div><div id="creatorSupportStatus" class="notice">Chargement des demandes…</div><div id="creatorSupportTicketsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes COMPTIVA PUB</h3><p>Demandes enregistrées dans Cloudflare D1. Le Créateur peut modifier le statut et ajouter une note. La publication et les paiements ne sont pas encore automatisés.</p></div><button class="soft" type="button" onclick="loadCreatorPublicAds()">↻ Actualiser les demandes</button></div><div id="creatorPublicAdsStatus" class="notice">Chargement des demandes…</div><div id="creatorPublicAdsList"><div class="empty">Aucune demande chargée.</div></div></div>
     </section>
     <section id="page-form" class="hidden">
@@ -1586,6 +1586,7 @@ async function loadCreatorDirectory(){
    });
    subList.innerHTML=subRows.length?'<table><thead><tr><th>Commerçant / UID</th><th>UID</th><th>Répertoire</th><th>État</th><th>Échéance</th><th>Droit multi-magasins</th><th>Action Créateur</th></tr></thead><tbody>'+subRows.join('')+'</tbody></table>':'<div class="empty">Lecture réussie : aucune fiche d’abonnement trouvée et aucun commerçant en attente.</div>';
   }
+  await loadCreatorAuditLog();
  }catch(error){
   console.error('[COMPTIVA Créateur] Vérification du compte Créateur ou lecture des collections impossible',error);
   const code=esc(error&&error.code||'erreur');
@@ -1618,6 +1619,23 @@ async function creatorActivateMerchantSubscription(merchantUid){
  }catch(error){
   console.error('[COMPTIVA Créateur] Activation manuelle refusée',error);
   alert('Activation refusée : '+(error&&error.message?error.message:'erreur inconnue'));
+ }
+}
+async function loadCreatorAuditLog(){
+ const status=document.getElementById('creatorAuditStatus');
+ const list=document.getElementById('creatorAuditList');
+ if(!status||!list)return;
+ if(!krediIsCreator()||!krediUser){status.textContent='Accès réservé au compte Créateur.';list.innerHTML='';return}
+ try{
+  const result=await firebase.functions('europe-west9').httpsCallable('getCreatorAuditLog')({});
+  if(!result.data||result.data.ok!==true||!Array.isArray(result.data.entries))throw new Error('Réponse serveur invalide.');
+  const entries=result.data.entries;
+  status.textContent=entries.length+' action(s) récente(s) enregistrée(s).';
+  list.innerHTML=entries.length?'<table><thead><tr><th>Date</th><th>Action</th><th>Commerçant</th><th>Moyen</th><th>Référence</th><th>Vérification / note</th></tr></thead><tbody>'+entries.map(item=>'<tr><td>'+esc(item.createdAt||'—')+'</td><td>'+esc(item.actionLabel||item.action||'Action Créateur')+'</td><td>'+esc(item.merchantUid||'—')+'</td><td>'+esc(item.paymentMethod||'—')+'</td><td>'+esc(item.paymentReference||'—')+'</td><td>'+esc(item.verificationNote||item.reviewNote||'—')+'</td></tr>').join('')+'</tbody></table>':'<div class="empty">Aucune action enregistrée pour le moment.</div>';
+ }catch(error){
+  console.error('[COMPTIVA Créateur] Historique d’audit indisponible',error);
+  status.textContent='Historique indisponible : '+esc(error&&error.code||'erreur');
+  list.innerHTML='<div class="empty">Impossible de charger l’historique sécurisé.</div>';
  }
 }
 async function creatorSetMultiStoreEntitlement(merchantUid,enabled){
