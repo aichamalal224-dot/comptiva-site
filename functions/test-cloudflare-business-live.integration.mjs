@@ -21,7 +21,8 @@ const testWorkerEnv = {
   COMPTIVA_ENVIRONMENT: "test",
   FIREBASE_PROJECT_ID: PROJECT,
   FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
-  FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET
+  FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET,
+  COMPTIVA_ALLOWED_ORIGIN: process.env.COMPTIVA_ALLOWED_ORIGIN
 };
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const apiKey = html.match(/apiKey:\s*"([^"]+)"/)?.[1];
@@ -71,6 +72,27 @@ async function call(path, token, method = "GET", body) {
   const response = await fetch(WORKER + path, {
     method, headers: headers(token),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000)
+  });
+  const data = await response.json().catch(() => ({}));
+  return { status: response.status, data };
+}
+
+// Invoke the exact TEST Worker module locally with Firebase TEST credentials.
+// Synthetic recipient numbers are private test configuration only; no Mobile Money
+// provider is contacted and no real payment is initiated.
+async function callLocalTestWorker(path, token, method = "GET", body, extraEnv = {}) {
+  const request = new Request("https://comptiva-worker-test.local" + path, {
+    method,
+    headers: { ...headers(token), Origin: testWorkerEnv.COMPTIVA_ALLOWED_ORIGIN },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  const response = await testWorker.fetch(request, {
+    ...testWorkerEnv,
+    COMPTIVA_ORANGE_MONEY_NUMBER: "+224620000000",
+    COMPTIVA_ORANGE_MONEY_NAME: "COMPTIVA TEST",
+    COMPTIVA_MTN_MONEY_NUMBER: "+224660000000",
+    COMPTIVA_MTN_MONEY_NAME: "COMPTIVA TEST",
+    ...extraEnv
   });
   const data = await response.json().catch(() => ({}));
   return { status: response.status, data };
@@ -332,6 +354,32 @@ try {
     assert(fixture.exists && fixture.data().status === "pending_manual_verification",
       "Fixture temporaire de contrôle Créateur non créée.");
     return { rejectedMethods: 2, firestoreRequestsCreatedByEndpoint: 0 };
+  });
+  await check("création positive d'une demande de paiement — Worker TEST local et Firestore TEST réels, sans transfert Mobile Money", async () => {
+    const body = {
+      business: "COMPTIVA TEST " + runId.slice(0, 8),
+      phone: "620000000",
+      reference: "LOCAL-POSITIVE-" + runId,
+      method: "Orange Money"
+    };
+    const first = await callLocalTestWorker("/api/payments/request", ownerToken, "POST", body);
+    assert(first.status === 201 && first.data.ok === true &&
+      first.data.status === "pending_manual_verification" &&
+      first.data.paymentConfirmed === false,
+      "Création positive de demande impossible (HTTP " + first.status + "): " + JSON.stringify(first.data));
+    paymentRequestId = first.data.requestId;
+    assert(typeof paymentRequestId === "string" && paymentRequestId.length > 0,
+      "Identifiant de demande de paiement absent.");
+    const stored = await db.doc("merchantPaymentRequests/" + paymentRequestId).get();
+    assert(stored.exists && stored.data().merchantUid === ownerUid &&
+      stored.data().amount === 75000 && stored.data().paymentConfirmed === false &&
+      stored.data().status === "pending_manual_verification",
+      "La demande positive n'est pas persistée correctement dans Firebase TEST.");
+    const duplicate = await callLocalTestWorker("/api/payments/request", ownerToken, "POST", body);
+    assert(duplicate.status === 200 && duplicate.data.duplicate === true &&
+      duplicate.data.requestId === paymentRequestId,
+      "La seconde soumission n'a pas été reconnue comme doublon.");
+    return { status: "pending_manual_verification", duplicatePrevented: true, realPaymentInitiated: false };
   });
   await check("liste des demandes de paiement — lecture propriétaire", async () => {
     const r = await call("/api/payments/requests", ownerToken);
