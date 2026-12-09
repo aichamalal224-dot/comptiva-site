@@ -288,6 +288,34 @@ exports.activateMerchantSubscriptionManually = onCall({ region: REGION }, async 
 });
 
 // Création de l'essai marchand avec une échéance calculée exclusivement côté serveur.
+exports.getCreatorAuditLog = onCall({ region: REGION }, async function(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) fail('unauthenticated', 'Connexion requise.');
+  if (!isCreatorAuth(request.auth)) fail('permission-denied', 'Réservé au compte Créateur COMPTIVA.');
+  const snapshot = await db.collection('creatorAuditLog')
+    .orderBy('createdAt', 'desc').limit(100).get();
+  const entries = snapshot.docs.map(doc => {
+    const data = doc.data() || {};
+    const millis = data.createdAt && typeof data.createdAt.toMillis === 'function'
+      ? data.createdAt.toMillis() : null;
+    return {
+      id: doc.id, action: data.action || '',
+      actionLabel: data.action === 'merchant_subscription_manually_activated'
+        ? 'Abonnement activé manuellement'
+        : data.action === 'merchant_payment_manually_confirmed_and_subscription_activated'
+          ? 'Paiement confirmé et abonnement activé'
+          : data.action || 'Action Créateur',
+      merchantUid: data.merchantUid || '',
+      paymentMethod: data.paymentMethod || '',
+      paymentReference: data.paymentReference || data.reference || '',
+      verificationNote: data.verificationNote || data.reviewNote || '',
+      actorUid: data.actorUid || data.reviewedBy || '',
+      createdAt: millis ? new Date(millis).toISOString() : null
+    };
+  });
+  return { ok: true, entries };
+});
+
 exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
