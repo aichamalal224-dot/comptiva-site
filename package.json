@@ -9,7 +9,7 @@
     "test:multi-store-model": "node multi-store-model.test.js",
     "test:backup-restore": "node tests/backup-restore.test.js",
     "test:customer-credits": "node tests/customer-credits.test.js",
-    "test:patron-tasks-integration": "firebase emulators:exec --only firestore,functions,auth --project demo-comptiva-patron-tasks \"mocha tests/patron-tasks.integration.test.js\"",
+    "test:patron-tasks-integration": "firebase emulators:exec --only firestore,functions,auth,pubsub --project demo-comptiva-patron-tasks \"mocha tests/patron-tasks.integration.test.js\"",
     "test:service-worker": "node tests/service-worker.test.js",
     "test:cloudflare-worker": "node tests/cloudflare-worker-config.test.js && node --test tests/cloudflare-*.test.mjs"
   },
