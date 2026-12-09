@@ -9,6 +9,7 @@ import {
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
+import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
@@ -22,7 +23,7 @@ const decode = doc => doc && doc.fields ? decodeFields(doc.fields) : null;
 const isCreator = p => !!p && !!p.claims && p.claims.sub === p.uid &&
   (p.uid === CREATOR_UID || (p.claims.email_verified === true &&
    String(p.claims.email || "").trim().toLowerCase() === CREATOR_EMAIL));
-const envOk = env => env && env.COMPTIVA_ENVIRONMENT === "test" && env.FIREBASE_PROJECT_ID === "comptiva-test";
+const envOk = isComptivaFirebaseEnvironment;
 async function principalFor(request, env) {
   return authenticateFirebaseRequest(request, env.FIREBASE_PROJECT_ID);
 }
