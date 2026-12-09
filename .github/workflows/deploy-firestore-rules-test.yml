@@ -1,0 +1,58 @@
+name: Déployer les règles Firestore COMPTIVA TEST uniquement
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "firestore.rules"
+      - ".github/workflows/deploy-firestore-rules-test.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptiva-firestore-rules-test-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-test-rules:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Authentifier uniquement le compte Firebase TEST
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+
+      - name: Vérifier l'identité et le projet avant déploiement
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const path = process.env.GOOGLE_GHA_CREDS_PATH;
+          if (!path || !fs.existsSync(path)) throw new Error('Identifiants Google absents.');
+          const credentials = JSON.parse(fs.readFileSync(path, 'utf8'));
+          if (credentials.project_id !== 'comptiva-test' ||
+              credentials.client_email !== 'comptiva-firebase-test-deploy@comptiva-test.iam.gserviceaccount.com') {
+            throw new Error('Arrêt de sécurité : le compte de déploiement ne correspond pas à Firebase TEST.');
+          }
+          console.log('Compte de service Firebase TEST confirmé.');
+          NODE
+
+      - name: Déployer uniquement les règles Firestore vers TEST
+        run: |
+          npx --yes firebase-tools deploy \
+            --only firestore:rules \
+            --project comptiva-test \
+            --non-interactive
