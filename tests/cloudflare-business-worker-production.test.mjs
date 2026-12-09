@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../cloudflare-business-worker-production.mjs";
+
+const origin = "https://aichamalal224-dot.github.io";
+const serviceAccount = JSON.stringify({
+  type: "service_account",
+  project_id: "comptiva-6c3cb",
+  client_email: "comptiva-production@comptiva-6c3cb.iam.gserviceaccount.com",
+  private_key: "-----BEGIN PRIVATE KEY-----\\nfake-test-only\\n-----END PRIVATE KEY-----"
+});
+const env = {
+  COMPTIVA_ENVIRONMENT: "production",
+  FIREBASE_PROJECT_ID: "comptiva-6c3cb",
+  FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccount,
+  FIREBASE_CURSOR_SECRET: "production-cursor-secret-".padEnd(40, "x"),
+  COMPTIVA_ALLOWED_ORIGIN: origin
+};
+
+test("Production Worker health exposes only the Production environment and 29 HTTP operations", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/health", {
+    headers: { Origin: origin }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.environment, "production");
+  assert.equal(body.enabledOperations.length, 29);
+  assert.equal(body.enabledOperations.includes("process-subscription-reminders"), false);
+});
+
+test("Production Worker rejects TEST project credentials and TEST preview origins", async () => {
+  const wrongProject = await worker.fetch(new Request("https://worker.example/health"), {
+    ...env, FIREBASE_PROJECT_ID: "comptiva-test", COMPTIVA_ENVIRONMENT: "test"
+  });
+  assert.equal(wrongProject.status, 503);
+  const wrongOrigin = await worker.fetch(new Request("https://worker.example/health", {
+    headers: { Origin: "https://c768d507.comptiva-frontend-test.pages.dev" }
+  }), env);
+  assert.equal(wrongOrigin.status, 403);
+});
+
+test("Production Worker fails closed when service account or cursor secret is missing", async () => {
+  const missingService = await worker.fetch(new Request("https://worker.example/health"), {
+    ...env, FIREBASE_SERVICE_ACCOUNT_JSON: ""
+  });
+  assert.equal(missingService.status, 503);
+  const shortCursor = await worker.fetch(new Request("https://worker.example/health"), {
+    ...env, FIREBASE_CURSOR_SECRET: "short"
+  });
+  assert.equal(shortCursor.status, 503);
+});
