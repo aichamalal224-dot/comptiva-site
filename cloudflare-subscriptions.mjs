@@ -10,6 +10,7 @@ import {
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
+import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
@@ -52,8 +53,8 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
 
   async function startTrial(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
-    if (!env || env.COMPTIVA_ENVIRONMENT !== "test" || env.FIREBASE_PROJECT_ID !== "comptiva-test") {
-      return json({ error: "Service d'abonnement TEST non configuré." }, 503);
+    if (!isComptivaFirebaseEnvironment(env)) {
+      return json({ error: "Service d'abonnement indisponible pour cet environnement." }, 503);
     }
     let principal, merchant;
     try {
@@ -102,8 +103,8 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
 
   async function setMultiStoreEntitlement(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
-    if (!env || env.COMPTIVA_ENVIRONMENT !== "test" || env.FIREBASE_PROJECT_ID !== "comptiva-test") {
-      return json({ error: "Service d'abonnement TEST non configuré." }, 503);
+    if (!isComptivaFirebaseEnvironment(env)) {
+      return json({ error: "Service d'abonnement indisponible pour cet environnement." }, 503);
     }
     let body;
     try {
