@@ -469,7 +469,7 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
       <div class="layout">
         <div class="card"><h3>1. Essai gratuit</h3><p>Les dates de début et de fin sont enregistrées dans Firebase et associées à ton compte.</p><button class="primary" id="startTrialButton" onclick="startTrial()">Démarrer les 14 jours gratuits</button><p class="success hidden" id="trialSuccessMessage" role="status" aria-live="polite" style="margin-top:12px">Essai gratuit enregistré avec succès dans Firebase.</p></div>
         <div class="card" id="paymentMethodsCard"><div class="pagehead"><div><h3>2. Moyens de paiement</h3><p>Coordonnées officielles récupérées depuis le service sécurisé COMPTIVA.</p></div><button class="soft" type="button" onclick="loadPaymentConfig()">↻ Actualiser</button></div><div id="paymentConfigStatus" class="notice" role="status" aria-live="polite">Chargement des coordonnées de paiement…</div><div id="paymentProviderList" class="formgrid" aria-live="polite"><div class="empty">Vérification de la configuration Orange Money et MTN MoMo…</div></div><p class="footer">Montant : <b>75 000 GNF</b> pour 30 jours. N’effectue aucun transfert si le numéro ou le nom du bénéficiaire n’est pas affiché et vérifié. Ne communique jamais ton code PIN ni un code SMS.</p></div>
-        <div class="card"><h3>3. Envoyer la demande de vérification</h3><div class="field"><label for="manualBusiness">Nom de la boutique / entreprise</label><input id="manualBusiness" maxlength="80" placeholder="Ex. Boutique Aminata" required></div><div class="field"><label for="manualPhone">Téléphone du commerçant (facultatif)</label><input id="manualPhone" maxlength="30" placeholder="Ex. +224..."></div><div class="field"><label for="manualReference">Référence de la transaction</label><input id="manualReference" maxlength="80" placeholder="Référence Orange Money"></div><div class="field"><label for="manualMethod">Moyen utilisé</label><select id="manualMethod"><option>Orange Money</option><option>MTN MoMo</option><option>Virement</option><option>Autre</option></select></div><button class="green" onclick="submitManualPayment()">Envoyer pour vérification</button><p class="footer">N’indique jamais ton code PIN ni un code SMS. La demande ne confirme pas que l’argent a été reçu.</p></div>
+        <div class="card"><h3>3. Envoyer la demande de vérification</h3><div class="field"><label for="manualBusiness">Nom de la boutique / entreprise</label><input id="manualBusiness" maxlength="80" placeholder="Ex. Boutique Aminata" required></div><div class="field"><label for="manualPhone">Téléphone du commerçant (facultatif)</label><input id="manualPhone" maxlength="30" placeholder="Ex. +224..."></div><div class="field"><label for="manualReference">Référence de la transaction</label><input id="manualReference" maxlength="80" placeholder="Référence Orange Money"></div><div class="field"><label for="manualMethod">Moyen utilisé</label><select id="manualMethod" required><option value="">Choisir un moyen configuré</option><option value="Orange Money" disabled>Orange Money</option><option value="MTN MoMo" disabled>MTN MoMo</option></select></div><button class="green" id="submitManualPaymentButton" disabled onclick="submitManualPayment()">Envoyer pour vérification</button><p id="manualPaymentAvailability" class="footer" role="status">Envoi indisponible : aucun numéro Mobile Money n’est configuré.</p><p class="footer">N’indique jamais ton code PIN ni un code SMS. La demande ne confirme pas que l’argent a été reçu.</p></div>
       </div>
       <div class="card" style="margin-top:14px"><div class="pagehead"><div><h3>Historique de mes demandes</h3><p>Statut récupéré depuis Firebase.</p></div><button class="soft" type="button" onclick="loadMyMerchantPaymentRequests()">↻ Actualiser</button></div><div id="subscriptionHistory" data-server-managed="1"><div class="empty">Appuyez sur actualiser pour charger vos demandes.</div></div></div>
       
@@ -1166,15 +1166,22 @@ function renderPaymentConfig(){
   list.appendChild(card);
  }
  const method=document.getElementById('manualMethod');
+ const submitButton=document.getElementById('submitManualPaymentButton');
+ const availability=document.getElementById('manualPaymentAvailability');
+ const configuredProviders=data.providers.filter(x=>x&&x.configured===true&&typeof x.number==='string'&&x.number&&typeof x.beneficiaryName==='string'&&x.beneficiaryName);
  if(method){
   for(const option of method.options){
-   if(option.textContent==='Orange Money'||option.textContent==='MTN MoMo'){
-    const provider=data.providers.find(x=>x.method===option.textContent);
-    option.disabled=!provider||!provider.configured;
+   if(option.value==='Orange Money'||option.value==='MTN MoMo'){
+    const provider=configuredProviders.find(x=>x.method===option.value);
+    option.disabled=!provider;
    }
   }
   if(method.selectedOptions[0]?.disabled)method.value='';
  }
+ if(submitButton)submitButton.disabled=!configuredProviders.length;
+ if(availability)availability.textContent=configuredProviders.length
+  ?'Un moyen de paiement est configuré. Sélectionne-le et saisis la référence réelle de la transaction.'
+  :'Envoi indisponible : aucun numéro Mobile Money n’est configuré. N’effectue aucun transfert et aucune demande.';
 }
 async function loadPaymentConfig(){
  const status=document.getElementById('paymentConfigStatus');
@@ -1204,10 +1211,13 @@ async function submitManualPayment(){
  if(!businessInput||!phoneInput||!referenceInput||!methodInput){alert('Formulaire de paiement indisponible. Recharge la page.');return}
  if(!krediUser||krediIsCreator()||!window.firebase||typeof firebase.functions!=='function'){alert('Connectez-vous avec un compte commerçant pour envoyer une demande.');return}
  const business=businessInput.value.trim(),phone=phoneInput.value.trim(),reference=referenceInput.value.trim(),method=methodInput.value;
- const allowedMethods=['Orange Money','MTN MoMo','Virement','Autre'];
+ const configuredProvider=Array.isArray(comptivaPaymentConfig?.providers)
+  ?comptivaPaymentConfig.providers.find(provider=>provider&&provider.method===method&&provider.configured===true&&typeof provider.number==='string'&&provider.number&&typeof provider.beneficiaryName==='string'&&provider.beneficiaryName)
+  :null;
+ if(!configuredProvider){alert('Aucun moyen de paiement sélectionné n’est configuré. Aucune demande ne peut être envoyée.');return}
  if(!business||!reference){alert('Indique le nom de la boutique et la référence de transaction.');return}
- if(business.length>80||phone.length>30||reference.length>80||!allowedMethods.includes(method)){alert('Vérifie les informations saisies.');return}
- const button=document.querySelector('button[onclick="submitManualPayment()"]');if(button){button.disabled=true;button.textContent='Envoi sécurisé…'}
+ if(business.length>80||phone.length>30||reference.length>80||!['Orange Money','MTN MoMo'].includes(method)){alert('Vérifie les informations saisies.');return}
+ const button=document.getElementById('submitManualPaymentButton');if(button){button.disabled=true;button.textContent='Envoi sécurisé…'}
  try{
   const result=await firebase.functions('europe-west9').httpsCallable('submitMerchantPaymentRequest')({business,phone,reference,method});
   if(!result.data||result.data.ok!==true||!result.data.requestId)throw new Error('Réponse serveur invalide.');
@@ -1217,7 +1227,7 @@ async function submitManualPayment(){
  }catch(error){
   console.error('[COMPTIVA Paiement] Envoi sécurisé impossible',error);
   alert('Demande non enregistrée : '+(error&&error.message?error.message:'erreur inconnue')+'. Réessaie lorsque la connexion est rétablie.');
- }finally{if(button){button.disabled=false;button.textContent='Envoyer pour vérification'}}
+ }finally{if(button){button.disabled=!Array.isArray(comptivaPaymentConfig?.providers)||!comptivaPaymentConfig.providers.some(provider=>provider&&provider.configured===true&&provider.number&&provider.beneficiaryName);button.textContent='Envoyer pour vérification'}}
 }
 async function loadMyMerchantPaymentRequests(){
  const history=document.getElementById('subscriptionHistory');if(!history)return;
