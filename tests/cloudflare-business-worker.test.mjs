@@ -27,8 +27,23 @@ test("test Worker health is explicit and never exposes production origin", async
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data"
   ]);
+});
+
+
+test("public payment config route is available only as TEST metadata and never invents numbers", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/api/payments/config", {
+    headers: { Origin: env.COMPTIVA_ALLOWED_ORIGIN }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), env.COMPTIVA_ALLOWED_ORIGIN);
+  const body = await response.json();
+  assert.equal(body.environment, "test");
+  assert.equal(body.manualVerificationRequired, true);
+  assert.equal(body.automaticActivation, false);
+  assert.deepEqual(body.providers.map(provider => provider.configured), [false, false]);
+  assert.deepEqual(body.providers.map(provider => provider.number), [null, null]);
 });
 
 test("production site origin is always rejected by the business TEST Worker", async () => {
