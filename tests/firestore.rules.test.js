@@ -176,6 +176,8 @@ describe('COMPTIVA manual Creator subscription activation safeguards', function 
     assert.match(handler, /creatorAuditLog/);
     assert.match(handler, /merchant_subscription_manually_activated/);
     assert.match(handler, /already-exists/);
+    assert.match(handler, /creatorManualPaymentRefs/);
+    assert.match(handler, /paymentReferenceSnap\.exists/);
     assert.match(handler, /runTransaction/);
   });
 
