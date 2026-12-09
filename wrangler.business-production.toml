@@ -1,0 +1,9 @@
+name = "comptiva-business-production"
+main = "cloudflare-business-worker-production.mjs"
+compatibility_date = "2026-11-16"
+workers_dev = true
+
+# Separate production project. No D1 binding and no test Worker routes.
+[vars]
+COMPTIVA_ENVIRONMENT = "production"
+FIREBASE_PROJECT_ID = "comptiva-6c3cb"
