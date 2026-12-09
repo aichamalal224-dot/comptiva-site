@@ -82,6 +82,17 @@ async function check(name, fn) {
   console.log("PASS — " + name);
   return result;
 }
+
+async function callFirebaseCallable(name, token, data) {
+  const response = await fetch("https://europe-west9-comptiva-test.cloudfunctions.net/" + name, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ data }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const result = await response.json().catch(() => ({}));
+  return { status: response.status, data: result };
+}
 async function recursiveDelete(path) {
   await db.recursiveDelete(db.doc(path));
 }
@@ -284,6 +295,21 @@ try {
     assert(r.status === 200 && r.data.data?.online === true, "Présence vendeur non enregistrée (HTTP " + r.status + ").");
     const member = (await db.doc("organizations/" + orgId + "/members/" + sellerUid).get()).data();
     assert(member.online === true && member.lastSeenAt?.toMillis() > 0, "Présence non confirmée dans Firestore.");
+  });
+  await check("sécurité Firebase callable — refus d'une demande directe sans configuration serveur", async () => {
+    const config = await db.doc("systemConfig/paymentProviders").get();
+    assert(!config.exists, "Une configuration de paiement inattendue existe dans Firebase TEST.");
+    const result = await callFirebaseCallable("submitMerchantPaymentRequest", ownerToken, {
+      business: "COMPTIVA TEST " + runId.slice(0, 8),
+      phone: "+224600000000",
+      reference: "CALLABLE-DIRECT-" + runId,
+      method: "Orange Money"
+    });
+    assert(result.status === 400 && result.data.error?.status === "FAILED_PRECONDITION",
+      "La callable Firebase n'a pas bloqué la demande non configurée (HTTP " + result.status + "): " + JSON.stringify(result.data));
+    const requests = await db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get();
+    assert(requests.size === 0, "La callable a écrit une demande sans configuration serveur.");
+    return { status: result.data.error.status, firestoreWrites: 0 };
   });
   await check("sécurité paiement — refus serveur des moyens non configurés même par appel HTTP direct", async () => {
     for (const method of ["Orange Money", "MTN MoMo"]) {
