@@ -243,12 +243,17 @@ exports.activateMerchantSubscriptionManually = onCall({ region: REGION }, async 
   }
   const directoryRef = db.collection('merchantDirectory').doc(merchantUid);
   const subscriptionRef = db.collection('merchantSubscriptions').doc(merchantUid);
+  const referenceHash = crypto.createHash('sha256').update(reference.toLocaleLowerCase('en-US')).digest('hex');
+  const manualPaymentRef = db.collection('creatorManualPaymentRefs').doc(referenceHash);
   await db.runTransaction(async tx => {
-    const [directorySnap, subscriptionSnap] = await Promise.all([
-      tx.get(directoryRef), tx.get(subscriptionRef)
+    const [directorySnap, subscriptionSnap, paymentReferenceSnap] = await Promise.all([
+      tx.get(directoryRef), tx.get(subscriptionRef), tx.get(manualPaymentRef)
     ]);
     if (!directorySnap.exists || (directorySnap.data() || {}).uid !== merchantUid) {
       fail('not-found', 'Commerçant absent du répertoire sécurisé.');
+    }
+    if (paymentReferenceSnap.exists) {
+      fail('already-exists', 'Cette référence de paiement a déjà été utilisée. Vérifiez l’historique avant toute nouvelle action.');
     }
     const current = subscriptionSnap.exists ? (subscriptionSnap.data() || {}) : {};
     if (subscriptionSnap.exists && current.uid !== merchantUid) {
@@ -272,6 +277,10 @@ exports.activateMerchantSubscriptionManually = onCall({ region: REGION }, async 
     };
     if (subscriptionSnap.exists) tx.update(subscriptionRef, update);
     else tx.create(subscriptionRef, { ...update, createdAt: FieldValue.serverTimestamp() });
+    tx.create(manualPaymentRef, {
+      merchantUid, reference, paymentMethod: method, paymentAmount: 75000,
+      paymentCurrency: 'GNF', actorUid: uid, createdAt: FieldValue.serverTimestamp()
+    });
     const auditRef = db.collection('creatorAuditLog').doc();
     tx.create(auditRef, {
       action: 'merchant_subscription_manually_activated',
