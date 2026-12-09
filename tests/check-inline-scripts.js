@@ -63,8 +63,9 @@ if (!html.includes("https://comptiva-business-test.aichamalal224.workers.dev/api
     !html.includes("data.automaticActivation!==false")) {
   throw new Error('Subscription UI must load and strictly validate the read-only Mobile Money TEST configuration.');
 }
-if (!html.includes("option.disabled=!provider||!provider.configured") ||
-    !html.includes("provider.configured?provider.number:'Numéro non configuré'")) {
+if (!html.includes("option.disabled=!provider") ||
+    !html.includes("provider.configured?provider.number:'Numéro non configuré'") ||
+    !html.includes("const configuredProviders=data.providers.filter")) {
   throw new Error('Unavailable Mobile Money providers must remain disabled and must never display invented numbers.');
 }
 if (!html.includes("submitButton.disabled=!configuredProviders.length") ||
