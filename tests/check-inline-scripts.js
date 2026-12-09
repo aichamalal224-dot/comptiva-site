@@ -71,9 +71,13 @@ const testPreviewStart = html.indexOf('function comptivaIsTestPreview(){');
 const testPreviewEnd = html.indexOf('\nfunction renderPaymentConfig()', testPreviewStart);
 if (testPreviewStart < 0 || testPreviewEnd < 0) throw new Error('TEST preview origin guard is missing.');
 const testPreviewSource = html.slice(testPreviewStart, testPreviewEnd);
-const previewContext = { location: { hostname: 'test-cloudflare-firebase-foundation.comptiva-site.pages.dev' } };
+const previewContext = { location: { hostname: 'bb7952da.comptiva-frontend-test.pages.dev' } };
 vm.runInNewContext(testPreviewSource + '; this.isTestPreview = comptivaIsTestPreview;', previewContext);
-if (!previewContext.isTestPreview()) throw new Error('A TEST branch preview must be allowed to load TEST payment configuration.');
+if (!previewContext.isTestPreview()) throw new Error('The actual COMPTIVA TEST Pages preview host must load TEST payment configuration.');
+previewContext.location.hostname = 'comptiva-frontend-test.pages.dev';
+if (!previewContext.isTestPreview()) throw new Error('The COMPTIVA TEST Pages project domain must load TEST payment configuration.');
+previewContext.location.hostname = 'test.unrelated.example';
+if (previewContext.isTestPreview()) throw new Error('An unrelated hostname containing test must not load the TEST payment endpoint.');
 previewContext.location.hostname = 'comptiva.example';
 if (previewContext.isTestPreview()) throw new Error('Production/custom public domain must not load the TEST payment endpoint.');
 previewContext.location.hostname = 'aichamalal224-dot.github.io';
@@ -101,6 +105,10 @@ if (!html.includes("STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscripti
 }
 if (!html.includes("merchantSubscriptions').doc(requestedUid).get({source:'server'})")) {
   throw new Error('Merchant subscription must be read from the authenticated UID document on the Firebase server.');
+}
+if (!html.includes("krediStore.collection('users').doc(activeUid).collection('comptivaData').doc('main')") ||
+    !html.includes("krediStore.collection('users').doc(uid).collection('comptivaData').doc('main')")) {
+  throw new Error('Firestore business data must be read and written only under the authenticated Firebase UID.');
 }
 
 const timestampStart = html.indexOf('function comptivaIsValidIsoTimestamp(value)');
