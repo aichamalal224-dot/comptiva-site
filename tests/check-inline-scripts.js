@@ -93,15 +93,10 @@ const creatorGate = html.slice(creatorGateStart, creatorGateEnd);
 if (!creatorGate.includes('user.uid===KREDI_CREATOR_UID') ||
     !creatorGate.includes('user.emailVerified===true') ||
     !creatorGate.includes("el.classList.toggle('hidden',!allowed)") ||
-    !creatorGate.includes("page==='creator'&&!krediIsCreator()")) {
+    !html.includes("function navigate(page){if(page==='creator'&&!krediIsCreator())")) {
   throw new Error('Creator navigation must remain hidden and route access denied for non-Creator identities.');
 }
-const accountStoreStart = html.indexOf('function krediUseAccountStore(uid)');
-const accountStoreEnd = html.indexOf('function ', accountStoreStart + 20);
-if (accountStoreStart < 0 || accountStoreEnd < 0) throw new Error('UID-scoped local account storage is missing.');
-const accountStoreSource = html.slice(accountStoreStart, accountStoreEnd);
-if (!accountStoreSource.includes("STORE='comptiva_user_v1_'+uid") ||
-    !accountStoreSource.includes("SUB_STORE='comptiva_subscription_v1_'+uid")) {
+if (!html.includes("STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid")) {
   throw new Error('Merchant local data and subscription keys must be isolated by Firebase UID.');
 }
 if (!html.includes("merchantSubscriptions').doc(requestedUid).get({source:'server'})")) {
