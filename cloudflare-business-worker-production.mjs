@@ -122,8 +122,6 @@ export default {
       ["/api/dashboard/patron", handleComptivaGetPatronDashboard],
       ["/api/organizations/store/create", handleComptivaCreateOrganizationStore],
       ["/api/debts/shared-payment", handleComptivaRecordSharedDebtPayment],
-      ["/api/migration/preview", handleComptivaPreviewLegacyMigration],
-      ["/api/migration/run", handleComptivaMigrateLegacyData]
     ]);
     const directHandler = directHandlers.get(url.pathname);
     if (directHandler) {
@@ -181,7 +179,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "production",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment",  "preview-legacy-migration", "migrate-legacy-data"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment"]
       }, 200, origin, allowedOrigin);
     }
 
