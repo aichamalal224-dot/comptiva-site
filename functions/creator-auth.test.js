@@ -2,7 +2,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isCreatorAuth } = require('./creator-auth');
+const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
+
+test('exports the legacy Creator UID used by scheduled subscription processing', () => {
+  assert.equal(LEGACY_CREATOR_UID, '7w8Sc6k8pSahL4vhEgIu8BZ2UCs2');
+});
 
 test('Creator authorization accepts only the legacy UID or the exact verified email', () => {
   assert.equal(isCreatorAuth(null), false);
