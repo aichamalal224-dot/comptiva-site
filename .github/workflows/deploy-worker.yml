@@ -28,23 +28,56 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4 deploy --config wrangler.toml --keep-vars
+
       - name: Verify live public API health and CORS
         env:
           WORKER_URL: https://comptiva-public-api.aichamalal224.workers.dev
           PUBLIC_ORIGIN: https://aichamalal224-dot.github.io
         run: |
           set -euo pipefail
-          response="$(curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
-            -H "Origin: $PUBLIC_ORIGIN" "$WORKER_URL/health")"
-          printf '%s' "$response" | node -e '
-            let body = "";
-            process.stdin.on("data", chunk => body += chunk);
-            process.stdin.on("end", () => {
-              const health = JSON.parse(body);
-              if (health.ok !== true || health.service !== "COMPTIVA public API") {
-                console.error("COMPTIVA public API health check failed.");
-                process.exit(1);
-              }
-              console.log("COMPTIVA public API live health verified.");
-            });
-          '
+          headers="$(mktemp)"
+          body="$(mktemp)"
+          trap 'rm -f "$headers" "$body"' EXIT
+
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
+            -D "$headers" -o "$body" -H "Origin: $PUBLIC_ORIGIN" "$WORKER_URL/health"
+          node - "$body" <<'NODE'
+          const fs = require("node:fs");
+          const health = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          if (health.ok !== true || health.service !== "COMPTIVA public API") {
+            throw new Error("COMPTIVA public API health check failed.");
+          }
+          NODE
+          node - "$headers" "$PUBLIC_ORIGIN" <<'NODE'
+          const fs = require("node:fs");
+          const headers = fs.readFileSync(process.argv[2], "utf8").toLowerCase();
+          const origin = process.argv[3].toLowerCase();
+          if (!headers.split(/\r?\n/).some(line => line === "access-control-allow-origin: " + origin)) {
+            throw new Error("Health response is missing the exact CORS allow-origin header.");
+          }
+          NODE
+
+          preflight_headers="$(mktemp)"
+          trap 'rm -f "$headers" "$body" "$preflight_headers"' EXIT
+          status="$(curl --silent --show-error -X OPTIONS -D "$preflight_headers" -o /dev/null -w "%{http_code}" \
+            -H "Origin: $PUBLIC_ORIGIN" \
+            -H "Access-Control-Request-Method: PUT" \
+            -H "Access-Control-Request-Headers: authorization,content-type" \
+            "$WORKER_URL/api/admin/public-ads")"
+          test "$status" = "204"
+          node - "$preflight_headers" "$PUBLIC_ORIGIN" <<'NODE'
+          const fs = require("node:fs");
+          const lines = fs.readFileSync(process.argv[2], "utf8").toLowerCase().split(/\r?\n/);
+          const get = name => lines.find(line => line.startsWith(name + ":"))?.slice(name.length + 1).trim() || "";
+          if (get("access-control-allow-origin") !== process.argv[3].toLowerCase()) {
+            throw new Error("Preflight returned an incorrect CORS origin.");
+          }
+          if (!get("access-control-allow-methods").split(",").map(x => x.trim()).includes("put")) {
+            throw new Error("Preflight does not allow PUT.");
+          }
+          const allowed = get("access-control-allow-headers").split(",").map(x => x.trim());
+          if (!allowed.includes("authorization") || !allowed.includes("content-type")) {
+            throw new Error("Preflight does not allow required request headers.");
+          }
+          NODE
+          echo "COMPTIVA public API health and browser CORS preflight verified."
