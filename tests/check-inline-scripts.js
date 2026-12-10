@@ -138,7 +138,10 @@ const creatorGate = html.slice(creatorGateStart, creatorGateEnd);
 if (!creatorGate.includes('user.uid===KREDI_CREATOR_UID') ||
     !creatorGate.includes('user.emailVerified===true') ||
     !html.includes("el.classList.toggle('hidden',!creatorIdentityMatches)") ||
-    !html.includes("function navigate(page){if(page==='creator'&&!krediIsCreator())")) {
+    !html.includes("async function navigate(page){") ||
+    !html.includes("await krediVerifyCreatorToken();") ||
+    !html.includes("Espace Créateur non ouvert :") ||
+    !html.includes("creator:'Espace Créateur'")) {
   throw new Error('Creator entry must be visible while Creator route access remains denied for non-Creator identities.');
 }
 if (!html.includes("STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid")) {
