@@ -1292,12 +1292,17 @@ async function loadCreatorPaymentRequests(){
  if(!krediIsCreator()||!krediUser){status.textContent='Accès réservé au compte Créateur.';list.innerHTML='';return}
  status.textContent='Lecture sécurisée des demandes…';list.innerHTML='<div class="empty">Chargement…</div>';
  try{
-  const result=await firebase.functions('europe-west9').httpsCallable('getMerchantPaymentRequests')({});
+  const service=comptivaPaymentService();
+  if(!service)throw new Error('Service de paiement non autorisé sur cette adresse COMPTIVA.');
+  const token=await krediUser.getIdToken();
+  const response=await fetch(service.baseUrl+'/api/payments/requests',{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result.ok!==true)throw new Error(result.error||('HTTP '+response.status));
   if(!krediIsCreator())return;
-  const rows=result.data&&Array.isArray(result.data.requests)?result.data.requests:[];
-  status.textContent=rows.length+' demande(s) chargée(s) depuis Firebase.';
-  list.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Commerçant</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th><th>Action Créateur</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.merchantEmail||x.merchantUid)+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Refusé':x.status)+'</td><td>'+(x.status==='pending_manual_verification'||x.status==='awaiting_provider_confirmation'?((['Orange Money','MTN MoMo'].includes(x.method)?'<button class="primary" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+',\'confirm_manual\')">Paiement reçu : activer 30 jours</button> ':'<span>Activation non disponible pour ce moyen</span> ')+'<button class="danger" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+',\'reject\')">Refuser</button>'):'—')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande de paiement enregistrée.</div>';
- }catch(error){status.textContent='Chargement impossible : '+(error&&error.code||error&&error.message||'erreur');list.innerHTML=''}
+  const rows=Array.isArray(result.requests)?result.requests:[];
+  status.textContent=rows.length+' demande(s) chargée(s) depuis le Worker sécurisé '+service.environment.toUpperCase()+'.';
+  list.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Commerçant</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th><th>Action Créateur</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.merchantEmail||x.merchantUid)+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Refusé':x.status)+'</td><td>'+(x.status==='pending_manual_verification'||x.status==='awaiting_provider_confirmation'?((['Orange Money','MTN MoMo'].includes(x.method)?'<button class="primary" type="button" onclick="creatorReviewMerchantPaymentRequest('+JSON.stringify(x.id)+','+JSON.stringify('confirm_manual')+')">Paiement reçu : activer 30 jours</button> ':'<span>Activation non disponible pour ce moyen</span> ')+'<button class="danger" type="button" onclick="creatorReviewMerchantPaymentRequest('+JSON.stringify(x.id)+','+JSON.stringify('reject')+')">Refuser</button>'):'—')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande de paiement enregistrée.</div>';
+ }catch(error){status.textContent='Chargement impossible : '+(error&&error.message||'erreur');list.innerHTML=''}
 }
 async function creatorReviewMerchantPaymentRequest(requestId,decision){
  if(!krediIsCreator()||!krediUser)return;
@@ -1310,11 +1315,15 @@ async function creatorReviewMerchantPaymentRequest(requestId,decision){
   :(prompt('Motif du refus (facultatif, 500 caractères maximum) :')||'').trim();
  if(decision==='confirm_manual'&&!note){alert('Activation annulée : la vérification réelle du paiement doit être notée.');return}
  try{
-  await firebase.functions('europe-west9').httpsCallable('reviewMerchantPaymentRequest')({requestId,decision,note});
+  const service=comptivaPaymentService();
+  if(!service)throw new Error('Validation manuelle désactivée sur cette adresse COMPTIVA.');
+  const token=await krediUser.getIdToken();
+  const response=await fetch(service.baseUrl+'/api/admin/payment-requests/review',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({requestId,decision,note})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result.ok!==true)throw new Error(result.error||('HTTP '+response.status));
   await loadCreatorPaymentRequests();
  }catch(error){alert('Traitement impossible : '+(error&&error.message||'erreur inconnue'))}
 }
-
 
 function renderSubscription(){let status='Non démarré',endText='Démarre ton essai gratuit de 14 jours';let now=new Date();if(subscription.cloudStatus==='suspended'){status='Abonnement suspendu';endText='L’accès payant est suspendu côté serveur. Contacte le support COMPTIVA.'}else if(subscription.cloudStatus==='expired'){status='Abonnement expiré';endText='L’échéance confirmée côté serveur est dépassée. Renouvelle ton abonnement pour continuer.'}else if(subscription.cloudStatus==='active'&&subscription.cloudPaidUntil){let serverPaidUntil=new Date(subscription.cloudPaidUntil);if(Number.isFinite(serverPaidUntil.getTime())&&serverPaidUntil>now){status='Abonnement actif';endText='Abonnement confirmé par Firebase jusqu’au '+serverPaidUntil.toLocaleDateString('fr-FR')}else{status='Abonnement expiré';endText='L’échéance de l’abonnement confirmé par Firebase est dépassée.'}}if(subscription.paidUntil&&status==='Non démarré'){let paidUntil=new Date(subscription.paidUntil);if(!Number.isFinite(paidUntil.getTime())){status='Date d’abonnement à vérifier';endText='L’ancienne échéance locale est invalide. Aucune activation n’est reconnue.'}else if(paidUntil>now){status='Ancienne validation locale — non reconnue';endText='Échéance locale affichée à titre de démonstration : '+paidUntil.toLocaleDateString('fr-FR')+' · aucune confirmation serveur.'}}if(status==='Non démarré'&&(subscription.trialStart||subscription.trialEnd)){let start=new Date(subscription.trialStart),end=new Date(subscription.trialEnd);if(!subscription.trialStart||!subscription.trialEnd||!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start){status='Dates d’essai à vérifier';endText='Les dates enregistrées sont incomplètes ou incohérentes. Aucun statut d’essai actif n’est confirmé.'}else if(now<end){let days=Math.max(1,Math.ceil((end-now)/(24*60*60*1000)));status='Essai gratuit actif';endText='Début : '+start.toLocaleDateString('fr-FR')+' · Fin : '+end.toLocaleDateString('fr-FR')+' ('+days+' jour(s) restant(s))'}else{status='Essai terminé';endText='Choisis un moyen de paiement pour continuer'}}let st=document.getElementById('subStatus'),et=document.getElementById('subEndDate');if(st)st.textContent=status;if(et)et.textContent=endText}
 function krediSubscriptionReminderMessage(status,trialEnd,paidUntil,now){
