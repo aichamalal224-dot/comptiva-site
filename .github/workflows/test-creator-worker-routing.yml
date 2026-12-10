@@ -1,0 +1,24 @@
+name: Tester le routage Espace Créateur COMPTIVA
+
+on:
+  pull_request:
+    paths:
+      - "index.html"
+      - "tests/creator-worker-routing.test.mjs"
+      - ".github/workflows/test-creator-worker-routing.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  creator-routing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+      - name: Installer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Vérifier le routage Creator
+        run: node --test tests/creator-worker-routing.test.mjs
