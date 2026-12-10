@@ -48,7 +48,14 @@ jobs:
             throw new Error("COMPTIVA public API health check failed.");
           }
           NODE
-          grep -Eiq "^access-control-allow-origin: ${PUBLIC_ORIGIN//./\\.}\\r?$" "$headers"
+          node - "$headers" "$PUBLIC_ORIGIN" <<'NODE'
+          const fs = require("node:fs");
+          const headers = fs.readFileSync(process.argv[2], "utf8").toLowerCase();
+          const origin = process.argv[3].toLowerCase();
+          if (!headers.split(/\\r?\\n/).some(line => line === "access-control-allow-origin: " + origin)) {
+            throw new Error("Health response is missing the exact CORS allow-origin header.");
+          }
+          NODE
 
           preflight_headers="$(mktemp)"
           trap 'rm -f "$headers" "$body" "$preflight_headers"' EXIT
@@ -58,7 +65,19 @@ jobs:
             -H "Access-Control-Request-Headers: authorization,content-type" \
             "$WORKER_URL/api/admin/public-ads")"
           test "$status" = "204"
-          grep -Eiq "^access-control-allow-origin: ${PUBLIC_ORIGIN//./\\.}\\r?$" "$preflight_headers"
-          grep -Eiq "^access-control-allow-methods: .*PUT.*\\r?$" "$preflight_headers"
-          grep -Eiq "^access-control-allow-headers: .*Authorization.*Content-Type.*\\r?$|^access-control-allow-headers: .*Content-Type.*Authorization.*\\r?$" "$preflight_headers"
+          node - "$preflight_headers" "$PUBLIC_ORIGIN" <<'NODE'
+          const fs = require("node:fs");
+          const lines = fs.readFileSync(process.argv[2], "utf8").toLowerCase().split(/\\r?\\n/);
+          const get = name => lines.find(line => line.startsWith(name + ":"))?.slice(name.length + 1).trim() || "";
+          if (get("access-control-allow-origin") !== process.argv[3].toLowerCase()) {
+            throw new Error("Preflight returned an incorrect CORS origin.");
+          }
+          if (!get("access-control-allow-methods").split(",").map(x => x.trim()).includes("put")) {
+            throw new Error("Preflight does not allow PUT.");
+          }
+          const allowed = get("access-control-allow-headers").split(",").map(x => x.trim());
+          if (!allowed.includes("authorization") || !allowed.includes("content-type")) {
+            throw new Error("Preflight does not allow required request headers.");
+          }
+          NODE
           echo "COMPTIVA public API health and browser CORS preflight verified."
