@@ -62,14 +62,24 @@ test("payment config accepts GET only", async () => {
   assert.equal(response.status, 405);
 });
 
-test("Production payment config is isolated and exposes no beneficiary until configured", async () => {
-  const productionEnv = { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-6c3cb" };
+test("Production payment config publishes the approved Orange Money beneficiary and keeps MTN disabled", async () => {
+  const productionEnv = {
+    COMPTIVA_ENVIRONMENT: "production",
+    FIREBASE_PROJECT_ID: "comptiva-6c3cb",
+    COMPTIVA_ORANGE_MONEY_NUMBER: "+224 623 08 29 46",
+    COMPTIVA_ORANGE_MONEY_NAME: "Aïssatou Thiam"
+  };
   const response = await createComptivaPaymentConfigHandler()(request(), productionEnv);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.environment, "production");
+  assert.equal(body.currency, "GNF");
+  assert.equal(body.amount, 75000);
+  assert.equal(body.durationDays, 30);
   assert.equal(body.manualVerificationRequired, true);
   assert.equal(body.automaticActivation, false);
-  assert.deepEqual(body.providers.map(p => p.configured), [false, false]);
-  assert.deepEqual(body.providers.map(p => p.number), [null, null]);
+  assert.deepEqual(body.providers.map(p => p.configured), [true, false]);
+  assert.equal(body.providers[0].number, "+224 623 08 29 46");
+  assert.equal(body.providers[0].beneficiaryName, "Aïssatou Thiam");
+  assert.equal(body.providers[1].number, null);
 });
