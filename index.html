@@ -363,7 +363,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       <div class="kg-mark" aria-label="COMPTIVA">C</div>
       <div><div class="welcome-copy">Bonjour, bienvenue sur <span class="guinea-name">Comptiva</span></div><div class="welcome-tagline">Votre commerce, toujours sous contrôle.</div><small id="topTitle">Tableau de bord</small><small id="cloudSyncStatus" role="status">Connexion en cours…</small></div>
     </div>
-    <div class="top-actions"><label class="language-control" for="appLanguage" style="display:flex;align-items:center;gap:6px;color:inherit;font-size:12px;font-weight:700"><span>🌐</span><select id="appLanguage" aria-label="Application language" onchange="setAppLanguage(this.value)" style="border:1px solid #ffffff55;border-radius:9px;padding:8px;background:#ffffff;color:#12345a;font-weight:700"><option value="fr">Français</option><option value="en">English</option></select></label><button class="soft hidden" id="creatorTopButton" onclick="navigate('creator')">🛡️ Espace Créateur</button><button class="primary" onclick="openForm('debt')">+ Nouvelle dette</button><button class="logout-btn" onclick="krediSignOut()">Déconnexion</button></div>
+    <div class="top-actions"><label class="language-control" for="appLanguage" style="display:flex;align-items:center;gap:6px;color:inherit;font-size:12px;font-weight:700"><span>🌐</span><select id="appLanguage" aria-label="Application language" onchange="setAppLanguage(this.value)" style="border:1px solid #ffffff55;border-radius:9px;padding:8px;background:#ffffff;color:#12345a;font-weight:700"><option value="fr">Français</option><option value="en">English</option></select></label><button class="soft hidden" id="creatorTopButton" onclick="comptivaOpenCreator()">🛡️ Espace Créateur</button><button class="primary" onclick="openForm('debt')">+ Nouvelle dette</button><button class="logout-btn" onclick="krediSignOut()">Déconnexion</button></div>
   </header>
   <div class="content">
     <div class="notice sync-note"><b>Connexion et utilisation :</b> Comptiva peut fonctionner hors connexion sur cet appareil. Pour synchroniser les ventes, dettes et achats entre téléphone, tablette et ordinateur, une connexion Internet est nécessaire et la synchronisation Firebase doit être configurée. <b>La synchronisation entre appareils est disponible uniquement après connexion Firebase et validation des règles Firestore.</b> Sauvegarde régulièrement tes données.</div>
@@ -621,7 +621,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
   <button onclick="navigate('multi-store');toggleMobileMore(false)">🏪 Patron / vendeurs</button>
   <button onclick="navigate('subscription');toggleMobileMore(false)">💳 Abonnement</button>
   <button onclick="navigate('support');toggleMobileMore(false)">💬 Assistance COMPTIVA</button>
-  <button type="button" id="mobileCreatorNav" class="hidden" onclick="navigate('creator');toggleMobileMore(false)">🛡️ Espace Créateur · Gestion des commerçants</button>
+  <button type="button" id="mobileCreatorNav" class="hidden" onclick="comptivaOpenCreator();toggleMobileMore(false)">🛡️ Espace Créateur · Gestion des commerçants</button>
   <div class="mobile-tools" aria-label="Langue">
     <label for="mobileAppLanguage">🌐 Langue</label>
     <select id="mobileAppLanguage" aria-label="Langue de l’application" onchange="setAppLanguage(this.value)"><option value="fr">Français</option><option value="en">English</option></select>
@@ -875,6 +875,21 @@ async function creatorReplySupportMessage(ticketId){
  catch(error){flash('Réponse non envoyée : '+(error&&error.message||'erreur'))}
 }
 
+async function comptivaOpenCreator(){
+ const opening='Ouverture de l’Espace Créateur…';
+ krediStatus(opening);
+ flash(opening,10000);
+ try{
+  await navigate('creator');
+  const page=document.getElementById('page-creator');
+  if(page&&!page.classList.contains('hidden'))krediStatus('Espace Créateur ouvert. Chargement des rubriques sécurisées…');
+ }catch(error){
+  console.error('[COMPTIVA Créateur] Erreur inattendue à l’ouverture.',error);
+  const message='Espace Créateur non ouvert : '+((error&&error.code)||'erreur inattendue')+'. Réessayez après actualisation.';
+  krediStatus(message);
+  flash(message,10000);
+ }
+}
 async function navigate(page){
  if(page==='creator'){
   const user=(krediAuth&&krediAuth.currentUser)||krediUser;
@@ -903,7 +918,9 @@ async function navigate(page){
   }catch(error){
    console.error('[COMPTIVA Créateur] Ouverture refusée après actualisation de la session.',error);
    const detail=(error&&error.code)||'vérification de session impossible';
-   flash('Espace Créateur non ouvert : '+detail+'. Vérifiez la connexion puis réessayez.',10000);
+   const message='Espace Créateur non ouvert : '+detail+'. Vérifiez la connexion puis réessayez.';
+   krediStatus(message);
+   flash(message,10000);
    return;
   }
  }
@@ -935,7 +952,7 @@ async function navigate(page){
  if(page==='support')loadSupportTickets();
  window.scrollTo(0,0);
 }
-document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
+document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>b.dataset.page==='creator'?comptivaOpenCreator():navigate(b.dataset.page)));
 function table(headers,rows){if(!rows.length)return '<div class="empty">Aucune donnée pour le moment. Ajoutez un premier élément pour commencer.</div>';return '<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'}
 function renderAll(){
   // Ne recalculer que le tableau de bord et la rubrique visible. Les anciennes
