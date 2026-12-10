@@ -1,0 +1,96 @@
+name: Déployer COMPTIVA sur Firebase PRODUCTION
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptiva-firebase-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: comptiva-production
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Installer les dépendances Cloud Functions
+        working-directory: functions
+        run: npm install
+
+      - name: Exécuter les tests unitaires avant déploiement
+        working-directory: functions
+        run: npm test
+
+      - name: Authentifier Google Cloud sur le projet Production
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_PRODUCTION }}
+
+      - name: Vérifier strictement l'identité du compte Production
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const path = process.env.GOOGLE_GHA_CREDS_PATH;
+          if (!path || !fs.existsSync(path)) {
+            console.error('Fichier ADC absent après authentification.');
+            process.exit(1);
+          }
+          const credentials = JSON.parse(fs.readFileSync(path, 'utf8'));
+          const projectId = credentials.project_id || '';
+          const email = credentials.client_email || '';
+          console.log('Projet du compte de service :', projectId || '(absent)');
+          console.log('Domaine du compte de service :', email.split('@')[1] || '(absent)');
+          if (projectId !== 'comptiva-6c3cb' ||
+              !email.endsWith('@comptiva-6c3cb.iam.gserviceaccount.com') ||
+              typeof credentials.private_key !== 'string' ||
+              !credentials.private_key.includes('BEGIN PRIVATE KEY')) {
+            console.error('Arrêt de sécurité : le compte authentifié ne correspond pas à Firebase PRODUCTION.');
+            process.exit(1);
+          }
+          NODE
+
+      - name: Préparer Google Cloud CLI Production
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: comptiva-6c3cb
+
+      - name: Vérifier l'accès au projet sans modifier ses données
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(gcloud auth print-access-token)"
+          response="$(curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${token}" \
+            -H "Content-Type: application/json" \
+            "https://cloudresourcemanager.googleapis.com/v1/projects/comptiva-6c3cb:testIamPermissions" \
+            -d '{"permissions":["serviceusage.services.get"]}')"
+          permissions="$(jq -r '.permissions[]?' <<< "$response")"
+          if ! grep -Fxq 'serviceusage.services.get' <<< "$permissions"; then
+            echo "::error::Le compte Production ne possède pas serviceusage.services.get. Déploiement annulé."
+            exit 1
+          fi
+          echo "Accès au projet Production confirmé."
+
+      - name: Déployer règles, index Firestore et Cloud Functions Production
+        run: |
+          npx --yes firebase-tools deploy \
+            --only firestore:rules,firestore:indexes,functions \
+            --project comptiva-6c3cb \
+            --non-interactive
+
+      - name: Confirmer la fin du déploiement
+        run: echo "Firebase PRODUCTION : déploiement des règles, index et fonctions terminé. Aucune migration de données n'a été exécutée."
