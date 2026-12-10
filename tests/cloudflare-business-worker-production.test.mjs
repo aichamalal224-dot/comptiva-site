@@ -17,7 +17,7 @@ const env = {
   COMPTIVA_ALLOWED_ORIGIN: origin
 };
 
-test("Production Worker health exposes only the Production environment and 27 HTTP operations", async () => {
+test("Production Worker health exposes only the Production environment and 28 HTTP operations", async () => {
   const response = await worker.fetch(new Request("https://worker.example/health", {
     headers: { Origin: origin }
   }), env);
