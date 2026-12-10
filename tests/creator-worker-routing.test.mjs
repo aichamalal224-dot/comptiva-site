@@ -12,6 +12,15 @@ test('Creator workspace is available from the mobile menu only after Creator aut
   assert.match(html, /Espace Créateur non ouvert :/);
 });
 
+test('Every Creator entry point gives immediate visible feedback and reports open failures', () => {
+  assert.match(html, /async function comptivaOpenCreator\(\)/);
+  assert.match(html, /krediStatus\(opening\)/);
+  assert.match(html, /onclick="comptivaOpenCreator\(\)"/);
+  assert.match(html, /onclick="comptivaOpenCreator\(\);toggleMobileMore\(false\)"/);
+  assert.match(html, /b\.dataset\.page==='creator'\?comptivaOpenCreator\(\):navigate\(b\.dataset\.page\)/);
+  assert.match(html, /krediStatus\(message\);\s*flash\(message,10000\)/);
+});
+
 test('Creator payment reads use the environment-specific Worker and Firebase bearer token', () => {
   const start = html.indexOf('async function loadCreatorPaymentRequests(){');
   const end = html.indexOf('async function creatorReviewMerchantPaymentRequest(', start);
