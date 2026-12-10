@@ -198,7 +198,7 @@ describe('COMPTIVA manual Creator subscription activation safeguards', function 
   it('exposes a separate activation action only for merchants present in the secure directory', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     assert.match(html, /creatorActivateMerchantSubscription/);
-    assert.match(html, /activateMerchantSubscriptionManually/);
+    assert.match(html, /\/api\/admin\/subscriptions\/activate-manual/);
     assert.match(html, /isPaidSubscriptionCurrent\(item\).*disabled/);
     assert.match(html, /note d’audit obligatoire/i);
   });
