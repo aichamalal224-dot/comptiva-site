@@ -17,7 +17,7 @@ const env = {
   COMPTIVA_ALLOWED_ORIGIN: origin
 };
 
-test("Production Worker health exposes only the Production environment and 27 HTTP operations", async () => {
+test("Production Worker health exposes only the Production environment and 28 HTTP operations", async () => {
   const response = await worker.fetch(new Request("https://worker.example/health", {
     headers: { Origin: origin }
   }), env);
@@ -26,7 +26,7 @@ test("Production Worker health exposes only the Production environment and 27 HT
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.environment, "production");
-  assert.equal(body.enabledOperations.length, 27);
+  assert.equal(body.enabledOperations.length, 28);
   assert.equal(body.enabledOperations.includes("process-subscription-reminders"), false);
   assert.equal(body.enabledOperations.includes("migrate-legacy-data"), false);
   assert.equal(body.enabledOperations.includes("preview-legacy-migration"), false);
