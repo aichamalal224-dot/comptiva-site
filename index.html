@@ -891,7 +891,7 @@ async function navigate(page){
      try{
       if(typeof fresh.sendEmailVerification==='function'){
        await fresh.sendEmailVerification();
-       flash('Espace Créateur non ouvert : lien de vérification envoyé à '+KREDI_CREATOR_EMAIL+'. Vérifiez votre boîte mail, puis reconnectez-vous.',10000);
+       flash('Espace Créateur non ouvert : Lien de vérification envoyé à '+KREDI_CREATOR_EMAIL+'. Vérifiez votre boîte mail, puis reconnectez-vous.',10000);
       }else flash(message,10000);
      }catch(sendError){flash(message+' Envoi du lien impossible : '+(sendError&&sendError.code||'erreur'),10000)}
      return;
