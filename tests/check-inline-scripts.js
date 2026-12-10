@@ -56,6 +56,7 @@ vm.runInNewContext(paymentRoutingSource + '; this.paymentService = comptivaPayme
 const routingCases = [
   ['comptiva-frontend-test.pages.dev', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
   ['bb7952da.comptiva-frontend-test.pages.dev', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
+  ['test-creator-merchant-manage.comptiva-frontend-test.pages.dev', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
   ['localhost', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
   ['127.0.0.1', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
   ['aichamalal224-dot.github.io', 'production', 'https://comptiva-business-production.aichamalal224.workers.dev']
