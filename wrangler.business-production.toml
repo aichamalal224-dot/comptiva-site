@@ -7,3 +7,5 @@ workers_dev = true
 [vars]
 COMPTIVA_ENVIRONMENT = "production"
 FIREBASE_PROJECT_ID = "comptiva-6c3cb"
+COMPTIVA_ORANGE_MONEY_NUMBER = "+224 623 08 29 46"
+COMPTIVA_ORANGE_MONEY_NAME = "Aïssatou Thiam"
