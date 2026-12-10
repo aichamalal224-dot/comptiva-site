@@ -52,7 +52,7 @@ jobs:
           const fs = require("node:fs");
           const headers = fs.readFileSync(process.argv[2], "utf8").toLowerCase();
           const origin = process.argv[3].toLowerCase();
-          if (!headers.split(/\\r?\\n/).some(line => line === "access-control-allow-origin: " + origin)) {
+          if (!headers.split(/\r?\n/).some(line => line === "access-control-allow-origin: " + origin)) {
             throw new Error("Health response is missing the exact CORS allow-origin header.");
           }
           NODE
@@ -67,7 +67,7 @@ jobs:
           test "$status" = "204"
           node - "$preflight_headers" "$PUBLIC_ORIGIN" <<'NODE'
           const fs = require("node:fs");
-          const lines = fs.readFileSync(process.argv[2], "utf8").toLowerCase().split(/\\r?\\n/);
+          const lines = fs.readFileSync(process.argv[2], "utf8").toLowerCase().split(/\r?\n/);
           const get = name => lines.find(line => line.startsWith(name + ":"))?.slice(name.length + 1).trim() || "";
           if (get("access-control-allow-origin") !== process.argv[3].toLowerCase()) {
             throw new Error("Preflight returned an incorrect CORS origin.");
