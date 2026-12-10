@@ -16,6 +16,23 @@ if (!html.includes("publicApiUrl:isTest?'':'https://comptiva-public-api.aichamal
 if (!html.includes("typeof COMPTIVA_ENV_CONFIG.publicApiUrl==='string'") || !html.includes('if(!COMPTIVA_PUBLIC_API)throw new Error')) {
   throw new Error('COMPTIVA PUB API must be explicitly configured per environment and fail closed when absent.');
 }
+if (!html.includes('await activeUser.reload()') || !html.includes('await refreshedUser.getIdTokenResult(true)')) {
+  throw new Error('Creator navigation must use a refreshed Firebase profile and token claims before role gating.');
+}
+const mobileToolsStart = html.indexOf('<div class="mobile-tools" aria-label="Langue">');
+const mobileToolsEnd = html.indexOf('</div>', mobileToolsStart);
+if (mobileToolsStart < 0 || mobileToolsEnd < 0 || /printLatest(Sale|Debt|Payment)/.test(html.slice(mobileToolsStart, mobileToolsEnd))) {
+  throw new Error('The Plus menu must not duplicate printer actions; keep printing under the single Imprimer navigation entry.');
+}
+const mobilePrintStart = html.indexOf('<div id="mobilePrintMenu"');
+const mobilePrintEnd = html.indexOf('</div>', mobilePrintStart);
+if (mobilePrintStart < 0 || mobilePrintEnd < 0 || /🖨/.test(html.slice(mobilePrintStart, mobilePrintEnd))) {
+  throw new Error('The Imprimer menu should contain text-only print actions without repeated printer icons.');
+}
+if (!html.includes('id="mobilePrintButton"') || !html.includes('<b>🖨</b>Imprimer')) {
+  throw new Error('Keep exactly one printer icon on the mobile Imprimer navigation button.');
+}
+
 if (!html.includes("krediFirebaseConfig.projectId!==expectedFirebaseProject")) {
   throw new Error('Firebase initialization must fail closed unless the exact environment project is configured.');
 }
