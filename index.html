@@ -1172,7 +1172,7 @@ let comptivaPaymentConfig=null;
 let comptivaPaymentConfigLoading=false;
 function comptivaPaymentService(){
  const host=String(location.hostname||'').toLowerCase();
- const isTest=host==='localhost'||host==='127.0.0.1'||host==='comptiva-frontend-test.pages.dev'||/^[a-f0-9]{8}\.comptiva-frontend-test\.pages\.dev$/.test(host);
+ const isTest=host==='localhost'||host==='127.0.0.1'||host==='comptiva-frontend-test.pages.dev'||/^[a-z0-9-]+\.comptiva-frontend-test\.pages\.dev$/.test(host);
  if(isTest)return {environment:'test',baseUrl:'https://comptiva-business-test.aichamalal224.workers.dev'};
  if(host==='aichamalal224-dot.github.io')return {environment:'production',baseUrl:'https://comptiva-business-production.aichamalal224.workers.dev'};
  return null;
