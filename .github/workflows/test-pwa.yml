@@ -40,10 +40,10 @@ jobs:
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v4
-      - name: Installer Node.js 20
+      - name: Installer Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
       - name: Vérifier la syntaxe et les contrôles d'intégration
         run: npm run test:syntax
       - name: Vérifier le manifeste, les icônes et le fonctionnement du cache hors ligne
