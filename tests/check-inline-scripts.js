@@ -111,9 +111,9 @@ if (creatorGateStart < 0 || creatorGateEnd < 0) throw new Error('Creator identit
 const creatorGate = html.slice(creatorGateStart, creatorGateEnd);
 if (!creatorGate.includes('user.uid===KREDI_CREATOR_UID') ||
     !creatorGate.includes('user.emailVerified===true') ||
-    !creatorGate.includes("el.classList.toggle('hidden',!allowed)") ||
+    !html.includes("el.classList.remove('hidden')") ||
     !html.includes("function navigate(page){if(page==='creator'&&!krediIsCreator())")) {
-  throw new Error('Creator navigation must remain hidden and route access denied for non-Creator identities.');
+  throw new Error('Creator entry must be visible while Creator route access remains denied for non-Creator identities.');
 }
 if (!html.includes("STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid")) {
   throw new Error('Merchant local data and subscription keys must be isolated by Firebase UID.');
