@@ -10,8 +10,8 @@ if (!html.includes("environment:isTest?'test':'production'") ||
     !html.includes("expectedFirebaseProject=COMPTIVA_ENV_CONFIG&&COMPTIVA_ENV_CONFIG.environment==='test'?'comptiva-test':'comptiva-6c3cb'")) {
   throw new Error('Firebase must select the exact TEST or Production project from the deployment hostname and fail closed on mismatch.');
 }
-if (html.includes("'https://comptiva-public-api.aichamalal224.workers.dev'")) {
-  throw new Error('An unconfigured environment must never fall back to the production COMPTIVA PUB Worker.');
+if (!html.includes("publicApiUrl:isTest?'':'https://comptiva-public-api.aichamalal224.workers.dev'")) {
+  throw new Error('Only the Production environment may configure the COMPTIVA PUB Worker; TEST must remain disconnected.');
 }
 if (!html.includes("typeof COMPTIVA_ENV_CONFIG.publicApiUrl==='string'") || !html.includes('if(!COMPTIVA_PUBLIC_API)throw new Error')) {
   throw new Error('COMPTIVA PUB API must be explicitly configured per environment and fail closed when absent.');
@@ -111,7 +111,7 @@ if (creatorGateStart < 0 || creatorGateEnd < 0) throw new Error('Creator identit
 const creatorGate = html.slice(creatorGateStart, creatorGateEnd);
 if (!creatorGate.includes('user.uid===KREDI_CREATOR_UID') ||
     !creatorGate.includes('user.emailVerified===true') ||
-    !html.includes("el.classList.remove('hidden')") ||
+    !html.includes("el.classList.toggle('hidden',!allowed)") ||
     !html.includes("function navigate(page){if(page==='creator'&&!krediIsCreator())")) {
   throw new Error('Creator entry must be visible while Creator route access remains denied for non-Creator identities.');
 }
