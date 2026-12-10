@@ -48,7 +48,7 @@ if (!trialUi.includes("httpsCallable('startMerchantTrial')") || !trialUi.include
 
 /* Mobile Money UI: route only to the Worker matching the exact site environment. */
 const paymentRoutingStart = html.indexOf('function comptivaPaymentService(){');
-const paymentRoutingEnd = html.indexOf('\\nfunction comptivaIsTestPreview()', paymentRoutingStart);
+const paymentRoutingEnd = html.indexOf('function comptivaIsTestPreview()', paymentRoutingStart);
 if (paymentRoutingStart < 0 || paymentRoutingEnd < 0) throw new Error('Environment-specific payment Worker routing helper is missing.');
 const paymentRoutingSource = html.slice(paymentRoutingStart, paymentRoutingEnd);
 const paymentRoutingContext = { location: { hostname: '' } };
