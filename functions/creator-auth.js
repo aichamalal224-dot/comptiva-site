@@ -12,4 +12,4 @@ function isCreatorAuth(auth) {
   ));
 }
 
-module.exports = { isCreatorAuth };
+module.exports = { isCreatorAuth, LEGACY_CREATOR_UID };
