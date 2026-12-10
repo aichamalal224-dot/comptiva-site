@@ -622,12 +622,9 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
   <button onclick="navigate('subscription');toggleMobileMore(false)">💳 Abonnement</button>
   <button onclick="navigate('support');toggleMobileMore(false)">💬 Assistance COMPTIVA</button>
   <button type="button" id="mobileCreatorNav" class="hidden" onclick="navigate('creator');toggleMobileMore(false)">🛡️ Espace Créateur · Gestion des commerçants</button>
-  <div class="mobile-tools" aria-label="Langue et impression">
+  <div class="mobile-tools" aria-label="Langue">
     <label for="mobileAppLanguage">🌐 Langue</label>
     <select id="mobileAppLanguage" aria-label="Langue de l’application" onchange="setAppLanguage(this.value)"><option value="fr">Français</option><option value="en">English</option></select>
-    <button type="button" onclick="printLatestSale();toggleMobileMore(false)">🖨 Imprimer le dernier reçu de vente</button>
-    <button type="button" onclick="printLatestDebt();toggleMobileMore(false)">🖨 Imprimer le dernier relevé de dette</button>
-    <button type="button" onclick="printLatestPayment();toggleMobileMore(false)">🖨 Imprimer le dernier reçu de remboursement</button>
   </div>
 </div>
 <div id="mobileOperationsMenu" class="mobile-more-menu hidden" aria-label="Opérations rapides">
@@ -636,9 +633,9 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
   <button type="button" onclick="openForm('payment');toggleMobileMenu('mobileOperationsMenu',false)">↻ Enregistrer un remboursement</button>
 </div>
 <div id="mobilePrintMenu" class="mobile-more-menu hidden" aria-label="Impression">
-  <button type="button" onclick="printLatestSale();toggleMobileMenu('mobilePrintMenu',false)">🖨 Imprimer le dernier reçu de vente</button>
-  <button type="button" onclick="printLatestDebt();toggleMobileMenu('mobilePrintMenu',false)">🖨 Imprimer le dernier relevé de dette</button>
-  <button type="button" onclick="printLatestPayment();toggleMobileMenu('mobilePrintMenu',false)">🖨 Imprimer le dernier reçu de remboursement</button>
+  <button type="button" onclick="printLatestSale();toggleMobileMenu('mobilePrintMenu',false)">Imprimer le dernier reçu de vente</button>
+  <button type="button" onclick="printLatestDebt();toggleMobileMenu('mobilePrintMenu',false)">Imprimer le dernier relevé de dette</button>
+  <button type="button" onclick="printLatestPayment();toggleMobileMenu('mobilePrintMenu',false)">Imprimer le dernier reçu de remboursement</button>
 </div>
 <nav class="mobile-nav" id="mobileNav">
   <button data-page="dashboard" class="active"><b>▦</b>Accueil</button>
@@ -2105,17 +2102,34 @@ async function krediInitFirebase(){try{
     // Firebase peut encore livrer son état initial "déconnecté" pendant
     // qu'une demande de connexion est en cours. Ne pas renvoyer l'utilisateur
     // à l'accueil dans ce cas ; vérifier aussi l'état courant de Firebase.
-    const activeUser=user||krediAuth.currentUser||null;
+    let activeUser=user||krediAuth.currentUser||null;
     if(!activeUser&&krediSignInInFlight){
       krediStatus('Connexion en cours… vérification de la session Firebase.');
       return;
     }
     const authGeneration=++krediAuthGeneration;
+    // Rafraîchir le profil Firebase avant d'afficher les accès protégés.
+    // Évite qu'un emailVerified en cache masque l'Espace Créateur après connexion.
+    if(activeUser){
+      try{
+        await activeUser.reload();
+        const refreshedUser=krediAuth.currentUser||activeUser;
+        if(typeof refreshedUser.getIdTokenResult==='function')await refreshedUser.getIdTokenResult(true);
+        if(authGeneration!==krediAuthGeneration)return;
+        activeUser=refreshedUser;
+      }catch(refreshError){
+        console.warn('[COMPTIVA AUTH] Actualisation du profil Firebase non confirmée.',refreshError);
+        activeUser=krediAuth.currentUser||activeUser;
+      }
+    }
     krediUser=activeUser;krediCloudReady=false;krediServerReady=false;
     let pendingMarker=null,pendingMarkerReadFailed=false;if(activeUser){try{pendingMarker=localStorage.getItem('comptiva_pending_'+activeUser.uid)}catch(storageError){pendingMarkerReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur de synchronisation impossible ; priorité aux données locales.',storageError)}}krediLocalDirty=!!(activeUser&&(pendingMarker==='1'||pendingMarkerReadFailed));if(pendingMarkerReadFailed)krediStatus('Stockage local inaccessible pour le marqueur de synchronisation. Les données locales sont protégées et aucune fusion risquée ne sera forcée.');
     if(krediUnsubscribe){krediUnsubscribe();krediUnsubscribe=null};if(window.krediNotificationsUnsubscribe){window.krediNotificationsUnsubscribe();window.krediNotificationsUnsubscribe=null}
     if(!activeUser){STORE='comptiva_guest_v1';SUB_STORE='comptiva_guest_subscription_v1';db=krediEmptyDB();subscription=loadSubscription();krediShowLogin();krediStatus('Connexion sécurisée prête.');return}
     krediUseAccountStore(activeUser.uid);krediShowApp(activeUser);renderAll();
+    if(String(activeUser.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL&&!activeUser.emailVerified){
+      krediStatus('Compte Créateur identifié, mais adresse email non vérifiée dans Firebase. Vérifiez cette adresse puis reconnectez-vous.');
+    }
     // La session Auth est déjà active. La synchronisation attend Firestore en arrière-plan.
     if(window.__comptivaFirestoreSdkReady){
       const firestoreReady=await window.__comptivaFirestoreSdkReady;
