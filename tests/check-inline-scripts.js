@@ -16,6 +16,15 @@ if (!html.includes("publicApiUrl:isTest?'':'https://comptiva-public-api.aichamal
 if (!html.includes("typeof COMPTIVA_ENV_CONFIG.publicApiUrl==='string'") || !html.includes('if(!COMPTIVA_PUBLIC_API)throw new Error')) {
   throw new Error('COMPTIVA PUB API must be explicitly configured per environment and fail closed when absent.');
 }
+if (!html.includes('creatorIdentityMatches') || !html.includes("String(user.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL")) {
+  throw new Error('The configured Creator email must see the Creator entry even when Firebase email verification is still pending.');
+}
+if (!html.includes('user.sendEmailVerification()') || !html.includes('Lien de vérification envoyé à')) {
+  throw new Error('An unverified configured Creator account must receive a secure email-verification recovery path.');
+}
+if (!html.includes("claims.email_verified===true&&String(claims.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL")) {
+  throw new Error('Showing the Creator entry must not weaken server-token email verification.');
+}
 if (!html.includes('await activeUser.reload()') || !html.includes('await refreshedUser.getIdTokenResult(true)')) {
   throw new Error('Creator navigation must use a refreshed Firebase profile and token claims before role gating.');
 }
