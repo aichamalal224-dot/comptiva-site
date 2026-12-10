@@ -19,7 +19,7 @@ if (!html.includes("typeof COMPTIVA_ENV_CONFIG.publicApiUrl==='string'") || !htm
 if (!html.includes('creatorIdentityMatches') || !html.includes("String(user.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL")) {
   throw new Error('The configured Creator email must see the Creator entry even when Firebase email verification is still pending.');
 }
-if (!html.includes('user.sendEmailVerification()') || !html.includes('Lien de vérification envoyé à')) {
+if (!html.includes('fresh.sendEmailVerification()') || !html.includes('Lien de vérification envoyé à')) {
   throw new Error('An unverified configured Creator account must receive a secure email-verification recovery path.');
 }
 if (!html.includes("claims.email_verified===true&&String(claims.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL")) {
