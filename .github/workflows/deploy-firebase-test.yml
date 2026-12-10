@@ -18,14 +18,18 @@ jobs:
       - name: Récupérer le code
         uses: actions/checkout@v4
 
-      - name: Installer Node.js 20
+      - name: Installer Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Installer les dépendances Cloud Functions
         working-directory: functions
         run: npm install --omit=dev
+
+      - name: Exécuter les tests unitaires des Cloud Functions
+        working-directory: functions
+        run: npm test
 
       - name: Authentifier Google Cloud sur le projet de test
         uses: google-github-actions/auth@v2

@@ -1,0 +1,32 @@
+name: Tester les Cloud Functions COMPTIVA
+
+on:
+  pull_request:
+    paths:
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/test-cloud-functions.yml"
+      - ".github/workflows/deploy-firebase-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Installer les dépendances
+        working-directory: functions
+        run: npm install
+
+      - name: Exécuter les tests unitaires
+        working-directory: functions
+        run: npm test
