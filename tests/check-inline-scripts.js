@@ -19,7 +19,7 @@ if (!html.includes("typeof COMPTIVA_ENV_CONFIG.publicApiUrl==='string'") || !htm
 if (!html.includes('creatorIdentityMatches') || !html.includes("String(user.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL")) {
   throw new Error('The configured Creator email must see the Creator entry even when Firebase email verification is still pending.');
 }
-if (!html.includes('user.sendEmailVerification()') || !html.includes('Lien de vérification envoyé à')) {
+if (!html.includes('fresh.sendEmailVerification()') || !html.includes('Lien de vérification envoyé à')) {
   throw new Error('An unverified configured Creator account must receive a secure email-verification recovery path.');
 }
 if (!html.includes("claims.email_verified===true&&String(claims.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL")) {
@@ -138,7 +138,10 @@ const creatorGate = html.slice(creatorGateStart, creatorGateEnd);
 if (!creatorGate.includes('user.uid===KREDI_CREATOR_UID') ||
     !creatorGate.includes('user.emailVerified===true') ||
     !html.includes("el.classList.toggle('hidden',!creatorIdentityMatches)") ||
-    !html.includes("function navigate(page){if(page==='creator'&&!krediIsCreator())")) {
+    !html.includes("async function navigate(page){") ||
+    !html.includes("await krediVerifyCreatorToken();") ||
+    !html.includes("Espace Créateur non ouvert :") ||
+    !html.includes("creator:'Espace Créateur'")) {
   throw new Error('Creator entry must be visible while Creator route access remains denied for non-Creator identities.');
 }
 if (!html.includes("STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid")) {
