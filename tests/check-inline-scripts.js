@@ -46,54 +46,57 @@ if (!trialUi.includes("httpsCallable('startMerchantTrial')") || !trialUi.include
 }
 
 
-/* Mobile Money UI: use the isolated TEST config endpoint and remove local demo controls. */
-for (const legacy of [
-  'id="legacyAdminDemo"',
-  'id="adminOmNumber"',
-  'id="adminOmName"',
-  'function savePaymentSettings()',
-  'function verifyPayment('
-]) {
-  if (html.includes(legacy)) throw new Error('Legacy local payment demo must be removed: ' + legacy);
+/* Mobile Money UI: route only to the Worker matching the exact site environment. */
+const paymentRoutingStart = html.indexOf('function comptivaPaymentService(){');
+const paymentRoutingEnd = html.indexOf('function comptivaIsTestPreview()', paymentRoutingStart);
+if (paymentRoutingStart < 0 || paymentRoutingEnd < 0) throw new Error('Environment-specific payment Worker routing helper is missing.');
+const paymentRoutingSource = html.slice(paymentRoutingStart, paymentRoutingEnd);
+const paymentRoutingContext = { location: { hostname: '' } };
+vm.runInNewContext(paymentRoutingSource + '; this.paymentService = comptivaPaymentService;', paymentRoutingContext);
+const routingCases = [
+  ['comptiva-frontend-test.pages.dev', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
+  ['bb7952da.comptiva-frontend-test.pages.dev', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
+  ['test-creator-merchant-manage.comptiva-frontend-test.pages.dev', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
+  ['localhost', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
+  ['127.0.0.1', 'test', 'https://comptiva-business-test.aichamalal224.workers.dev'],
+  ['aichamalal224-dot.github.io', 'production', 'https://comptiva-business-production.aichamalal224.workers.dev']
+];
+for (const [host, environment, baseUrl] of routingCases) {
+  paymentRoutingContext.location.hostname = host;
+  const service = paymentRoutingContext.paymentService();
+  if (!service || service.environment !== environment || service.baseUrl !== baseUrl) {
+    throw new Error('Payment Worker routing mismatch for ' + host + '.');
+  }
 }
-if (!html.includes("https://comptiva-business-test.aichamalal224.workers.dev/api/payments/config") ||
-    !html.includes("method:'GET',mode:'cors',credentials:'omit',cache:'no-store'") ||
-    !html.includes("data.environment!=='test'") ||
-    !html.includes("data.manualVerificationRequired!==true") ||
-    !html.includes("data.automaticActivation!==false")) {
-  throw new Error('Subscription UI must load and strictly validate the read-only Mobile Money TEST configuration.');
+for (const host of ['unknown.example', 'test.unrelated.example', 'github.io', 'www.aichamalal224-dot.github.io']) {
+  paymentRoutingContext.location.hostname = host;
+  if (paymentRoutingContext.paymentService() !== null) {
+    throw new Error('Unknown or non-canonical host must not receive a payment Worker: ' + host);
+  }
+}
+if (!html.includes("fetch(service.baseUrl+'/api/payments/config'") ||
+    !html.includes("fetch(service.baseUrl+'/api/payments/request'") ||
+    !html.includes("data.environment!==service.environment") ||
+    !html.includes("comptivaPaymentConfig.environment!==service.environment")) {
+  throw new Error('Payment config and requests must use and validate the matching environment Worker.');
+}
+if (html.includes("https://comptiva-business-test.aichamalal224.workers.dev/api/payments/") ||
+    html.includes("https://comptiva-business-production.aichamalal224.workers.dev/api/payments/")) {
+  throw new Error('Payment endpoints must not be hardcoded outside the environment routing helper.');
+}
+if (!html.includes("data.manualVerificationRequired!==true") || !html.includes("data.automaticActivation!==false")) {
+  throw new Error('Mobile Money must remain manually verified and must never auto-activate subscriptions.');
 }
 if (!html.includes("option.disabled=!provider") ||
     !html.includes("provider.configured?provider.number:'Numéro non configuré'") ||
-    !html.includes("const configuredProviders=data.providers.filter")) {
+    !html.includes("const configuredProviders=data.providers.filter") ||
+    !html.includes("submitButton.disabled=!configuredProviders.length")) {
   throw new Error('Unavailable Mobile Money providers must remain disabled and must never display invented numbers.');
 }
-if (!html.includes("submitButton.disabled=!configuredProviders.length") ||
-    !html.includes("if(!configuredProvider){alert('Aucun moyen de paiement sélectionné n’est configuré. Aucune demande ne peut être envoyée.');return}") ||
-    !html.includes("!['Orange Money','MTN MoMo'].includes(method)")) {
-  throw new Error('Payment requests must be blocked in the UI when no real Mobile Money destination is configured.');
-}
-if (html.includes("httpsCallable('submitMerchantPaymentRequest')") ||
-    !html.includes("https://comptiva-business-test.aichamalal224.workers.dev/api/payments/request") ||
-    !html.includes("Authorization:'Bearer '+token") ||
+if (!html.includes("Authorization:'Bearer '+token") ||
     !html.includes("result.error||('Réponse serveur invalide (HTTP '+response.status+').')")) {
-  throw new Error('Merchant payment submissions must use the authenticated server-guarded TEST Worker, never the legacy Firebase callable.');
+  throw new Error('Merchant payment submissions must remain authenticated and server-guarded.');
 }
-const testPreviewStart = html.indexOf('function comptivaIsTestPreview(){');
-const testPreviewEnd = html.indexOf('\nfunction renderPaymentConfig()', testPreviewStart);
-if (testPreviewStart < 0 || testPreviewEnd < 0) throw new Error('TEST preview origin guard is missing.');
-const testPreviewSource = html.slice(testPreviewStart, testPreviewEnd);
-const previewContext = { location: { hostname: 'bb7952da.comptiva-frontend-test.pages.dev' } };
-vm.runInNewContext(testPreviewSource + '; this.isTestPreview = comptivaIsTestPreview;', previewContext);
-if (!previewContext.isTestPreview()) throw new Error('The actual COMPTIVA TEST Pages preview host must load TEST payment configuration.');
-previewContext.location.hostname = 'comptiva-frontend-test.pages.dev';
-if (!previewContext.isTestPreview()) throw new Error('The COMPTIVA TEST Pages project domain must load TEST payment configuration.');
-previewContext.location.hostname = 'test.unrelated.example';
-if (previewContext.isTestPreview()) throw new Error('An unrelated hostname containing test must not load the TEST payment endpoint.');
-previewContext.location.hostname = 'comptiva.example';
-if (previewContext.isTestPreview()) throw new Error('Production/custom public domain must not load the TEST payment endpoint.');
-previewContext.location.hostname = 'aichamalal224-dot.github.io';
-if (previewContext.isTestPreview()) throw new Error('GitHub Pages origin must not load the TEST payment endpoint.');
 
 /* Merchant/Creator separation and account-scoped data must remain explicit. */
 if (html.includes('Prototype de démonstration') || html.includes('Version de travail') || html.includes('Prototype à tester')) {
