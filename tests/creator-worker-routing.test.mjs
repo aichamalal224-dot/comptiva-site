@@ -7,7 +7,9 @@ const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 test('Creator workspace is available from the mobile menu only after Creator authorization', () => {
   assert.match(html, /id="mobileCreatorNav" class="hidden"/);
   assert.match(html, /'creatorNav','creatorTopButton','mobileCreatorNav'/);
-  assert.match(html, /if\(page==='creator'\)\s*\{[\s\S]*?loadCreatorDirectory\(\);[\s\S]*?loadCreatorPaymentRequests\(\);[\s\S]*?loadCreatorSupportTickets\(\);[\s\S]*?loadCreatorPublicAds\(\);[\s\S]*?\}/);\n  assert.match(html, /await krediVerifyCreatorToken\(\)/);\n  assert.match(html, /Espace Créateur non ouvert :/);
+  assert.match(html, /if\(page==='creator'\)\s*\{[\s\S]*?loadCreatorDirectory\(\);[\s\S]*?loadCreatorPaymentRequests\(\);[\s\S]*?loadCreatorSupportTickets\(\);[\s\S]*?loadCreatorPublicAds\(\);[\s\S]*?\}/);
+  assert.match(html, /await krediVerifyCreatorToken\(\)/);
+  assert.match(html, /Espace Créateur non ouvert :/);
 });
 
 test('Creator payment reads use the environment-specific Worker and Firebase bearer token', () => {
