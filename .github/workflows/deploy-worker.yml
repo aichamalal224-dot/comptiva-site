@@ -28,3 +28,23 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4 deploy --config wrangler.toml --keep-vars
+      - name: Verify live public API health and CORS
+        env:
+          WORKER_URL: https://comptiva-public-api.aichamalal224.workers.dev
+          PUBLIC_ORIGIN: https://aichamalal224-dot.github.io
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
+            -H "Origin: $PUBLIC_ORIGIN" "$WORKER_URL/health")"
+          printf '%s' "$response" | node -e '
+            let body = "";
+            process.stdin.on("data", chunk => body += chunk);
+            process.stdin.on("end", () => {
+              const health = JSON.parse(body);
+              if (health.ok !== true || health.service !== "COMPTIVA public API") {
+                console.error("COMPTIVA public API health check failed.");
+                process.exit(1);
+              }
+              console.log("COMPTIVA public API live health verified.");
+            });
+          '
