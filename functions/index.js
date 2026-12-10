@@ -5,7 +5,7 @@ const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
-const { isCreatorAuth } = require('./creator-auth');
+const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
 const { isPaymentProviderConfigured } = require('./payment-provider-config');
 
 initializeApp();
@@ -1774,7 +1774,7 @@ exports.processSubscriptionReminders = onSchedule({
     if (page.empty) break;
     for (const subscriptionDoc of page.docs) {
       const uid = subscriptionDoc.id;
-      if (!safeId(uid) || uid === CREATOR_UID) continue;
+      if (!safeId(uid) || uid === LEGACY_CREATOR_UID) continue;
       const events = buildSubscriptionReminderEvents(subscriptionDoc.data() || {}, Date.now());
       for (const event of events) {
         const notificationRef = db.collection('users').doc(uid)
