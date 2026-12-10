@@ -1187,7 +1187,7 @@ function renderPaymentConfig(){
  list.replaceChildren();
  const data=comptivaPaymentConfig;
  if(!data){
-  status.textContent=comptivaIsTestPreview()?'Coordonnées Mobile Money non chargées. Actualise pour réessayer.':'Les coordonnées de paiement sont affichées uniquement dans l’environnement de validation COMPTIVA TEST.';
+  status.textContent='Coordonnées Mobile Money non chargées pour cet environnement. Actualise pour réessayer.';
   list.innerHTML='<div class="empty">Aucun numéro de paiement affiché. N’effectue aucun transfert.</div>';
   return;
  }
