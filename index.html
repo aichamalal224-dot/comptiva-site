@@ -813,6 +813,20 @@ function paidFor(debtId){const matches=(Array.isArray(db.debts)?db.debts:[]).fil
 function balance(d){const ledger=debtLedger(d);return ledger.valid?ledger.remaining:NaN}
 function status(d){let b=balance(d),label=d.cancelledAt?'Annulée':!Number.isFinite(b)||b<0?'À vérifier':b===0?'Soldé':d.due&&d.due<dayKey(new Date())?'En retard':'En cours',kind=label==='Soldé'?'paid':label==='En retard'||label==='À vérifier'?'overdue':'pending';return '<span class="pill '+kind+'">'+label+'</span>'}
 function flash(msg,duration=3200){let el=document.getElementById('flash');if(!el)return;el.textContent=msg;el.classList.remove('hidden');clearTimeout(window.comptivaFlashTimer);window.comptivaFlashTimer=setTimeout(()=>el.classList.add('hidden'),duration)}
+async function comptivaSupportRequest(path,options={}){
+ const service=comptivaPaymentService();
+ if(!service)throw new Error('Service COMPTIVA indisponible sur cette adresse.');
+ if(!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion requise.');
+ const token=await krediUser.getIdToken();
+ const method=options.method||'GET';
+ const headers={Authorization:'Bearer '+token};
+ const init={method,mode:'cors',credentials:'omit',cache:'no-store',headers};
+ if(options.body!==undefined){headers['Content-Type']='application/json';init.body=JSON.stringify(options.body)}
+ const response=await fetch(service.baseUrl+path,init);
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok||result.ok!==true)throw new Error(result.error||('HTTP '+response.status));
+ return result;
+}
 async function submitSupportMessage(event){
  event.preventDefault();
  if(!krediUser||krediIsCreator()){flash('Connectez-vous avec un compte commerçant pour envoyer une demande.');return}
@@ -821,7 +835,7 @@ async function submitSupportMessage(event){
  if(!subject||!body)return;
  button.disabled=true;status.textContent='Envoi sécurisé en cours…';
  try{
-  await firebase.functions('europe-west9').httpsCallable('sendSupportMessage')({subject,body,category});
+  await comptivaSupportRequest('/api/support/messages',{method:'POST',body:{subject,body,category}});
   document.getElementById('supportForm').reset();status.textContent='Votre demande a bien été envoyée à COMPTIVA.';await loadSupportTickets();
  }catch(error){status.textContent='Envoi impossible : '+(error&&error.message?error.message:'erreur. Réessayez.')}
  finally{button.disabled=false}
@@ -831,8 +845,8 @@ async function loadSupportTickets(){
  if(!krediUser||krediIsCreator()){list.innerHTML='<div class="empty">Connectez-vous avec un compte commerçant pour consulter vos demandes.</div>';return}
  list.innerHTML='<div class="empty">Chargement des demandes…</div>';
  try{
-  const result=await firebase.functions('europe-west9').httpsCallable('getSupportTickets')({});
-  const tickets=result.data&&Array.isArray(result.data.tickets)?result.data.tickets:[];
+  const result=await comptivaSupportRequest('/api/support/tickets');
+  const tickets=Array.isArray(result.tickets)?result.tickets:[];
   list.innerHTML=tickets.length?tickets.map(t=>'<div class="card" style="margin:10px 0"><div class="pagehead"><div><b>'+esc(t.subject)+'</b><p>'+esc(t.category)+' · '+esc(t.statusLabel)+' · '+esc(t.updatedAt||'')+'</p></div><button class="soft" type="button" onclick="openSupportConversation(\''+esc(t.id)+'\')">Voir l’échange</button></div><div id="supportConversation_'+esc(t.id)+'" class="hidden"></div></div>').join(''):'<div class="empty">Vous n’avez pas encore envoyé de demande.</div>';
  }catch(error){list.innerHTML='<div class="notice">Historique indisponible : '+esc(error&&error.message||'erreur')+'</div>'}
 }
@@ -840,22 +854,22 @@ async function openSupportConversation(ticketId){
  const target=document.getElementById('supportConversation_'+ticketId);if(!target)return;
  target.classList.remove('hidden');target.innerHTML='<div class="empty">Chargement de la conversation…</div>';
  try{
-  const result=await firebase.functions('europe-west9').httpsCallable('getSupportConversation')({ticketId});
-  const messages=result.data&&Array.isArray(result.data.messages)?result.data.messages:[];
+  const result=await comptivaSupportRequest('/api/support/conversation?ticketId='+encodeURIComponent(ticketId));
+  const messages=Array.isArray(result.messages)?result.messages:[];
   target.innerHTML=messages.map(m=>'<div style="padding:10px;margin:7px 0;border-radius:10px;background:'+(m.authorRole==='creator'?'#eaf2ff':'#f3f6fa')+'"><b>'+(m.authorRole==='creator'?'COMPTIVA':'Vous')+'</b><p style="white-space:pre-wrap;margin:5px 0">'+esc(m.body)+'</p><small>'+esc(m.createdAt||'')+'</small></div>').join('')+'<div class="field"><label>Votre réponse</label><textarea id="supportReply_'+esc(ticketId)+'" maxlength="3000" placeholder="Écrire une réponse…"></textarea></div><button class="primary" type="button" onclick="replySupportMessage(\''+esc(ticketId)+'\')">Envoyer la réponse</button>';
  }catch(error){target.innerHTML='<div class="notice">Conversation indisponible : '+esc(error&&error.message||'erreur')+'</div>'}
 }
 async function replySupportMessage(ticketId){
  const input=document.getElementById('supportReply_'+ticketId);if(!input||!input.value.trim())return;
- try{await firebase.functions('europe-west9').httpsCallable('sendSupportMessage')({ticketId,body:input.value.trim()});await openSupportConversation(ticketId);await loadSupportTickets()}
+ try{await comptivaSupportRequest('/api/support/messages',{method:'POST',body:{ticketId,body:input.value.trim()}});await openSupportConversation(ticketId);await loadSupportTickets()}
  catch(error){flash('Réponse non envoyée : '+(error&&error.message||'erreur'))}
 }
 async function loadCreatorSupportTickets(){
  const list=document.getElementById('creatorSupportTicketsList'),status=document.getElementById('creatorSupportStatus');if(!list||!krediIsCreator())return;
  status.textContent='Lecture sécurisée des demandes…';
  try{
-  const result=await firebase.functions('europe-west9').httpsCallable('getSupportTickets')({});
-  const tickets=result.data&&Array.isArray(result.data.tickets)?result.data.tickets:[];
+  const result=await comptivaSupportRequest('/api/support/tickets');
+  const tickets=Array.isArray(result.tickets)?result.tickets:[];
   status.textContent=tickets.length+' demande(s) reçue(s).';
   list.innerHTML=tickets.length?tickets.map(t=>'<div class="card" style="margin:10px 0"><b>'+esc(t.subject)+'</b><p>'+esc(t.merchantEmail||t.merchantUid)+' · '+esc(t.category)+' · '+esc(t.statusLabel)+' · '+esc(t.updatedAt||'')+'</p><button class="soft" type="button" onclick="openCreatorSupportConversation(\''+esc(t.id)+'\')">Ouvrir la demande</button><div id="creatorSupportConversation_'+esc(t.id)+'" class="hidden"></div></div>').join(''):'<div class="empty">Aucune demande commerçant pour le moment.</div>';
  }catch(error){status.textContent='Boîte Assistance indisponible : '+(error&&error.message||'erreur')}
@@ -864,17 +878,16 @@ async function openCreatorSupportConversation(ticketId){
  const target=document.getElementById('creatorSupportConversation_'+ticketId);if(!target)return;
  target.classList.remove('hidden');target.innerHTML='<div class="empty">Chargement…</div>';
  try{
-  const result=await firebase.functions('europe-west9').httpsCallable('getSupportConversation')({ticketId});
-  const messages=result.data&&Array.isArray(result.data.messages)?result.data.messages:[];
+  const result=await comptivaSupportRequest('/api/support/conversation?ticketId='+encodeURIComponent(ticketId));
+  const messages=Array.isArray(result.messages)?result.messages:[];
   target.innerHTML=messages.map(m=>'<div style="padding:10px;margin:7px 0;border-radius:10px;background:'+(m.authorRole==='creator'?'#eaf2ff':'#f3f6fa')+'"><b>'+(m.authorRole==='creator'?'COMPTIVA':'Commerçant')+'</b><p style="white-space:pre-wrap;margin:5px 0">'+esc(m.body)+'</p><small>'+esc(m.createdAt||'')+'</small></div>').join('')+'<div class="field"><label>Répondre au commerçant</label><textarea id="creatorSupportReply_'+esc(ticketId)+'" maxlength="3000" placeholder="Votre réponse…"></textarea></div><button class="primary" type="button" onclick="creatorReplySupportMessage(\''+esc(ticketId)+'\')">Envoyer la réponse</button>';
  }catch(error){target.innerHTML='<div class="notice">Conversation indisponible : '+esc(error&&error.message||'erreur')+'</div>'}
 }
 async function creatorReplySupportMessage(ticketId){
  const input=document.getElementById('creatorSupportReply_'+ticketId);if(!input||!input.value.trim())return;
- try{await firebase.functions('europe-west9').httpsCallable('sendSupportMessage')({ticketId,body:input.value.trim()});await openCreatorSupportConversation(ticketId);await loadCreatorSupportTickets()}
+ try{await comptivaSupportRequest('/api/support/messages',{method:'POST',body:{ticketId,body:input.value.trim()}});await openCreatorSupportConversation(ticketId);await loadCreatorSupportTickets()}
  catch(error){flash('Réponse non envoyée : '+(error&&error.message||'erreur'))}
 }
-
 async function comptivaOpenCreator(){
  const opening='Ouverture de l’Espace Créateur…';
  krediStatus(opening);
