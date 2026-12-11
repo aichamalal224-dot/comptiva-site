@@ -90,7 +90,7 @@ jobs:
             process.stdin.on("end", () => {
               const health = JSON.parse(body);
               if (health.ok !== true || health.environment !== "production" ||
-                  !Array.isArray(health.enabledOperations) || health.enabledOperations.length !== 28) {
+                  !Array.isArray(health.enabledOperations) || health.enabledOperations.length !== 29) {
                 console.error("Production Worker health or operation count is invalid.");
                 process.exit(1);
               }

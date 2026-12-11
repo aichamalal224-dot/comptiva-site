@@ -598,7 +598,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
     </section>
     <section id="page-creator" class="hidden">
       <div class="pagehead"><div><h2>🛡️ Espace Créateur COMPTIVA</h2><p>Vue réservée au compte propriétaire de la plateforme.</p></div><button class="soft" onclick="loadCreatorDirectory();loadCreatorPublicAds();loadCreatorPaymentRequests()">↻ Actualiser</button></div>
-      <div class="notice">Accès réservé au compte Créateur autorisé. Le répertoire des commerçants et l’état des essais/abonnements sont consultés séparément. Les paiements Mobile Money ne sont pas encore connectés.</div>
+      <div class="notice">Accès réservé au compte Créateur autorisé. Les activations restent manuelles : vérifiez réellement la réception des 75 000 GNF avant toute activation. Aucun paiement n’est déclenché par COMPTIVA.</div>
       <div class="stats"><div class="card"><div class="stat-label">Commerçants répertoriés</div><div class="stat-number" id="creatorMerchantCount">—</div></div><div class="card"><div class="stat-label">Abonnements en attente</div><div class="stat-number" id="creatorPendingSubscriptionCount">—</div></div><div class="card"><div class="stat-label">État du répertoire</div><div class="stat-number" id="creatorDirectoryStatus">À charger</div></div></div>
       <div class="card"><h3>Comptes commerçants</h3><div id="creatorMerchantList" class="table-wrap"><div class="empty">Chargement du répertoire sécurisé…</div></div></div><div class="card" style="margin-top:16px"><h3>Suivi des essais et abonnements</h3><p>Lecture indépendante de merchantSubscriptions. Un commerçant sans fiche d’abonnement est compté comme « En attente ».</p><div id="creatorSubscriptionReadStatus" class="notice">Lecture indépendante des abonnements en attente…</div><div id="creatorSubscriptionList" class="table-wrap"><div class="empty">Chargement des abonnements…</div></div><div style="margin-top:16px"><h4>Historique des actions Créateur</h4><div id="creatorAuditStatus" class="notice">Chargement de l’historique…</div><div id="creatorAuditList" class="table-wrap"><div class="empty">Chargement…</div></div></div></div>
       <div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes de paiement commerçants</h3><p>Demandes centralisées dans Firebase. Une référence ou une revue manuelle ne confirme jamais la réception d’argent.</p></div><button class="soft" type="button" onclick="loadCreatorPaymentRequests()">↻ Actualiser</button></div><div id="creatorPaymentRequestsStatus" class="notice">Chargement des demandes…</div><div id="creatorPaymentRequestsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Assistance des commerçants</h3><p>Demandes privées reçues des comptes commerçants.</p></div><button class="soft" type="button" onclick="loadCreatorSupportTickets()">↻ Actualiser</button></div><div id="creatorSupportStatus" class="notice">Chargement des demandes…</div><div id="creatorSupportTicketsList"><div class="empty">Aucune demande chargée.</div></div></div><div class="card" style="margin-top:16px"><div class="pagehead"><div><h3>Demandes COMPTIVA PUB</h3><p>Demandes enregistrées dans Cloudflare D1. Le Créateur peut modifier le statut et ajouter une note. La publication et les paiements ne sont pas encore automatisés.</p></div><button class="soft" type="button" onclick="loadCreatorPublicAds()">↻ Actualiser les demandes</button></div><div id="creatorPublicAdsStatus" class="notice">Chargement des demandes…</div><div id="creatorPublicAdsList"><div class="empty">Aucune demande chargée.</div></div></div>
@@ -1619,11 +1619,11 @@ async function loadCreatorDirectory(){
    directoryRead.snap.forEach(doc=>merchants.push({uid:doc.id,data:doc.data()||{}}));
    const rows=merchants.map(({uid,data:d})=>{
     const created=d.updatedAt&&typeof d.updatedAt.toDate==='function'?d.updatedAt.toDate().toLocaleDateString('fr-FR'):(d.updatedAt?String(d.updatedAt):'—');
-    return '<tr><td>'+esc(d.displayName||'—')+'</td><td>'+esc(d.email||'—')+'</td><td>'+esc(uid)+'</td><td>'+esc(created)+'</td></tr>';
+    return '<tr><td>'+esc(d.displayName||'—')+'</td><td>'+esc(d.email||'—')+'</td><td>'+esc(uid)+'</td><td>'+esc(created)+'</td><td><button class="primary" type="button" onclick="creatorActivateMerchantSubscription(&quot;'+esc(uid)+'&quot;)">Activation manuelle</button></td></tr>';
    });
    if(count)count.textContent=String(rows.length);
    if(directoryStatus)directoryStatus.textContent='Connecté';
-   list.innerHTML=rows.length?'<table><thead><tr><th>Commerçant</th><th>E-mail</th><th>UID</th><th>Dernière activité</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>':'<div class="empty">Lecture réussie : aucun commerçant trouvé dans merchantDirectory.</div>';
+   list.innerHTML=rows.length?'<table><thead><tr><th>Commerçant</th><th>E-mail</th><th>UID</th><th>Dernière activité</th><th>Action Créateur</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>':'<div class="empty">Lecture réussie : aucun commerçant trouvé dans merchantDirectory.</div>';
   }else{
    if(count)count.textContent='—';
    if(directoryStatus)directoryStatus.textContent='Erreur';
@@ -1688,7 +1688,7 @@ async function loadCreatorDirectory(){
     const directoryLabel=item.merchant?'Trouvé':'Absent du répertoire';
     const multiStore=sub.multiStoreEnabled===true;
     const entitlementLabel=multiStore?'Activé':'Désactivé';
-    const action=!item.merchant?'—':'<div class="actions"><button class="primary" type="button" onclick="creatorActivateMerchantSubscription(&quot;'+esc(item.uid)+'&quot;)"'+(isPaidSubscriptionCurrent(item)?' disabled':'')+'>Activer abonnement + connexion</button><button class="soft" type="button" onclick="creatorSetMultiStoreEntitlement(&quot;'+esc(item.uid)+'&quot;,'+(!multiStore)+')">'+(multiStore?'Retirer le droit':'Autoriser plusieurs magasins')+'</button></div>';
+    const subscriptionStatus=String(sub.status||'').toLowerCase(); const canSuspend=item.exists&&['trial','paid','active'].includes(subscriptionStatus); const canResume=item.exists&&subscriptionStatus==='suspended'; const action=!item.merchant?'—':'<div class="actions">'+(isPaidSubscriptionCurrent(item)?'':'<button class="primary" type="button" onclick="creatorActivateMerchantSubscription(&quot;'+esc(item.uid)+'&quot;)">Activation manuelle</button>')+(canSuspend?'<button class="soft" type="button" onclick="creatorChangeSubscriptionStatus(&quot;'+esc(item.uid)+'&quot;,&quot;suspend&quot;)">Suspendre</button>':'')+(canResume?'<button class="soft" type="button" onclick="creatorChangeSubscriptionStatus(&quot;'+esc(item.uid)+'&quot;,&quot;resume&quot;)">Reprendre</button>':'')+'<button class="soft" type="button" onclick="creatorSetMultiStoreEntitlement(&quot;'+esc(item.uid)+'&quot;,'+(!multiStore)+')">'+(multiStore?'Retirer le droit':'Autoriser plusieurs magasins')+'</button></div>';
     return '<tr><td>'+esc(merchantLabel)+'</td><td>'+esc(item.uid)+'</td><td>'+esc(directoryLabel)+'</td><td>'+esc(state)+'</td><td>'+esc(end)+'</td><td>'+entitlementLabel+'</td><td>'+action+'</td></tr>';
    });
    subList.innerHTML=subRows.length?'<table><thead><tr><th>Commerçant / UID</th><th>UID</th><th>Répertoire</th><th>État</th><th>Échéance</th><th>Droit multi-magasins</th><th>Action Créateur</th></tr></thead><tbody>'+subRows.join('')+'</tbody></table>':'<div class="empty">Lecture réussie : aucune fiche d’abonnement trouvée et aucun commerçant en attente.</div>';
@@ -1704,6 +1704,28 @@ async function loadCreatorDirectory(){
   if(subStatus)subStatus.textContent='Lecture indépendante non confirmée. Code : '+code;
   if(subList)subList.innerHTML='<div class="notice">Lecture des abonnements non confirmée. Code : '+code+'</div>';
  }
+}
+async function creatorChangeSubscriptionStatus(merchantUid,action){
+ if(!krediIsCreator()||!krediUser){alert('Accès réservé au compte Créateur.');return}
+ if(!/^[A-Za-z0-9_-]{1,128}$/.test(String(merchantUid||''))||!['suspend','resume'].includes(action)){alert('Demande invalide.');return}
+ const verb=action==='suspend'?'suspendre':'reprendre';
+ if(!confirm('Confirmez-vous vouloir '+verb+' l’abonnement de ce commerçant ? Cette action sera inscrite dans l’historique Créateur.'))return;
+ const note=prompt('Motif obligatoire pour l’historique d’audit :');
+ if(!note||!note.trim()||note.trim().length>500){alert('Action annulée : motif obligatoire (500 caractères maximum).');return}
+ try{
+  const service=comptivaPaymentService();
+  if(!service)throw new Error('Service COMPTIVA non autorisé sur cette adresse.');
+  const token=await krediUser.getIdToken();
+  const response=await fetch(service.baseUrl+'/api/admin/subscriptions/status',{
+   method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+   body:JSON.stringify({merchantUid,action,note:note.trim()})
+  });
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||'Modification refusée.');
+  flash(action==='suspend'?'Abonnement suspendu.':'Abonnement repris selon son échéance réelle.');
+  await loadCreatorDirectory();
+ }catch(error){alert('Action non effectuée : '+(error&&error.message||'erreur'))}
 }
 async function creatorActivateMerchantSubscription(merchantUid){
  if(!krediIsCreator()||!krediUser){alert('Accès réservé au compte Créateur.');return}
