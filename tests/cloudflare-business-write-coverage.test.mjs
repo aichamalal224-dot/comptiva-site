@@ -31,10 +31,13 @@ test("support ticket creation uses injected TEST transaction and atomically crea
   assert.equal(response.status, 201);
   assert.equal(body.ok, true);
   assert.equal(begins, 1);
-  assert.equal(writes.length, 2);
+  assert.equal(writes.length, 3);
   assert.equal(writes[0].type, "create");
   assert.equal(writes[0].path, "supportTickets/test-id-1");
   assert.equal(writes[1].path, "supportTickets/test-id-1/messages/test-id-2");
+  assert.equal(writes[2].path, "userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/support_test-id-2");
+  assert.equal(writes[2].fields.event.stringValue, "support_message");
+  assert.equal(writes[2].fields.status.stringValue, "unread");
 });
 
 test("patron task creation rejects a seller before opening a Firestore transaction", async () => {

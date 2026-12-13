@@ -66,6 +66,10 @@ test("parcourt plusieurs pages et ne recrée pas une notification existante", as
   });
   const result=await processor({COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"});
   assert.deepEqual(result,{scanned:2,created:2});
+  assert.deepEqual([...paths], [
+    "userNotifications/a/items/subscription_expiring_3_"+expiryA,
+    "userNotifications/b/items/subscription_expiring_7_"+expiryB
+  ]);
   assert.equal(calls,2);
   assert.equal(commits,2);
   const replay=await processor({COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"});

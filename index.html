@@ -272,6 +272,8 @@ body:not(.auth-ready) #authScreen{display:flex!important;visibility:visible!impo
 body:not(.auth-ready) #authScreen .auth-card,
 body:not(.auth-ready) #authScreen #authForm{display:block!important;visibility:visible!important;opacity:1!important}
 body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
+
+.notification-center-panel{margin:12px 0;padding:16px;border:1px solid #d8e3f2;border-radius:14px;background:#fff}.notification-center-list{display:grid;gap:10px}.notification-item{padding:12px;border:1px solid #e4ebf4;border-radius:10px;background:#f9fbfe}.notification-item strong{display:block;color:#173b68;margin-bottom:5px}.notification-item p{margin:4px 0;color:#43546b;white-space:pre-wrap;overflow-wrap:anywhere}.notification-item small{color:#718096}.notification-item button{margin-top:8px}.notification-count{display:inline-flex;min-width:20px;height:20px;align-items:center;justify-content:center;border-radius:99px;background:#e8f0ff;color:#174a88;font-size:12px;font-weight:800;padding:0 5px}
 </style>
 <!-- Configuration publique Firebase sélectionnée strictement selon l'hôte. Aucun secret serveur ici. -->
 <script>
@@ -363,12 +365,16 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       <div class="kg-mark" aria-label="COMPTIVA">C</div>
       <div><div class="welcome-copy">Bonjour, bienvenue sur <span class="guinea-name">Comptiva</span></div><div class="welcome-tagline">Votre commerce, toujours sous contrôle.</div><small id="topTitle">Tableau de bord</small><small id="cloudSyncStatus" role="status">Connexion en cours…</small></div>
     </div>
-    <div class="top-actions"><label class="language-control" for="appLanguage" style="display:flex;align-items:center;gap:6px;color:inherit;font-size:12px;font-weight:700"><span>🌐</span><select id="appLanguage" aria-label="Application language" onchange="setAppLanguage(this.value)" style="border:1px solid #ffffff55;border-radius:9px;padding:8px;background:#ffffff;color:#12345a;font-weight:700"><option value="fr">Français</option><option value="en">English</option></select></label><button class="soft hidden" id="creatorTopButton" onclick="comptivaOpenCreator()">🛡️ Espace Créateur</button><button class="primary" onclick="openForm('debt')">+ Nouvelle dette</button><button class="logout-btn" onclick="krediSignOut()">Déconnexion</button></div>
+    <div class="top-actions"><label class="language-control" for="appLanguage" style="display:flex;align-items:center;gap:6px;color:inherit;font-size:12px;font-weight:700"><span>🌐</span><select id="appLanguage" aria-label="Application language" onchange="setAppLanguage(this.value)" style="border:1px solid #ffffff55;border-radius:9px;padding:8px;background:#ffffff;color:#12345a;font-weight:700"><option value="fr">Français</option><option value="en">English</option></select></label><button class="soft hidden" id="creatorTopButton" onclick="comptivaOpenCreator()">🛡️ Espace Créateur</button><button class="soft hidden" id="notificationCenterButton" type="button" aria-expanded="false" onclick="comptivaToggleNotificationCenter()">🔔 Notifications <span id="notificationUnreadCount" class="notification-count">0</span></button><button class="primary" onclick="openForm('debt')">+ Nouvelle dette</button><button class="logout-btn" onclick="krediSignOut()">Déconnexion</button></div>
   </header>
   <div class="content">
     <div class="notice sync-note"><b>Connexion et utilisation :</b> Comptiva peut fonctionner hors connexion sur cet appareil. Pour synchroniser les ventes, dettes et achats entre téléphone, tablette et ordinateur, une connexion Internet est nécessaire et la synchronisation Firebase doit être configurée. <b>La synchronisation entre appareils est disponible uniquement après connexion Firebase et validation des règles Firestore.</b> Sauvegarde régulièrement tes données.</div>
     <div id="flash" class="success hidden"></div>
     <div id="subscriptionReminderBanner" class="notice hidden" role="status" aria-live="polite"></div>
+    <section id="notificationCenterPanel" class="notification-center-panel hidden" aria-label="Centre de notifications">
+      <div class="pagehead"><div><h3>Centre de notifications</h3><p>Vos alertes COMPTIVA, messages et informations d’abonnement.</p></div><button class="soft" type="button" onclick="comptivaToggleNotificationCenter(false)">Fermer</button></div>
+      <div id="notificationCenterList" class="notification-center-list" aria-live="polite"><div class="empty">Aucune notification pour le moment.</div></div>
+    </section>
     <section id="page-dashboard">
       <div class="pagehead"><div><h2 id="dashboardGreeting">Bonjour, bienvenue sur COMPTIVA</h2><p id="dashboardSubGreeting">Voici la situation de votre commerce.</p></div><div class="actions"><button class="soft" onclick="exportCSV()">Exporter CSV</button><button class="green" onclick="backupData()">Sauvegarder les données</button><button class="soft" onclick="document.getElementById('restoreFile').click()">Restaurer une sauvegarde</button><input id="restoreFile" type="file" accept="application/json,.json" style="display:none" onchange="restoreData(event)"></div></div>
       <div class="stats hero-kpis" aria-label="Indicateurs principaux">
@@ -813,6 +819,48 @@ function paidFor(debtId){const matches=(Array.isArray(db.debts)?db.debts:[]).fil
 function balance(d){const ledger=debtLedger(d);return ledger.valid?ledger.remaining:NaN}
 function status(d){let b=balance(d),label=d.cancelledAt?'Annulée':!Number.isFinite(b)||b<0?'À vérifier':b===0?'Soldé':d.due&&d.due<dayKey(new Date())?'En retard':'En cours',kind=label==='Soldé'?'paid':label==='En retard'||label==='À vérifier'?'overdue':'pending';return '<span class="pill '+kind+'">'+label+'</span>'}
 function flash(msg,duration=3200){let el=document.getElementById('flash');if(!el)return;el.textContent=msg;el.classList.remove('hidden');clearTimeout(window.comptivaFlashTimer);window.comptivaFlashTimer=setTimeout(()=>el.classList.add('hidden'),duration)}
+function comptivaToggleNotificationCenter(force){
+ const panel=document.getElementById('notificationCenterPanel');if(!panel)return;
+ const show=typeof force==='boolean'?force:panel.classList.contains('hidden');
+ panel.classList.toggle('hidden',!show);
+ const button=document.getElementById('notificationCenterButton');if(button)button.setAttribute('aria-expanded',String(show));
+}
+function comptivaRenderNotificationCenter(snapshot){
+ const list=document.getElementById('notificationCenterList');if(!list)return;
+ const docs=Array.isArray(snapshot&&snapshot.docs)?snapshot.docs:[];
+ const unread=docs.filter(doc=>(doc.data()||{}).status!=='read');
+ const count=document.getElementById('notificationUnreadCount');if(count)count.textContent=String(unread.length);
+ list.replaceChildren();
+ if(!docs.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Aucune notification pour le moment.';list.appendChild(empty);return}
+ for(const doc of docs){
+  const item=doc.data()||{};
+  const card=document.createElement('article');card.className='notification-item';
+  const title=document.createElement('strong');title.textContent=String(item.title||'Notification COMPTIVA');card.appendChild(title);
+  const message=document.createElement('p');message.textContent=String(item.message||'');card.appendChild(message);
+  if(typeof item.ticketId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(item.ticketId)){
+   const open=document.createElement('button');open.type='button';open.className='soft';open.textContent='Voir la conversation';
+   open.addEventListener('click',async()=>{
+    try{
+     if(krediIsCreator()){await navigate('creator');await loadCreatorSupportTickets();await openCreatorSupportConversation(item.ticketId)}
+     else{await navigate('support');await loadSupportTickets();await openSupportConversation(item.ticketId)}
+    }catch(error){flash('Conversation indisponible. Réessayez.')}
+   });card.appendChild(open);
+  }
+  const meta=document.createElement('small');
+  const created=item.createdAt&&typeof item.createdAt.toDate==='function'?item.createdAt.toDate():null;
+  meta.textContent=(created&&!Number.isNaN(created.getTime())?created.toLocaleString('fr-FR')+' · ':'')+(item.status==='read'?'Lue':'Non lue');card.appendChild(meta);
+  if(item.status!=='read'){
+   const action=document.createElement('button');action.type='button';action.className='soft';action.textContent='Marquer comme lue';
+   action.addEventListener('click',async()=>{
+    action.disabled=true;
+    try{await comptivaSupportRequest('/api/notifications/read',{method:'POST',body:{notificationId:doc.id}})}
+    catch(error){action.disabled=false;flash('Impossible de mettre à jour cette notification. Réessayez.');}
+   });
+   card.appendChild(action);
+  }
+  list.appendChild(card);
+ }
+}
 async function comptivaSupportRequest(path,options={}){
  const service=comptivaPaymentService();
  if(!service)throw new Error('Service COMPTIVA indisponible sur cette adresse.');
@@ -2236,8 +2284,8 @@ async function krediInitFirebase(){try{
     krediUser=activeUser;krediCloudReady=false;krediServerReady=false;
     let pendingMarker=null,pendingMarkerReadFailed=false;if(activeUser){try{pendingMarker=localStorage.getItem('comptiva_pending_'+activeUser.uid)}catch(storageError){pendingMarkerReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur de synchronisation impossible ; priorité aux données locales.',storageError)}}krediLocalDirty=!!(activeUser&&(pendingMarker==='1'||pendingMarkerReadFailed));if(pendingMarkerReadFailed)krediStatus('Stockage local inaccessible pour le marqueur de synchronisation. Les données locales sont protégées et aucune fusion risquée ne sera forcée.');
     if(krediUnsubscribe){krediUnsubscribe();krediUnsubscribe=null};if(window.krediNotificationsUnsubscribe){window.krediNotificationsUnsubscribe();window.krediNotificationsUnsubscribe=null}
-    if(!activeUser){STORE='comptiva_guest_v1';SUB_STORE='comptiva_guest_subscription_v1';db=krediEmptyDB();subscription=loadSubscription();krediShowLogin();krediStatus('Connexion sécurisée prête.');return}
-    krediUseAccountStore(activeUser.uid);krediShowApp(activeUser);renderAll();
+    if(!activeUser){const notificationButton=document.getElementById('notificationCenterButton');if(notificationButton)notificationButton.classList.add('hidden');comptivaToggleNotificationCenter(false);STORE='comptiva_guest_v1';SUB_STORE='comptiva_guest_subscription_v1';db=krediEmptyDB();subscription=loadSubscription();krediShowLogin();krediStatus('Connexion sécurisée prête.');return}
+    krediUseAccountStore(activeUser.uid);krediShowApp(activeUser);const notificationButton=document.getElementById('notificationCenterButton');if(notificationButton)notificationButton.classList.remove('hidden');renderAll();
     if(String(activeUser.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL&&!activeUser.emailVerified){
       krediStatus('Compte Créateur identifié, mais adresse email non vérifiée dans Firebase. Vérifiez cette adresse puis reconnectez-vous.');
     }
@@ -2267,9 +2315,10 @@ async function krediInitFirebase(){try{
     const reminderBanner=document.getElementById('subscriptionReminderBanner');
     if(reminderBanner){
       reminderBanner.classList.add('hidden');
-      window.krediNotificationsUnsubscribe=krediStore.collection('users').doc(activeUser.uid)
-        .collection('notifications').orderBy('createdAt','desc').limit(30).onSnapshot(snapshot=>{
+      window.krediNotificationsUnsubscribe=krediStore.collection('userNotifications').doc(activeUser.uid)
+        .collection('items').orderBy('createdAt','desc').limit(30).onSnapshot(snapshot=>{
           if(!krediUser||krediUser.uid!==activeUser.uid)return;
+          comptivaRenderNotificationCenter(snapshot);
           const reminders=snapshot.docs.map(doc=>doc.data()||{})
             .filter(item=>item.type==='subscription'&&item.status==='unread')
             .sort((a,b)=>{

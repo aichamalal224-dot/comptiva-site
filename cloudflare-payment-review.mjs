@@ -89,6 +89,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
       const requestDocument = await getDocument(env, requestPath, transaction);
       const current = fields(requestDocument);
       if (!current) return json({ error: "Demande de paiement introuvable." }, 404);
+      if (!safeId(current.merchantUid)) return json({ error: "Compte commerçant associé invalide." }, 409);
       if (!["pending_manual_verification", "awaiting_provider_confirmation"].includes(current.status)) {
         return json({ error: "Cette demande a déjà été traitée." }, 409);
       }
@@ -194,6 +195,27 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
           resultingStatus: stringValue(resultingStatus),
           actorUid: stringValue(principal.uid),
           reviewNote: stringValue(note)
+        },
+        transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
+      });
+      const notificationEvent = decision === "confirm_manual"
+        ? "payment_verified_subscription_activated"
+        : decision === "reject" ? "payment_request_rejected" : "payment_under_review";
+      const notificationTitle = decision === "confirm_manual"
+        ? "Paiement confirmé — abonnement activé"
+        : decision === "reject" ? "Demande de paiement refusée" : "Vérification complémentaire en cours";
+      const notificationMessage = decision === "confirm_manual"
+        ? "Votre paiement de 75 000 GNF a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours."
+        : decision === "reject"
+          ? ("Votre demande de paiement a été refusée." + (note ? " Motif : " + note : ""))
+          : "Votre demande a été transmise pour vérification complémentaire. Aucun paiement n'est encore confirmé.";
+      writes.push({
+        type: "create",
+        path: "userNotifications/" + current.merchantUid + "/items/payment_review_" + requestId,
+        fields: {
+          type: stringValue("payment"), event: stringValue(notificationEvent),
+          title: stringValue(notificationTitle), message: stringValue(notificationMessage.slice(0, 180)),
+          status: stringValue("unread"), requestId: stringValue(requestId)
         },
         transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
       });

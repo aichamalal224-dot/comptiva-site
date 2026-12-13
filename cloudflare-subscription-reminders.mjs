@@ -75,7 +75,7 @@ export function createComptivaSubscriptionReminderProcessor(deps = {}) {
         if (!safeId(uid) || uid === CREATOR_UID || (scopedUids && !scopedUids.has(uid))) continue;
         const events = buildComptivaSubscriptionReminderEvents(decode(doc) || {}, now());
         for (const event of events) {
-          const path = "users/" + uid + "/notifications/" + event.id;
+          const path = "userNotifications/" + uid + "/items/" + event.id;
           const tx = await begin(env);
           let committed = false;
           try {
