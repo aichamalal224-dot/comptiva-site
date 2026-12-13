@@ -29,11 +29,13 @@ test("payment request creates a pending manual-verification record atomically", 
   assert.equal(body.paymentConfirmed, false);
   assert.equal(body.status, "pending_manual_verification");
   assert.equal(committed.tx, "tx-test");
-  assert.equal(committed.operations.length, 2);
+  assert.equal(committed.operations.length, 3);
   assert.equal(committed.operations[0].fields.amount.integerValue, "75000");
   assert.equal(committed.operations[0].fields.paymentConfirmed.booleanValue, false);
   assert.equal(committed.operations[0].transforms[0].setToServerValue, "REQUEST_TIME");
   assert.equal(committed.operations[1].fields.requestId.stringValue, body.requestId);
+  assert.equal(committed.operations[2].path, "userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/payment_request_" + body.requestId);
+  assert.match(committed.operations[2].fields.message.stringValue, /ne confirme pas la réception du paiement/);
 });
 
 test("repeated payment reference returns the existing request without a second create", async () => {

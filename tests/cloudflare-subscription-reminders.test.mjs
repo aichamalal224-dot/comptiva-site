@@ -38,6 +38,7 @@ test("rappels TEST idempotents, saute le compte Créateur et refuse la productio
   const result = await processor({ COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" });
   assert.deepEqual(result, { scanned: 1, created: 1 });
   assert.equal(writes.size, 1);
+  assert.equal([...writes][0], "userNotifications/merchant-1/items/subscription_expiring_1_86401000");
   assert.equal(rolledBack, 0);
   await assert.rejects(() => processor({ COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva" }));
 });
