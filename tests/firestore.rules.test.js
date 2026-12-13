@@ -13,6 +13,7 @@ const {
   collection,
   setDoc,
   updateDoc,
+  deleteDoc,
   serverTimestamp,
   Timestamp,
   runTransaction,
@@ -366,6 +367,8 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(updateDoc(doc(creatorUid, 'merchantSubscriptions/creator-rules-target'), {
       status: 'paid'
     }));
+    await assertFails(deleteDoc(doc(verified, 'merchantSubscriptions/creator-rules-target')));
+    await assertFails(deleteDoc(doc(creatorUid, 'merchantSubscriptions/creator-rules-target')));
 
     await assertFails(getDoc(doc(unverified, target)));
     await assertFails(getDocs(collection(unverified, 'merchantDirectory')));
