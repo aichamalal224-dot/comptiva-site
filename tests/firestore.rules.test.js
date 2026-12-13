@@ -13,6 +13,7 @@ const {
   collection,
   setDoc,
   updateDoc,
+  deleteDoc,
   serverTimestamp,
   Timestamp,
   runTransaction,
@@ -352,6 +353,23 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertSucceeds(getDocs(collection(creatorUid, 'merchantDirectory')));
     await assertSucceeds(getDoc(doc(creatorUid, 'merchantSubscriptions/creator-rules-target')));
     await assertSucceeds(getDocs(collection(creatorUid, 'merchantSubscriptions')));
+
+    // Les droits de lecture du Créateur ne doivent jamais autoriser une écriture
+    // directe qui contournerait l'activation serveur et le journal d'audit.
+    const newSubscription = 'merchantSubscriptions/creator-rules-new';
+    await assertFails(setDoc(doc(verified, newSubscription), {
+      uid: 'creator-rules-new', status: 'paid',
+      paidUntil: Timestamp.fromMillis(Date.now() + 30 * 86400000)
+    }));
+    await assertFails(updateDoc(doc(verified, 'merchantSubscriptions/creator-rules-target'), {
+      status: 'paid'
+    }));
+    await assertFails(updateDoc(doc(creatorUid, 'merchantSubscriptions/creator-rules-target'), {
+      status: 'paid'
+    }));
+    await assertFails(deleteDoc(doc(verified, 'merchantSubscriptions/creator-rules-target')));
+    await assertFails(deleteDoc(doc(creatorUid, 'merchantSubscriptions/creator-rules-target')));
+
     await assertFails(getDoc(doc(unverified, target)));
     await assertFails(getDocs(collection(unverified, 'merchantDirectory')));
     await assertFails(getDoc(doc(unverified, 'merchantSubscriptions/creator-rules-target')));

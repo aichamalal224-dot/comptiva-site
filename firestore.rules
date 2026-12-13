@@ -293,16 +293,15 @@ service cloud.firestore {
 
     // Abonnements des commerçants.
     match /merchantSubscriptions/{merchantUid} {
-      allow read, write: if isCreator();
-
+      // Le Créateur peut consulter les abonnements ; le commerçant ne lit que le sien.
+      // Toute mutation passe exclusivement par les Cloud Functions / Worker Admin SDK.
+      allow list: if isCreator();
       allow get: if signedIn()
         && (request.auth.uid == merchantUid || isCreator());
 
-      // Les essais sont créés exclusivement par la callable serveur startMerchantTrial.
-      // Aucun client ne choisit ses propres dates ni ne crée directement son abonnement.
-      allow create: if false;
-
-      allow update, delete: if isCreator();
+      // Aucun client, y compris le Créateur, ne crée, modifie ou supprime
+      // directement un abonnement. Le serveur conserve l'audit et l'atomicité.
+      allow create, update, delete: if false;
     }
   }
 }
