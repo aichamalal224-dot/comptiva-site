@@ -837,6 +837,15 @@ function comptivaRenderNotificationCenter(snapshot){
   const card=document.createElement('article');card.className='notification-item';
   const title=document.createElement('strong');title.textContent=String(item.title||'Notification COMPTIVA');card.appendChild(title);
   const message=document.createElement('p');message.textContent=String(item.message||'');card.appendChild(message);
+  if(typeof item.ticketId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(item.ticketId)){
+   const open=document.createElement('button');open.type='button';open.className='soft';open.textContent='Voir la conversation';
+   open.addEventListener('click',async()=>{
+    try{
+     if(krediIsCreator()){await navigate('creator');await loadCreatorSupportTickets();await openCreatorSupportConversation(item.ticketId)}
+     else{await navigate('support');await loadSupportTickets();await openSupportConversation(item.ticketId)}
+    }catch(error){flash('Conversation indisponible. Réessayez.')}
+   });card.appendChild(open);
+  }
   const meta=document.createElement('small');
   const created=item.createdAt&&typeof item.createdAt.toDate==='function'?item.createdAt.toDate():null;
   meta.textContent=(created&&!Number.isNaN(created.getTime())?created.toLocaleString('fr-FR')+' · ':'')+(item.status==='read'?'Lue':'Non lue');card.appendChild(meta);
