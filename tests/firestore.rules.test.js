@@ -1562,3 +1562,56 @@ describe('COMPTIVA order and patron-task Firestore isolation', function () {
       'organizations/' + orgId + '/orders/order-a')));
   });
 });
+
+
+describe('COMPTIVA notification Firestore isolation', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    testEnv = await initializeTestEnvironment({
+      projectId: 'demo-comptiva-notifications-rules',
+      firestore: {
+        rules: fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8')
+      }
+    });
+  });
+
+  afterEach(async () => {
+    await testEnv.clearFirestore();
+  });
+
+  after(async () => {
+    await testEnv.cleanup();
+  });
+
+  it('allows a user to read only their own notifications and blocks all client writes', async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'userNotifications/merchant-a/items/event-a'), {
+        title: 'Rappel', status: 'unread'
+      });
+      await setDoc(doc(admin, 'userNotifications/merchant-b/items/event-b'), {
+        title: 'Privé', status: 'unread'
+      });
+    });
+
+    const merchantA = testEnv.authenticatedContext('merchant-a').firestore();
+    const merchantB = testEnv.authenticatedContext('merchant-b').firestore();
+    const ownNotification = doc(merchantA, 'userNotifications/merchant-a/items/event-a');
+    const otherNotification = doc(merchantA, 'userNotifications/merchant-b/items/event-b');
+
+    await assertSucceeds(getDoc(ownNotification));
+    await assertSucceeds(getDocs(collection(merchantA, 'userNotifications/merchant-a/items')));
+    await assertFails(getDoc(otherNotification));
+    await assertFails(getDocs(collection(merchantA, 'userNotifications/merchant-b/items')));
+
+    await assertFails(setDoc(doc(merchantA, 'userNotifications/merchant-a/items/client-forged'), {
+      title: 'Paiement reçu', status: 'unread'
+    }));
+    await assertFails(updateDoc(ownNotification, { status: 'read' }));
+    await assertFails(deleteDoc(ownNotification));
+    await assertFails(setDoc(doc(merchantB, 'userNotifications/merchant-a/items/foreign-write'), {
+      title: 'Intrusion', status: 'unread'
+    }));
+  });
+});

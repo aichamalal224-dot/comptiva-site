@@ -24,6 +24,23 @@ const isCreator = p => !!p && !!p.claims && p.claims.sub === p.uid &&
   (p.uid === CREATOR_UID || (p.claims.email_verified === true &&
    String(p.claims.email || "").trim().toLowerCase() === CREATOR_EMAIL));
 const envOk = isComptivaFirebaseEnvironment;
+
+function supportNotificationWrite({recipientUid, messageId, ticketId, event, title, message}) {
+  const notificationId = "support_" + messageId;
+  if (!safeId(recipientUid) || !safeId(notificationId) || !safeId(ticketId)) {
+    throw new Error("Identifiant de notification invalide.");
+  }
+  return {
+    type: "create",
+    path: "userNotifications/" + recipientUid + "/items/" + notificationId,
+    fields: {
+      type: s("support"), event: s(event), title: s(title),
+      message: s(String(message || "").slice(0, 180)),
+      status: s("unread"), ticketId: s(ticketId)
+    },
+    transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
+  };
+}
 async function principalFor(request, env) {
   return authenticateFirebaseRequest(request, env.FIREBASE_PROJECT_ID);
 }
@@ -79,7 +96,11 @@ export function createComptivaSupportHandlers(deps={}) {
           },transforms:["createdAt","updatedAt","lastMessageAt"].map(fieldPath=>({fieldPath,setToServerValue:"REQUEST_TIME"}))},
           {type:"create",path:ticketPath+"/messages/"+messageId,fields:{
             authorUid:s(p.uid),authorRole:s("merchant"),body:s(message)
-          },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
+          },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+          supportNotificationWrite({
+            recipientUid:CREATOR_UID,messageId,ticketId:id,event:"support_message",
+            title:"Nouveau message commerçant",message:subject+" — "+message
+          })
         ], {begin,commit,rollback});
         return json({ok:true,ticketId:id},201);
       } catch (_) { return json({error:"Envoi impossible pour le moment."},500); }
@@ -97,7 +118,12 @@ export function createComptivaSupportHandlers(deps={}) {
           authorUid:s(p.uid),authorRole:s(creator?"creator":"merchant"),body:s(message)
         },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
         {type:"update",path:ticketPath,fields:{status:s(creator?"answered":"open")},updateMask:["status"],
-          transforms:["updatedAt","lastMessageAt"].map(fieldPath=>({fieldPath,setToServerValue:"REQUEST_TIME"}))}
+          transforms:["updatedAt","lastMessageAt"].map(fieldPath=>({fieldPath,setToServerValue:"REQUEST_TIME"}))},
+        supportNotificationWrite({
+          recipientUid:creator?ticket.merchantUid:CREATOR_UID,messageId,ticketId,event:creator?"support_reply":"support_message",
+          title:creator?"Réponse du support COMPTIVA":"Nouveau message commerçant",
+          message:(creator?"":(String(ticket.subject||"Assistance")+" — "))+message
+        })
       ]);
       done=true;
       return json({ok:true,ticketId},200);

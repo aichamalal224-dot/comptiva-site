@@ -76,3 +76,69 @@ test("merchant payment request list respects Firestore 100-row query limit",asyn
    createdAt:new Date(1765000000000).toISOString()}
  ]});
 });
+
+
+test("new merchant support ticket creates a Creator notification atomically",async()=>{
+ let writes;
+ const ids=["ticket-1","message-1"];
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>principal,
+  readDocument:async()=>({uid:"merchant-1",email:"merchant@example.test",displayName:"Boutique A"}),
+  uuid:()=>ids.shift(),
+  begin:async()=> "tx",
+  commit:async(_env,_tx,operations)=>{writes=operations;},
+  rollback:async()=>{}
+ });
+ const response=await handlers.send(new Request("https://worker.test/api/support/messages",{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({subject:"Problème de stock",category:"Assistance",body:"Bonjour, j’ai besoin d’aide."})
+ }),env);
+ assert.equal(response.status,201);
+ assert.equal(writes.length,3);
+ assert.equal(writes[2].path,"userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/support_message-1");
+ assert.equal(writes[2].fields.type.stringValue,"support");
+ assert.equal(writes[2].fields.event.stringValue,"support_message");
+ assert.equal(writes[2].fields.status.stringValue,"unread");
+ assert.equal(writes[2].fields.ticketId.stringValue,"ticket-1");
+});
+
+test("support replies notify the other participant without allowing merchant impersonation",async()=>{
+ const creator={uid:"7w8Sc6k8pSahL4vhEgIu8BZ2UCs2",claims:{
+  sub:"7w8Sc6k8pSahL4vhEgIu8BZ2UCs2",email_verified:true,email:"mamadoumalald214@gmail.com"
+ }};
+ let writes;
+ const creatorHandlers=createComptivaSupportHandlers({
+  authenticate:async()=>creator,
+  uuid:()=>"message-creator",
+  begin:async()=> "tx",
+  getTx:async()=>doc("supportTickets/t-1",{merchantUid:"merchant-1",subject:"Commande"}),
+  commit:async(_env,_tx,operations)=>{writes=operations;},
+  rollback:async()=>{}
+ });
+ const creatorResponse=await creatorHandlers.send(new Request("https://worker.test/api/support/messages",{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({ticketId:"t-1",body:"Nous avons bien reçu votre demande."})
+ }),env);
+ assert.equal(creatorResponse.status,200);
+ assert.equal(writes.length,3);
+ assert.equal(writes[2].path,"userNotifications/merchant-1/items/support_message-creator");
+ assert.equal(writes[2].fields.event.stringValue,"support_reply");
+ assert.equal(writes[2].fields.title.stringValue,"Réponse du support COMPTIVA");
+
+ let merchantWrites;
+ const merchantHandlers=createComptivaSupportHandlers({
+  authenticate:async()=>principal,
+  uuid:()=>"message-merchant",
+  begin:async()=> "tx",
+  getTx:async()=>doc("supportTickets/t-1",{merchantUid:"merchant-1",subject:"Commande"}),
+  commit:async(_env,_tx,operations)=>{merchantWrites=operations;},
+  rollback:async()=>{}
+ });
+ const merchantResponse=await merchantHandlers.send(new Request("https://worker.test/api/support/messages",{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({ticketId:"t-1",body:"Merci pour votre retour."})
+ }),env);
+ assert.equal(merchantResponse.status,200);
+ assert.equal(merchantWrites[2].path,"userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/support_message-merchant");
+ assert.equal(merchantWrites[2].fields.event.stringValue,"support_message");
+});
