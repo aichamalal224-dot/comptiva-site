@@ -334,10 +334,24 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           message.textContent='Le démarrage du module de connexion a rencontré une erreur. Actualisez COMPTIVA. Si le problème continue, communiquez la référence '+code+' à l’assistance.';
         }
         window.addEventListener('error',function(event){
-          window.__comptivaLoginBootError=event&&event.message?String(event.message):'javascript-error';
-          console.error('[COMPTIVA LOGIN BOOT]',window.__comptivaLoginBootError);
-          showBootError('LOGIN-JS-BOOT');
-        });
+          var target=event&&event.target;
+          var detail=event&&event.message?String(event.message):'javascript-error';
+          var source=event&&event.filename?String(event.filename):'';
+          var line=event&&event.lineno?String(event.lineno):'';
+          if(target&&target!==window){
+            var resource=target.src||target.href||'';
+            detail='resource-load-error '+(target.tagName||'RESOURCE')+(resource?' '+resource:'');
+          }
+          if(source){source=source.split('/').pop().split('?')[0];detail+=' | fichier='+source;}
+          if(line)detail+=' | ligne='+line;
+          window.__comptivaLoginBootError=detail.slice(0,320);
+          console.error('[COMPTIVA LOGIN BOOT]',window.__comptivaLoginBootError,event&&event.error||'');
+          var message=document.getElementById('authMessage');
+          if(message){
+            showBootError('LOGIN-JS-BOOT');
+            message.textContent+=' Diagnostic : '+window.__comptivaLoginBootError;
+          }
+        },true);
         window.addEventListener('unhandledrejection',function(event){
           var reason=event&&event.reason;
           window.__comptivaLoginBootError=reason&&reason.message?String(reason.message):String(reason||'promise-rejection');
