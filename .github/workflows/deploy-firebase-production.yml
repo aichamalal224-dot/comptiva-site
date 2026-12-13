@@ -93,4 +93,5 @@ jobs:
             --non-interactive
 
       - name: Confirmer la fin du déploiement
-        run: echo "Firebase PRODUCTION : déploiement des règles, index et fonctions terminé. Aucune migration de données n'a été exécutée."
+        run: |
+          echo "Firebase PRODUCTION : déploiement des règles, index et fonctions terminé. Aucune migration de données n'a été exécutée."
