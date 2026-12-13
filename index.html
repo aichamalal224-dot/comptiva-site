@@ -881,7 +881,7 @@ function comptivaToggleNotificationCenter(force){
  const show=typeof force==="boolean"?force:panel.classList.contains("hidden");panel.classList.toggle("hidden",!show);
  const button=document.getElementById("notificationCenterButton");if(button)button.setAttribute("aria-expanded",String(show));
 }
-const COMPTIVA_BUSINESS_API=COMPTIVA_ENV_CONFIG&&typeof COMPTIVA_ENV_CONFIG.businessApiUrl==="string"&&/^https:\/\//.test(COMPTIVA_ENV_CONFIG.businessApiUrl)?COMPTIVA_ENV_CONFIG.businessApiUrl:"";
+const COMPTIVA_BUSINESS_API=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==="string"&&/^https:\/\//.test(window.COMPTIVA_ENV_CONFIG.businessApiUrl)?window.COMPTIVA_ENV_CONFIG.businessApiUrl:"";
 async function comptivaBusinessRequest(path,options={}){
  if(!COMPTIVA_BUSINESS_API||!krediUser||typeof krediUser.getIdToken!=="function")throw new Error("Service TEST ou session indisponible.");
  const token=await krediUser.getIdToken(),method=options.method||"GET",headers={Authorization:"Bearer "+token};
