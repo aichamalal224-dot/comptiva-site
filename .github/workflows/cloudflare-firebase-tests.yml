@@ -4,6 +4,7 @@ on:
   push:
     branches: [test/cloudflare-business-worker-isolated-v2, test/cloudflare-firebase-foundation]
     paths:
+      - "index.html"
       - "cloudflare-*.mjs"
       - "tests/cloudflare-*.mjs"
       - "tests/cloudflare-worker-config.test.js"
@@ -17,6 +18,7 @@ on:
   pull_request:
     branches: [main, test/cloudflare-firebase-foundation]
     paths:
+      - "index.html"
       - "cloudflare-firebase.mjs"
       - "cloudflare-authorization.mjs"
       - "cloudflare-request-auth.mjs"
