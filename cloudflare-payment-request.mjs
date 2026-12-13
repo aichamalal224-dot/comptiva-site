@@ -12,6 +12,7 @@ import {
 import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
 import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
+const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const PROVIDERS = Object.freeze({"Orange Money":["COMPTIVA_ORANGE_MONEY_NUMBER","COMPTIVA_ORANGE_MONEY_NAME"],"MTN MoMo":["COMPTIVA_MTN_MONEY_NUMBER","COMPTIVA_MTN_MONEY_NAME"]});
 
 function isValidPhone(value) {
@@ -135,6 +136,20 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
           type: "create",
           path: dedupePath,
           fields: { requestId: { stringValue: requestId } },
+          transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
+        },
+        {
+          type: "create",
+          path: "userNotifications/" + CREATOR_UID + "/items/payment_request_" + requestId,
+          fields: {
+            type: { stringValue: "payment" },
+            event: { stringValue: "payment_request_submitted" },
+            title: { stringValue: "Nouvelle demande de paiement" },
+            message: { stringValue: business + " — demande reçue, en attente de vérification manuelle. Ce n'est pas une confirmation de paiement." },
+            status: { stringValue: "unread" },
+            merchantUid: { stringValue: merchant.uid },
+            requestId: { stringValue: requestId }
+          },
           transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
         }
       ]);
