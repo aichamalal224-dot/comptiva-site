@@ -27,7 +27,7 @@ test("test Worker health is explicit and never exposes production origin", async
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data"
   ]);
 });
 
@@ -116,6 +116,7 @@ test("OPTIONS requires the configured TEST origin", async () => {
 test("support and payment-list routes are mounted but require verified Firebase identity", async () => {
   const cases = [
     ["https://worker.test/api/support/tickets", "GET"],
+    ["https://worker.test/api/notifications/read", "POST"],
     ["https://worker.test/api/support/conversation?ticketId=ticket-1", "GET"],
     ["https://worker.test/api/payments/requests", "GET"],
     ["https://worker.test/api/orders/seller-tasks?orgId=org-1", "GET"],
