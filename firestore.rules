@@ -230,6 +230,13 @@ service cloud.firestore {
       }
     }
 
+    // Notifications : lecture privée par le destinataire ; toute écriture passe par le serveur.
+    // Collection séparée pour éviter l'héritage des droits génériques de /users/{uid}/**.
+    match /userNotifications/{userId}/items/{notificationId} {
+      allow get, list: if signedIn() && request.auth.uid == userId;
+      allow create, update, delete: if false;
+    }
+
     // Données privées de chaque commerçant.
     match /users/{userId}/{document=**} {
       allow read: if signedIn()
