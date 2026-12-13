@@ -125,6 +125,15 @@ export function createComptivaManualSubscriptionActivationHandler(dependencies =
           paymentAmount: i(75000), paymentCurrency: s("GNF"), durationDays: i(30),
           verificationNote: s(note), previousStatus: s(current.status || "none"), resultingStatus: s("paid") },
         transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
+      }, {
+        type: "create", path: "userNotifications/" + merchantUid + "/items/subscription_activated_" + auditId,
+        fields: {
+          type: s("subscription"), event: s("subscription_activated"),
+          title: s("Abonnement COMPTIVA activé"),
+          message: s("Votre paiement a été vérifié manuellement. Votre abonnement est activé pour 30 jours."),
+          status: s("unread"), merchantUid: s(merchantUid), durationDays: i(30)
+        },
+        transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
       }];
       await commit(env, transaction, writes);
       committed = true;
