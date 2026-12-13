@@ -272,6 +272,20 @@ body:not(.auth-ready) #authScreen{display:flex!important;visibility:visible!impo
 body:not(.auth-ready) #authScreen .auth-card,
 body:not(.auth-ready) #authScreen #authForm{display:block!important;visibility:visible!important;opacity:1!important}
 body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
+
+/* Centre de notifications — styles globaux de l’application */
+.notification-center-panel{margin:12px 0 18px;padding:16px;border:1px solid #d8e3f2;border-radius:16px;background:#fff;box-shadow:0 6px 20px #0d3b660d}
+.notification-center-panel .pagehead{margin-bottom:12px}
+.notification-center-panel .pagehead h3{margin:0;color:#12395b;font-size:17px}
+.notification-center-panel .pagehead p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.notification-center-list{display:grid;gap:10px}
+.notification-item{padding:13px;border:1px solid #e4ebf4;border-radius:12px;background:#f9fbfe;overflow-wrap:anywhere}
+.notification-item strong{display:block;color:#173b68;margin-bottom:5px}
+.notification-item p{margin:4px 0;color:#43546b;white-space:pre-wrap;overflow-wrap:anywhere}
+.notification-item small{display:block;color:#718096;font-size:12px;margin-top:7px}
+.notification-item button{margin-top:8px}
+.notification-count{display:inline-flex;min-width:20px;height:20px;align-items:center;justify-content:center;border-radius:99px;background:#e8f0ff;color:#174a88;font-size:12px;font-weight:800;padding:0 5px}
+@media(max-width:680px){.notification-center-panel{padding:12px;border-radius:13px}.notification-center-panel .pagehead{align-items:flex-start}.notification-center-panel .pagehead button{padding:8px 10px}.notification-item{padding:11px}}
 </style>
 <!-- Configuration publique Firebase du projet TEST uniquement. Ne jamais y placer de secret serveur. -->
 <script>
