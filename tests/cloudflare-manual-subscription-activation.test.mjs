@@ -42,13 +42,17 @@ test("Creator manually activates merchant subscription and connection atomically
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, status: "paid", subscriptionActivated: true, merchantConnectionActivated: true, durationDays: 30 });
   const writes = getCommitted().writes;
-  assert.equal(writes.length, 3);
+  assert.equal(writes.length, 4);
   const subscription = writes.find(x => x.path === "merchantSubscriptions/merchant-1");
   assert.equal(subscription.fields.status.stringValue, "paid");
   assert.equal(subscription.fields.paidUntil.timestampValue, "2027-01-09T10:00:00.000Z");
   assert.deepEqual(subscription.deleteFields, ["trialStart", "trialEnd"]);
   assert.equal(writes.find(x => x.path.startsWith("creatorManualPaymentRefs/")).fields.reference.stringValue, "REF-1");
   assert.equal(writes.find(x => x.path === "creatorAuditLog/audit-1").fields.verificationNote.stringValue, "Vérifié sur le compte bénéficiaire.");
+  const notification = writes.find(x => x.path === "userNotifications/merchant-1/items/subscription_activated_audit-1");
+  assert.equal(notification.fields.event.stringValue, "subscription_activated");
+  assert.equal(notification.fields.status.stringValue, "unread");
+  assert.match(notification.fields.message.stringValue, /vérifié manuellement/);
 });
 
 test("rejects non-Creator identity and incomplete verification note", async () => {
