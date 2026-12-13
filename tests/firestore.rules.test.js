@@ -13,6 +13,7 @@ const {
   collection,
   setDoc,
   updateDoc,
+  deleteDoc,
   serverTimestamp,
   Timestamp,
   runTransaction,
