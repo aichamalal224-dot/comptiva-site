@@ -318,6 +318,37 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
         <button class="auth-forgot" type="button" onclick="krediForgotPassword()">Mot de passe oublié ?</button>
         <button class="auth-primary" id="authSubmit" type="submit">↪ &nbsp; Se connecter</button>
       </form>
+      <script>
+      // Retour immédiat : le commerçant voit toujours que le clic est reçu,
+      // même si le chargement du module Firebase prend du temps.
+      (function(){
+        var form=document.getElementById('authForm');
+        if(!form||form.dataset.comptivaEarlyFeedback==='1')return;
+        form.dataset.comptivaEarlyFeedback='1';
+        form.addEventListener('submit',function(event){
+          event.preventDefault();
+          var email=document.getElementById('cloudEmail');
+          var password=document.getElementById('cloudPassword');
+          var message=document.getElementById('authMessage');
+          if(!message)return;
+          message.hidden=false;
+          message.setAttribute('aria-live','assertive');
+          if(!email||!password||!email.value.trim()||!password.value){
+            message.textContent='Saisissez votre adresse e-mail et votre mot de passe.';
+            return;
+          }
+          message.textContent='Demande reçue. COMPTIVA prépare la connexion sécurisée…';
+          message.classList.add('ok');
+          window.setTimeout(function(){
+            if(!document.body.classList.contains('auth-ready') &&
+               message.textContent==='Demande reçue. COMPTIVA prépare la connexion sécurisée…'){
+              message.classList.remove('ok');
+              message.textContent='Le module de connexion ne répond pas. Actualisez COMPTIVA et réessayez. Si le problème continue, contactez l’assistance (réf. LOGIN-START).';
+            }
+          },15000);
+        },true);
+      })();
+      </script>
       <div class="auth-divider">Ou</div>
       <button class="auth-create" id="authCreate" type="button" onclick="krediSetAuthMode('signup')">＋ &nbsp; Première visite ? Créer un compte</button>
       <p class="auth-message" id="authMessage" role="alert"></p>
