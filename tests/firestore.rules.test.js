@@ -200,6 +200,25 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(otherDb, 'users/merchant-a/comptivaData/main')));
     await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'users/merchant-a/comptivaData/main')));
   });
+  it('limits notification reads to the recipient and forbids all client notification writes', async () => {
+    const ownDb = testEnv.authenticatedContext('merchant-notify-a').firestore();
+    const otherDb = testEnv.authenticatedContext('merchant-notify-b').firestore();
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+    const ownPath = 'userNotifications/merchant-notify-a/items/notice-1';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), ownPath), {
+        title: 'Test privé', message: 'Notification de test', status: 'unread'
+      });
+    });
+    await assertSucceeds(getDoc(doc(ownDb, ownPath)));
+    await assertFails(getDoc(doc(otherDb, ownPath)));
+    await assertFails(getDoc(doc(unauthDb, ownPath)));
+    await assertFails(setDoc(doc(ownDb, 'userNotifications/merchant-notify-a/items/fake'), {
+      title: 'Fausse notification', status: 'unread'
+    }));
+    await assertFails(updateDoc(doc(ownDb, ownPath), { status: 'read' }));
+    await assertFails(deleteDoc(doc(ownDb, ownPath)));
+  });
 
   it('allows writes only while the matching merchant subscription is active', async () => {
     const db = testEnv.authenticatedContext('merchant-a').firestore();
