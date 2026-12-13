@@ -52,7 +52,17 @@ test("rejects forged recipient IDs, client-selected status and production enviro
  assert.equal((await handler(request({notificationId:"event-1",uid:"victim"}),env)).status,400);
  assert.equal((await handler(request({notificationId:"event-1",status:"unread"}),env)).status,400);
  assert.equal(authCalls,0);
- assert.equal((await handler(request({notificationId:"event-1"}),{
+ const productionHandler=createComptivaMarkNotificationReadHandler({
+  authenticate:async()=>principal,
+  begin:async()=> "tx-production",
+  get:async()=>encoded("unread"),
+  commit:async()=>{},
+  rollback:async()=>{}
+ });
+ assert.equal((await productionHandler(request({notificationId:"event-1"}),{
   COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva-6c3cb"
+ })).status,200);
+ assert.equal((await handler(request({notificationId:"event-1"}),{
+  COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva-test"
  })).status,503);
 });
