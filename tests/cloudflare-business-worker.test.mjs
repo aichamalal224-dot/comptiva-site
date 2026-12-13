@@ -27,7 +27,7 @@ test("test Worker health is explicit and never exposes production origin", async
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data"
   ]);
 });
 
@@ -116,6 +116,7 @@ test("OPTIONS requires the configured TEST origin", async () => {
 test("support and payment-list routes are mounted but require verified Firebase identity", async () => {
   const cases = [
     ["https://worker.test/api/support/tickets", "GET"],
+    ["https://worker.test/api/notifications/read", "POST"],
     ["https://worker.test/api/support/conversation?ticketId=ticket-1", "GET"],
     ["https://worker.test/api/payments/requests", "GET"],
     ["https://worker.test/api/orders/seller-tasks?orgId=org-1", "GET"],
@@ -133,7 +134,7 @@ test("support and payment-list routes are mounted but require verified Firebase 
     const response = await worker.fetch(new Request(url, {
       method,
       headers: { ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
-      ...(method === "POST" ? { body: JSON.stringify(url.includes("patron-task") ? { orderId:"order-1", idempotencyKey:"idem-1", assignedSellerUid:"seller-1", title:"Préparer la commande" } : url.includes("/api/orders/supplier/transition") ? { orderId:"order-2", transitionId:"transition-1", idempotencyKey:"idem-3", status:"supplier_accepted" } : url.includes("/api/orders/supplier") ? { orderId:"order-2", idempotencyKey:"idem-2", supplierName:"Fournisseur", lines:[{productId:"product-1",quantity:2,unitCost:1000}] } : url.includes("/api/organizations/store/create") ? { orgId:"org-1", name:"Deuxième magasin" } : url.includes("/api/migration/") ? { orgId:"org-1",storeId:"store-1",confirm:true } : url.includes("/api/debts/shared-payment") ? { orgId:"org-1",storeId:"store-1",debtId:"debt-1",paymentId:"pay-1",idempotencyKey:"idem-1",amount:100,method:"Espèces" } : { body: "Test", subject: "Aide", category: "Compte" }) } : {})
+      ...(method === "POST" ? { body: JSON.stringify(url.includes("/api/notifications/read") ? { notificationId:"notification-1" } : url.includes("patron-task") ? { orderId:"order-1", idempotencyKey:"idem-1", assignedSellerUid:"seller-1", title:"Préparer la commande" } : url.includes("/api/orders/supplier/transition") ? { orderId:"order-2", transitionId:"transition-1", idempotencyKey:"idem-3", status:"supplier_accepted" } : url.includes("/api/orders/supplier") ? { orderId:"order-2", idempotencyKey:"idem-2", supplierName:"Fournisseur", lines:[{productId:"product-1",quantity:2,unitCost:1000}] } : url.includes("/api/organizations/store/create") ? { orgId:"org-1", name:"Deuxième magasin" } : url.includes("/api/migration/") ? { orgId:"org-1",storeId:"store-1",confirm:true } : url.includes("/api/debts/shared-payment") ? { orgId:"org-1",storeId:"store-1",debtId:"debt-1",paymentId:"pay-1",idempotencyKey:"idem-1",amount:100,method:"Espèces" } : { body: "Test", subject: "Aide", category: "Compte" }) } : {})
     }), env);
     assert.equal(response.status, 401, url);
   }
