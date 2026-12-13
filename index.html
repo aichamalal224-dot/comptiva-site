@@ -325,6 +325,25 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
         var form=document.getElementById('authForm');
         if(!form||form.dataset.comptivaEarlyFeedback==='1')return;
         form.dataset.comptivaEarlyFeedback='1';
+        function showBootError(code){
+          var message=document.getElementById('authMessage');
+          if(!message)return;
+          message.hidden=false;
+          message.classList.remove('ok');
+          message.setAttribute('aria-live','assertive');
+          message.textContent='Le démarrage du module de connexion a rencontré une erreur. Actualisez COMPTIVA. Si le problème continue, communiquez la référence '+code+' à l’assistance.';
+        }
+        window.addEventListener('error',function(event){
+          window.__comptivaLoginBootError=event&&event.message?String(event.message):'javascript-error';
+          console.error('[COMPTIVA LOGIN BOOT]',window.__comptivaLoginBootError);
+          showBootError('LOGIN-JS-BOOT');
+        });
+        window.addEventListener('unhandledrejection',function(event){
+          var reason=event&&event.reason;
+          window.__comptivaLoginBootError=reason&&reason.message?String(reason.message):String(reason||'promise-rejection');
+          console.error('[COMPTIVA LOGIN BOOT PROMISE]',window.__comptivaLoginBootError);
+          showBootError('LOGIN-PROMISE-BOOT');
+        });
         form.addEventListener('submit',function(event){
           event.preventDefault();
           var email=document.getElementById('cloudEmail');
@@ -340,10 +359,17 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           message.textContent='Demande reçue. COMPTIVA prépare la connexion sécurisée…';
           message.classList.add('ok');
           window.setTimeout(function(){
-            if(!document.body.classList.contains('auth-ready') &&
-               message.textContent==='Demande reçue. COMPTIVA prépare la connexion sécurisée…'){
+            if(message.textContent==='Demande reçue. COMPTIVA prépare la connexion sécurisée…'){
               message.classList.remove('ok');
-              message.textContent='Le module de connexion ne répond pas. Actualisez COMPTIVA et réessayez. Si le problème continue, contactez l’assistance (réf. LOGIN-START).';
+              if(window.__comptivaLoginBootError){
+                showBootError('LOGIN-JS-BOOT');
+              }else if(form.dataset.comptivaSubmitBound!=='1'){
+                showBootError('LOGIN-HANDLER-MISSING');
+              }else if(window.krediSdkLoadError||window.krediAuthInitError){
+                showBootError('LOGIN-FIREBASE-SDK');
+              }else{
+                message.textContent='La connexion sécurisée n’a pas terminé son initialisation. Actualisez COMPTIVA et réessayez (réf. LOGIN-FIREBASE-START).';
+              }
             }
           },15000);
         },true);
