@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - test/cloudflare-firebase-foundation
   workflow_dispatch:
 
 jobs:
