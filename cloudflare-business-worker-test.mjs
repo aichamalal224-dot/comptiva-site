@@ -34,6 +34,7 @@ import { handleComptivaGetPatronDashboard } from "./cloudflare-patron-dashboard.
 import { handleComptivaCreateOrganizationStore } from "./cloudflare-organization-store-create.mjs";
 import { handleComptivaRecordSharedDebtPayment } from "./cloudflare-shared-debt-payment.mjs";
 import { processComptivaSubscriptionReminders } from "./cloudflare-subscription-reminders.mjs";
+import { handleComptivaMarkNotificationRead } from "./cloudflare-notifications.mjs";
 import { handleComptivaPreviewLegacyMigration, handleComptivaMigrateLegacyData } from "./cloudflare-legacy-migration.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
@@ -148,6 +149,7 @@ export default {
       ["/api/support/messages", handleComptivaSendSupportMessage],
       ["/api/support/tickets", handleComptivaGetSupportTickets],
       ["/api/support/conversation", handleComptivaGetSupportConversation],
+      ["/api/notifications/read", handleComptivaMarkNotificationRead],
       ["/api/payments/requests", handleComptivaGetMerchantPaymentRequests],
       ["/api/payments/config", handleComptivaPaymentConfig],
       ["/api/orders/seller-tasks", handleComptivaGetSellerPatronTasks],

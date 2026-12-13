@@ -16,7 +16,7 @@ on:
       - "package.json"
       - ".github/workflows/test-pwa.yml"
   pull_request:
-    branches: [main]
+    branches: [main, test/cloudflare-firebase-foundation]
     paths:
       - "index.html"
       - "manifest.webmanifest"

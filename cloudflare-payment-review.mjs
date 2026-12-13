@@ -197,6 +197,24 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
       });
 
+      const merchantUidForNotice = current.merchantUid;
+      if (safeId(merchantUidForNotice)) {
+        const notice = decision === "confirm_manual"
+          ? { event: "payment_verified", title: "Paiement vérifié", message: "Votre paiement a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours." }
+          : decision === "reject"
+            ? { event: "payment_rejected", title: "Demande de paiement refusée", message: "Votre demande de paiement a été refusée après vérification. Consultez le motif dans votre espace COMPTIVA." }
+            : { event: "payment_review_pending", title: "Vérification complémentaire", message: "Votre demande nécessite une vérification complémentaire. Votre abonnement n’est pas activé pour le moment." };
+        writes.push({
+          type: "create",
+          path: "userNotifications/" + merchantUidForNotice + "/items/payment_review_" + requestId,
+          fields: {
+            type: stringValue("payment"), event: stringValue(notice.event),
+            title: stringValue(notice.title), message: stringValue(notice.message),
+            status: stringValue("unread"), relatedId: stringValue(requestId)
+          },
+          transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
+        });
+      }
       await commitTransaction(env, transaction, writes);
       committed = true;
       return json({
