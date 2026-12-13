@@ -15,6 +15,8 @@ const serviceAccount = JSON.parse(serviceAccountJson);
 if (serviceAccount.project_id !== PROJECT || !String(serviceAccount.client_email || "").endsWith("@comptiva-test.iam.gserviceaccount.com")) {
   throw new Error("Le compte de service ne correspond pas à Firebase TEST.");
 }
+// Safe diagnostic: expose only the service-account email, never its private key.
+console.log("Compte de service Firebase TEST utilisé :", serviceAccount.client_email);
 const app = getApps()[0] || initializeApp({ credential: cert(serviceAccount), projectId: PROJECT });
 const db = getFirestore(app);
 const testWorkerEnv = {
@@ -132,6 +134,7 @@ async function cleanup() {
     await db.doc("merchantDirectory/" + uid).delete();
     await db.doc("merchantSubscriptions/" + uid).delete();
     await recursiveDelete("users/" + uid);
+    await recursiveDelete("userNotifications/" + uid).catch(() => {});
   }
   for (const token of createdAuthTokens) {
     const deleted = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), {
@@ -141,14 +144,15 @@ async function cleanup() {
     if (!deleted.ok) throw new Error("Suppression d'une identité Firebase TEST impossible (HTTP " + deleted.status + ").");
   }
   if (ownerUid) {
-    const [directory, subscription, organization, remainingRequests, remainingTickets] = await Promise.all([
+    const [directory, subscription, organization, remainingRequests, remainingTickets, remainingNotifications] = await Promise.all([
       db.doc("merchantDirectory/" + ownerUid).get(),
       db.doc("merchantSubscriptions/" + ownerUid).get(),
       db.doc("organizations/" + orgId).get(),
       db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get(),
-      db.collection("supportTickets").where("merchantUid", "==", ownerUid).get()
+      db.collection("supportTickets").where("merchantUid", "==", ownerUid).get(),
+      db.collection("userNotifications").doc(ownerUid).collection("items").get()
     ]);
-    if (directory.exists || subscription.exists || organization.exists || remainingRequests.size || remainingTickets.size) {
+    if (directory.exists || subscription.exists || organization.exists || remainingRequests.size || remainingTickets.size || remainingNotifications.size) {
       throw new Error("Vérification du nettoyage Firestore TEST échouée.");
     }
   }
@@ -666,7 +670,7 @@ try {
     assert(scheduledRun && typeof scheduledRun.then === "function", "Le déclencheur planifié n'a pas démarré le traitement.");
     const result = await scheduledRun;
     const notificationId = "subscription_expiring_7_" + expiry;
-    const notification = await db.doc("users/" + trialUid + "/notifications/" + notificationId).get();
+    const notification = await db.doc("userNotifications/" + trialUid + "/items/" + notificationId).get();
     assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
   });
   const passed = report.filter(x => x.result === "PASS").length;
@@ -674,5 +678,5 @@ try {
   console.log("BILAN TEST RÉEL : " + passed + " contrôles réussis ; 0 ignoré.");
 } finally {
   await cleanup();
-  console.log("NETTOYAGE TEST : identités Auth, organisation, magasins, produits, dettes, transferts, demandes de paiement, tickets et abonnements temporaires supprimés.");
+  console.log("NETTOYAGE TEST : identités Auth, organisation, magasins, produits, dettes, transferts, demandes de paiement, tickets, abonnements et notifications temporaires supprimés.");
 }
