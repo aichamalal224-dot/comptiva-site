@@ -52,7 +52,7 @@ test("Creator manual confirmation atomically activates subscription and audits p
     ok: true, status: "paid", paymentConfirmed: true, subscriptionActivated: true
   });
   const writes = getCommitted().writes;
-  assert.equal(writes.length, 3);
+  assert.equal(writes.length, 4);
   const subscription = writes.find(write => write.path === "merchantSubscriptions/merchant-1");
   assert.deepEqual(subscription.deleteFields, ["trialStart", "trialEnd"]);
   assert.equal(subscription.fields.paidUntil.timestampValue, "2027-01-06T10:00:00.000Z");
@@ -62,6 +62,10 @@ test("Creator manual confirmation atomically activates subscription and audits p
   assert.equal(paymentRequest.fields.paymentConfirmed.booleanValue, true);
   assert.equal(paymentRequest.fields.confirmationMode.stringValue, "manual_creator");
   assert.equal(writes.find(write => write.path === "creatorAuditLog/audit-1").fields.resultingStatus.stringValue, "paid");
+  const notification = writes.find(write => write.path === "userNotifications/merchant-1/items/payment_review_request-1");
+  assert.equal(notification.fields.event.stringValue, "payment_verified_subscription_activated");
+  assert.equal(notification.fields.status.stringValue, "unread");
+  assert.match(notification.fields.message.stringValue, /vérifié manuellement/);
 });
 
 test("Creator rejection does not activate a subscription", async () => {
@@ -71,8 +75,11 @@ test("Creator rejection does not activate a subscription", async () => {
   assert.deepEqual(await response.json(), {
     ok: true, status: "rejected", paymentConfirmed: false, subscriptionActivated: false
   });
-  assert.equal(getCommitted().writes.length, 2);
+  assert.equal(getCommitted().writes.length, 3);
   assert.equal(getCommitted().writes.some(write => write.path.startsWith("merchantSubscriptions/")), false);
+  const notification = getCommitted().writes.find(write => write.path === "userNotifications/merchant-1/items/payment_review_request-1");
+  assert.equal(notification.fields.event.stringValue, "payment_request_rejected");
+  assert.equal(notification.fields.status.stringValue, "unread");
 });
 
 test("non-Creator identity cannot review payment requests", async () => {
