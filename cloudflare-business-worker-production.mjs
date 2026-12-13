@@ -35,6 +35,7 @@ import { handleComptivaTransitionPatronTask } from "./cloudflare-patron-task-tra
 import { handleComptivaGetPatronDashboard } from "./cloudflare-patron-dashboard.mjs";
 import { handleComptivaCreateOrganizationStore } from "./cloudflare-organization-store-create.mjs";
 import { handleComptivaRecordSharedDebtPayment } from "./cloudflare-shared-debt-payment.mjs";
+import { handleComptivaMarkNotificationRead } from "./cloudflare-notifications.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -108,6 +109,7 @@ export default {
       ["/api/support/messages", handleComptivaSendSupportMessage],
       ["/api/support/tickets", handleComptivaGetSupportTickets],
       ["/api/support/conversation", handleComptivaGetSupportConversation],
+      ["/api/notifications/read", handleComptivaMarkNotificationRead],
       ["/api/payments/requests", handleComptivaGetMerchantPaymentRequests],
       ["/api/admin/subscriptions/activate-manual", handleComptivaManualSubscriptionActivation],
       ["/api/admin/subscriptions/status", handleComptivaSubscriptionStatus],
@@ -182,7 +184,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "production",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "manual-subscription-activation", "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "manual-subscription-activation", "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "notifications-read", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment"]
       }, 200, origin, allowedOrigin);
     }
 
