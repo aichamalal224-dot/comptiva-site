@@ -78,6 +78,11 @@ export function createComptivaSupportHandlers(deps={}) {
           },transforms:["createdAt","updatedAt","lastMessageAt"].map(fieldPath=>({fieldPath,setToServerValue:"REQUEST_TIME"}))},
           {type:"create",path:ticketPath+"/messages/"+messageId,fields:{
             authorUid:s(p.uid),authorRole:s("merchant"),body:s(message)
+          },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+          {type:"create",path:"userNotifications/"+CREATOR_UID+"/items/support_"+messageId,fields:{
+            type:s("support"),event:s("support_message_received"),title:s("Nouveau message commerçant"),
+            message:s("Un commerçant a envoyé un message au support COMPTIVA."),
+            status:s("unread"),relatedId:s(id),merchantUid:s(p.uid)
           },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
         ], {begin,commit,rollback});
         return json({ok:true,ticketId:id},201);
@@ -91,12 +96,21 @@ export function createComptivaSupportHandlers(deps={}) {
       if(!ticket) return json({error:"Demande introuvable."},404);
       if(!creator && ticket.merchantUid!==p.uid) return json({error:"Accès refusé."},403);
       const messageId=uuid(); if(!safeId(messageId)) return json({error:"Identifiant invalide."},500);
+      const recipientUid = creator ? ticket.merchantUid : CREATOR_UID;
+      if (!safeId(recipientUid)) return json({error:"Destinataire invalide."},409);
+      const notice = creator
+        ? {event:"support_reply_received",title:"Réponse du support COMPTIVA",message:"Le Créateur COMPTIVA a répondu à votre demande."}
+        : {event:"support_message_received",title:"Nouveau message commerçant",message:"Un commerçant a envoyé un message au support COMPTIVA."};
       await commit(env,tx,[
         {type:"create",path:ticketPath+"/messages/"+messageId,fields:{
           authorUid:s(p.uid),authorRole:s(creator?"creator":"merchant"),body:s(message)
         },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
         {type:"update",path:ticketPath,fields:{status:s(creator?"answered":"open")},updateMask:["status"],
-          transforms:["updatedAt","lastMessageAt"].map(fieldPath=>({fieldPath,setToServerValue:"REQUEST_TIME"}))}
+          transforms:["updatedAt","lastMessageAt"].map(fieldPath=>({fieldPath,setToServerValue:"REQUEST_TIME"}))},
+        {type:"create",path:"userNotifications/"+recipientUid+"/items/support_"+messageId,fields:{
+          type:s("support"),event:s(notice.event),title:s(notice.title),message:s(notice.message),
+          status:s("unread"),relatedId:s(ticketId),merchantUid:s(ticket.merchantUid)
+        },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
       ]);
       done=true;
       return json({ok:true,ticketId},200);
