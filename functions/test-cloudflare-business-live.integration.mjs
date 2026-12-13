@@ -15,6 +15,8 @@ const serviceAccount = JSON.parse(serviceAccountJson);
 if (serviceAccount.project_id !== PROJECT || !String(serviceAccount.client_email || "").endsWith("@comptiva-test.iam.gserviceaccount.com")) {
   throw new Error("Le compte de service ne correspond pas à Firebase TEST.");
 }
+// Safe diagnostic: expose only the service-account email, never its private key.
+console.log("Compte de service Firebase TEST utilisé :", serviceAccount.client_email);
 const app = getApps()[0] || initializeApp({ credential: cert(serviceAccount), projectId: PROJECT });
 const db = getFirestore(app);
 const testWorkerEnv = {
