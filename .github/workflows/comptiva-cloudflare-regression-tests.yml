@@ -1,0 +1,28 @@
+name: COMPTIVA Cloudflare regression tests
+
+on:
+  push:
+    branches:
+      - fix/support-production-fetch-diagnostics
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  cloudflare-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install test dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Run Cloudflare Worker regression tests
+        run: npm run test:cloudflare-worker
