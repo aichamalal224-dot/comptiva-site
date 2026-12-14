@@ -89,11 +89,25 @@ jobs:
             process.stdin.on("data", chunk => body += chunk);
             process.stdin.on("end", () => {
               const health = JSON.parse(body);
-              if (health.ok !== true || health.environment !== "production" ||
-                  !Array.isArray(health.enabledOperations) || health.enabledOperations.length !== 30) {
-                console.error("Production Worker health or operation count is invalid.");
+              const required = [
+                "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence",
+                "payment-request", "payment-config", "payment-review", "manual-subscription-activation",
+                "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list",
+                "support-send", "support-tickets", "support-conversation", "notifications-read",
+                "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order",
+                "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer",
+                "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard",
+                "create-organization-store", "record-shared-debt-payment"
+              ];
+              const actual = health.enabledOperations;
+              const validOperations = Array.isArray(actual) &&
+                actual.length === required.length &&
+                new Set(actual).size === actual.length &&
+                required.every(operation => actual.includes(operation));
+              if (health.ok !== true || health.environment !== "production" || !validOperations) {
+                console.error("Production Worker health or required operation set is invalid.");
                 process.exit(1);
               }
-              console.log("Production Worker verified:", health.enabledOperations.length, "HTTP operations; Firebase project isolated by deployment configuration.");
+              console.log("Production Worker verified:", actual.length, "required HTTP operations; Firebase project isolated by deployment configuration.");
             });
           '

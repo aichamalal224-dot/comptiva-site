@@ -130,14 +130,24 @@ export default {
     ]);
     const directHandler = directHandlers.get(url.pathname);
     if (directHandler) {
-      const handled = await directHandler(request, env);
-      const headers = new Headers(handled.headers);
-      if (origin && isAllowedProductionOrigin(origin, allowedOrigin)) {
-        headers.set("Access-Control-Allow-Origin", origin);
-        headers.set("Vary", "Origin");
+      try {
+        const handled = await directHandler(request, env);
+        const headers = new Headers(handled.headers);
+        if (origin && isAllowedProductionOrigin(origin, allowedOrigin)) {
+          headers.set("Access-Control-Allow-Origin", origin);
+          headers.set("Vary", "Origin");
+        }
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Cache-Control", "no-store");
+        return new Response(handled.body, { status: handled.status, statusText: handled.statusText, headers });
+      } catch (error) {
+        // Keep browser-readable CORS headers when Firestore or auth throws.
+        console.error("[COMPTIVA Worker] Direct API handler failed.", {
+          path: url.pathname,
+          name: error && error.name ? error.name : "Error"
+        });
+        return response({ error: "Service COMPTIVA temporairement indisponible." }, 500, origin, allowedOrigin);
       }
-      headers.set("X-Content-Type-Options", "nosniff");
-      return new Response(handled.body, { status: handled.status, statusText: handled.statusText, headers });
     }
     if (url.pathname === "/api/subscriptions/start-trial") {
       const trialResponse = await handleComptivaStartTrial(request, env);
