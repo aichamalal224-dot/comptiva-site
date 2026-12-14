@@ -88,6 +88,6 @@ test("Production Worker keeps CORS readable on a controlled Assistance authentic
   }), env);
   assert.equal(response.status, 401);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
-  assert.match(response.headers.get("Content-Type") || "", /application\/json/);
+  assert.ok((response.headers.get("Content-Type") || "").includes("application/json"));
   assert.match((await response.json()).error, /Authentification requise/);
 });
