@@ -69,7 +69,7 @@ export function createComptivaSupportHandlers(deps={}) {
   const rollback = deps.rollback || rollbackFirestoreTransaction;
 
   async function send(request, env) {
-    if (request.method !== "POST" || !envOk(env)) return json({error:"Service TEST indisponible."},503);
+    if (request.method !== "POST" || !envOk(env)) return json({error:"Service Assistance indisponible ou environnement Firebase incompatible."},503);
     let body; try { const raw=await request.text(); if(raw.length>5000) return json({error:"Demande trop volumineuse."},413); body=JSON.parse(raw); } catch (_) { return json({error:"Format invalide."},400); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some(k=>!["body","ticketId","subject","category"].includes(k))) return json({error:"Informations invalides."},400);
@@ -83,7 +83,9 @@ export function createComptivaSupportHandlers(deps={}) {
       const subject=typeof body.subject==="string"?body.subject.trim():"";
       const category=typeof body.category==="string"?body.category.trim():"";
       if (!subject || subject.length>120 || !category || category.length>80) return json({error:"Titre ou catégorie invalide."},400);
-      const directory=await read(env,"merchantDirectory/"+p.uid);
+      let directory;
+      try { directory=await read(env,"merchantDirectory/"+p.uid); }
+      catch (_) { return json({error:"Vérification du compte commerçant temporairement indisponible."},503); }
       if (!directory || directory.uid!==p.uid) return json({error:"Compte commerçant introuvable."},403);
       const id=uuid(), messageId=uuid();
       if(!safeId(id)||!safeId(messageId)) return json({error:"Identifiant invalide."},500);
@@ -132,11 +134,13 @@ export function createComptivaSupportHandlers(deps={}) {
   }
 
   async function tickets(request,env) {
-    if(request.method!=="GET" || !envOk(env)) return json({error:"Service TEST indisponible."},503);
+    if(request.method!=="GET" || !envOk(env)) return json({error:"Service Assistance indisponible ou environnement Firebase incompatible."},503);
     let p; try{p=await auth(request,env);}catch(_){return json({error:"Authentification requise."},401);}
     const creator=isCreator(p);
     if(!creator) {
-      const directory=await read(env,"merchantDirectory/"+p.uid);
+      let directory;
+      try { directory=await read(env,"merchantDirectory/"+p.uid); }
+      catch (_) { return json({error:"Vérification du compte commerçant temporairement indisponible."},503); }
       if(!directory || directory.uid!==p.uid) return json({error:"Compte commerçant introuvable."},403);
     }
     try {
@@ -159,7 +163,7 @@ export function createComptivaSupportHandlers(deps={}) {
   }
 
   async function conversation(request,env) {
-    if(request.method!=="GET" || !envOk(env)) return json({error:"Service TEST indisponible."},503);
+    if(request.method!=="GET" || !envOk(env)) return json({error:"Service Assistance indisponible ou environnement Firebase incompatible."},503);
     const id=new URL(request.url).searchParams.get("ticketId");
     if(!safeId(id)) return json({error:"Identifiant de demande invalide."},400);
     let p; try{p=await auth(request,env);}catch(_){return json({error:"Authentification requise."},401);}
@@ -184,7 +188,7 @@ export function createComptivaPaymentRequestListHandler(deps={}) {
   const read=deps.readDocument||(async(env,path)=>decode(await firestoreDocumentRequest(env,path,{method:"GET"})));
   const query=deps.query||firestoreCollectionQuery;
   return async function handle(request,env) {
-    if(request.method!=="GET" || !envOk(env)) return json({error:"Service TEST indisponible."},503);
+    if(request.method!=="GET" || !envOk(env)) return json({error:"Service Assistance indisponible ou environnement Firebase incompatible."},503);
     let p; try{p=await auth(request,env);}catch(_){return json({error:"Authentification requise."},401);}
     const creator=isCreator(p);
     if(!creator) {
