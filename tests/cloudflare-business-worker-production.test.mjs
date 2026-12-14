@@ -53,3 +53,42 @@ test("Production Worker fails closed when service account or cursor secret is mi
   });
   assert.equal(shortCursor.status, 503);
 });
+
+
+test("Production Worker answers the published site's CORS preflight for Assistance", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/support/messages", {
+    method: "OPTIONS",
+    headers: {
+      Origin: origin,
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "authorization,content-type"
+    }
+  }), env);
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+  assert.match(response.headers.get("Access-Control-Allow-Methods") || "", /POST/);
+  assert.match(response.headers.get("Access-Control-Allow-Headers") || "", /Authorization/i);
+});
+
+test("Production Worker rejects Assistance preflight from a TEST preview origin", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/support/messages", {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://preview.comptiva-frontend-test.pages.dev",
+      "Access-Control-Request-Method": "POST"
+    }
+  }), env);
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
+});
+
+test("Production Worker keeps CORS readable on a controlled Assistance authentication error", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/support/tickets", {
+    method: "GET",
+    headers: { Origin: origin }
+  }), env);
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+  assert.match(response.headers.get("Content-Type") || "", /application\\/json/);
+  assert.match((await response.json()).error, /Authentification requise/);
+});
