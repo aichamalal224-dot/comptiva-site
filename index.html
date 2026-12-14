@@ -865,13 +865,30 @@ async function comptivaSupportRequest(path,options={}){
  const service=comptivaPaymentService();
  if(!service)throw new Error('Service COMPTIVA indisponible sur cette adresse.');
  if(!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion requise.');
- const token=await krediUser.getIdToken();
+ let token;
+ try{
+  token=await krediUser.getIdToken();
+  if(!token)throw new Error('Jeton de connexion absent.');
+ }catch(error){
+  console.error('[COMPTIVA Assistance] Échec de préparation de l’authentification Firebase.',error);
+  throw new Error('Connexion sécurisée indisponible. Vérifiez votre connexion puis reconnectez-vous si le problème persiste.');
+ }
  const method=options.method||'GET';
  const headers={Authorization:'Bearer '+token};
  const init={method,mode:'cors',credentials:'omit',cache:'no-store',headers};
  if(options.body!==undefined){headers['Content-Type']='application/json';init.body=JSON.stringify(options.body)}
- const response=await fetch(service.baseUrl+path,init);
- const result=await response.json().catch(()=>({}));
+ let response;
+ try{
+  response=await fetch(service.baseUrl+path,init);
+ }catch(error){
+  console.error('[COMPTIVA Assistance] Impossible de joindre le service distant.',{path,environment:service.environment,error});
+  throw new Error('Le service Assistance est temporairement injoignable. Votre demande n’a pas été confirmée. Réessayez plus tard.');
+ }
+ let result;
+ try{result=await response.json()}catch(error){
+  console.error('[COMPTIVA Assistance] Réponse du service illisible.',{path,status:response.status,error});
+  throw new Error('Le service Assistance a renvoyé une réponse invalide. Réessayez plus tard.');
+ }
  if(!response.ok||result.ok!==true)throw new Error(result.error||('HTTP '+response.status));
  return result;
 }
