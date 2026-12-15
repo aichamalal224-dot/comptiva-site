@@ -140,13 +140,23 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
           !['Orange Money', 'MTN MoMo'].includes(current.method)) {
         fail('failed-precondition', 'Seuls les paiements Orange Money ou MTN MoMo de 75 000 GNF peuvent être activés.');
       }
+      const reference = typeof current.reference === 'string' ? current.reference.trim() : '';
+      if (!reference) fail('failed-precondition', 'Référence de paiement absente : confirmation impossible.');
+      const referenceHash = crypto.createHash('sha256')
+        .update(reference.toLocaleLowerCase('en-US')).digest('hex');
       const directoryRef = db.collection('merchantDirectory').doc(merchantUid);
       const subscriptionRef = db.collection('merchantSubscriptions').doc(merchantUid);
-      const [directorySnap, subscriptionSnap] = await Promise.all([
-        tx.get(directoryRef), tx.get(subscriptionRef)
+      // Réservation globale et atomique de la référence : une même transaction
+      // ne peut pas être confirmée pour deux commerçants différents.
+      const manualPaymentRef = db.collection('creatorManualPaymentRefs').doc(referenceHash);
+      const [directorySnap, subscriptionSnap, paymentReferenceSnap] = await Promise.all([
+        tx.get(directoryRef), tx.get(subscriptionRef), tx.get(manualPaymentRef)
       ]);
       if (!directorySnap.exists || (directorySnap.data() || {}).uid !== merchantUid) {
         fail('failed-precondition', 'Le compte commerçant associé est introuvable.');
+      }
+      if (paymentReferenceSnap.exists) {
+        fail('already-exists', 'Cette référence de paiement a déjà été utilisée. Vérifiez l’historique avant toute nouvelle confirmation.');
       }
       const subscription = subscriptionSnap.exists ? (subscriptionSnap.data() || {}) : {};
       if (subscriptionSnap.exists && subscription.uid !== merchantUid) {
@@ -181,6 +191,16 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
           createdAt: FieldValue.serverTimestamp()
         });
       }
+      tx.create(manualPaymentRef, {
+        merchantUid,
+        reference,
+        paymentMethod: current.method,
+        paymentAmount: current.amount,
+        paymentCurrency: current.currency,
+        requestId,
+        actorUid: uid,
+        createdAt: FieldValue.serverTimestamp()
+      });
       tx.update(requestRef, {
         status: 'paid',
         paymentConfirmed: true,
