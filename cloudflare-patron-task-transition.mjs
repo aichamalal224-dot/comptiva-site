@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Transition a patron task in the isolated TEST Worker.
  * Enforces the same owner cancellation / assigned-seller state machine as Firebase.
@@ -14,7 +15,7 @@ export function createComptivaPatronTaskTransitionHandler(deps={}) {
  const begin=deps.begin||beginFirestoreTransaction,getTx=deps.getTx||getFirestoreDocumentInTransaction;
  const commit=deps.commit||commitFirestoreTransaction,rollback=deps.rollback||rollbackFirestoreTransaction;
  return async function handle(request,env){
-  if(request.method!=="POST"||!env||env.COMPTIVA_ENVIRONMENT!=="test"||env.FIREBASE_PROJECT_ID!=="comptiva-test")return json({error:"Service TEST indisponible."},503);
+  if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
   const url=new URL(request.url),orgId=url.searchParams.get("orgId");let b;
   try{const raw=await request.text();if(raw.length>5000)return json({error:"Demande trop volumineuse."},413);b=JSON.parse(raw);}catch(_){return json({error:"Format invalide."},400);}
   if(!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).some(k=>!["orderId","transitionId","idempotencyKey","status","reason"].includes(k)))return json({error:"Transition de commande invalide."},400);
