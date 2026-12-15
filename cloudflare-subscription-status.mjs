@@ -10,7 +10,7 @@ import {
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
-import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
@@ -40,7 +40,7 @@ export function createComptivaSubscriptionStatusHandler(deps={}){
  const uuid=deps.uuid||(()=>crypto.randomUUID());
  return async function handle(request,env){
   if(request.method!=="POST")return json({error:"Méthode non autorisée."},405);
-  if(!isComptivaFirebaseEnvironment(env))return json({error:"Service d’abonnement indisponible pour cet environnement."},503);
+  if(!isSupportedComptivaEnvironment(env))return json({error:"Service d’abonnement indisponible pour cet environnement."},503);
   let body;
   try{const raw=await request.text();if(raw.length>2048)return json({error:"Demande trop volumineuse."},413);body=JSON.parse(raw)}catch(_){return json({error:"Format de demande invalide."},400)}
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).some(k=>!["merchantUid","action","note"].includes(k))||!safeId(body.merchantUid)||!["suspend","resume"].includes(body.action)||typeof body.note!=="string"||!body.note.trim()||body.note.trim().length>500)return json({error:"Commerçant, action et motif obligatoire requis."},400);
