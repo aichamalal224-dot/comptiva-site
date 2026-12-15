@@ -9,7 +9,7 @@ import {
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
-import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
@@ -23,7 +23,7 @@ const decode = doc => doc && doc.fields ? decodeFields(doc.fields) : null;
 const isCreator = p => !!p && !!p.claims && p.claims.sub === p.uid &&
   (p.uid === CREATOR_UID || (p.claims.email_verified === true &&
    String(p.claims.email || "").trim().toLowerCase() === CREATOR_EMAIL));
-const envOk = isComptivaFirebaseEnvironment;
+const envOk = isSupportedComptivaEnvironment;
 
 function supportNotificationWrite({recipientUid, messageId, ticketId, event, title, message}) {
   const notificationId = "support_" + messageId;
@@ -84,8 +84,24 @@ export function createComptivaSupportHandlers(deps={}) {
       const category=typeof body.category==="string"?body.category.trim():"";
       if (!subject || subject.length>120 || !category || category.length>80) return json({error:"Titre ou catégorie invalide."},400);
       let directory;
-      try { directory=await read(env,"merchantDirectory/"+p.uid); }
-      catch (_) { return json({error:"Vérification du compte commerçant temporairement indisponible."},503); }
+      try {
+        directory=await read(env,"merchantDirectory/"+p.uid);
+      } catch (error) {
+        // A missing directory entry is an account-provisioning problem, not a
+        // Firestore outage. Keep operational diagnostics free of merchant data.
+        if (error && error.status === 404) {
+          directory = null;
+        } else {
+          console.error("COMPTIVA_SUPPORT_DIRECTORY_READ_FAILED", JSON.stringify({
+            environment: env.COMPTIVA_ENVIRONMENT,
+            projectId: env.FIREBASE_PROJECT_ID,
+            errorName: error && error.name || "Error",
+            firestoreStatus: Number.isInteger(error && error.status) ? error.status : null,
+            firestoreCode: typeof (error && error.code) === "string" ? error.code : "UNKNOWN"
+          }));
+          return json({error:"Vérification du compte commerçant temporairement indisponible."},503);
+        }
+      }
       if (!directory || directory.uid!==p.uid) return json({error:"Compte commerçant introuvable."},403);
       const id=uuid(), messageId=uuid();
       if(!safeId(id)||!safeId(messageId)) return json({error:"Identifiant invalide."},500);

@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Record a sale in the isolated TEST Worker.
  * Preserves Firebase sale semantics: atomic stock deduction, sale ledger,
@@ -17,7 +18,7 @@ export function createComptivaRecordSaleHandler(deps={}) {
  const begin=deps.begin||beginFirestoreTransaction,getTx=deps.getTx||getFirestoreDocumentInTransaction;
  const commit=deps.commit||commitFirestoreTransaction,rollback=deps.rollback||rollbackFirestoreTransaction;
  return async function handle(request,env){
-  if(request.method!=="POST"||!env||env.COMPTIVA_ENVIRONMENT!=="test"||env.FIREBASE_PROJECT_ID!=="comptiva-test")return json({error:"Service TEST indisponible."},503);
+  if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
   const url=new URL(request.url),orgId=url.searchParams.get("orgId"),storeId=url.searchParams.get("storeId");
   let b;try{const raw=await request.text();if(raw.length>9000)return json({error:"Demande trop volumineuse."},413);b=JSON.parse(raw);}catch(_){return json({error:"Format invalide."},400);}
   const allowed=["saleId","idempotencyKey","productId","quantity","method","cashAmount","mobileAmount","clientName","clientPhone"];

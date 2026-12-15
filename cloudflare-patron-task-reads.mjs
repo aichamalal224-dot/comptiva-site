@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Seller view of active patron tasks on the isolated COMPTIVA TEST Worker.
  * Mirrors getSellerPatronTasks: validates membership, every assigned active
@@ -20,7 +21,7 @@ const decode = doc => doc && doc.fields ? decodeFields(doc.fields) : null;
 const isCreator = p => !!p && !!p.claims && p.claims.sub === p.uid &&
   (p.uid === CREATOR_UID || (p.claims.email_verified === true &&
    String(p.claims.email || "").trim().toLowerCase() === CREATOR_EMAIL));
-const envOk = env => env && env.COMPTIVA_ENVIRONMENT === "test" && env.FIREBASE_PROJECT_ID === "comptiva-test";
+const envOk = isSupportedComptivaEnvironment;
 const activeAt = (sub, now) =>
   (sub.status === "trial" && Number.isFinite(sub.trialEnd) && sub.trialEnd > now) ||
   (["active","paid"].includes(sub.status) && Number.isFinite(sub.paidUntil) && sub.paidUntil > now);

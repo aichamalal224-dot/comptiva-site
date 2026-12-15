@@ -10,7 +10,7 @@ import {
   firestoreDocumentRequest
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
-import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const PROVIDERS = Object.freeze({"Orange Money":["COMPTIVA_ORANGE_MONEY_NUMBER","COMPTIVA_ORANGE_MONEY_NAME"],"MTN MoMo":["COMPTIVA_MTN_MONEY_NUMBER","COMPTIVA_MTN_MONEY_NAME"]});
@@ -59,7 +59,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
 
   return async function handle(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
-    if (!isComptivaFirebaseEnvironment(env)) {
+    if (!isSupportedComptivaEnvironment(env)) {
       return json({ error: "Service de paiement indisponible pour cet environnement." }, 503);
     }
 

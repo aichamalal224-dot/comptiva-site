@@ -3,7 +3,7 @@
  * Only beneficiary labels and receiving numbers are returned; provider secrets,
  * credentials and payment confirmation data are never exposed here.
  */
-import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const PROVIDERS = Object.freeze([
   { id: "orange_money", method: "Orange Money", numberKey: "COMPTIVA_ORANGE_MONEY_NUMBER", nameKey: "COMPTIVA_ORANGE_MONEY_NAME" },
@@ -26,7 +26,7 @@ export function createComptivaPaymentConfigHandler() {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
       });
     }
-    if (!isComptivaFirebaseEnvironment(env)) {
+    if (!isSupportedComptivaEnvironment(env)) {
       return new Response(JSON.stringify({ error: "Configuration de paiement indisponible pour cet environnement." }), {
         status: 503,
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }

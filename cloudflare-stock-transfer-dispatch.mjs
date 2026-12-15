@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Dispatch an existing stock transfer in the isolated TEST Worker.
  * Mirrors Firebase dispatchStockTransfer: owner-only, atomic stock deduction,
@@ -22,7 +23,7 @@ export function createComptivaStockTransferDispatchHandler(deps={}) {
  const begin=deps.begin||beginFirestoreTransaction,getTx=deps.getTx||getFirestoreDocumentInTransaction;
  const commit=deps.commit||commitFirestoreTransaction,rollback=deps.rollback||rollbackFirestoreTransaction;
  return async function handle(request,env) {
-  if(request.method!=="POST"||!env||env.COMPTIVA_ENVIRONMENT!=="test"||env.FIREBASE_PROJECT_ID!=="comptiva-test")return json({error:"Service TEST indisponible."},503);
+  if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
   const url=new URL(request.url),orgId=url.searchParams.get("orgId"),fromStoreId=url.searchParams.get("fromStoreId");
   let body;try{const raw=await request.text();if(raw.length>4000)return json({error:"Demande trop volumineuse."},413);body=JSON.parse(raw);}catch(_){return json({error:"Format invalide."},400);}
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).some(k=>!["transferId","idempotencyKey"].includes(k)))return json({error:"Référence de transfert invalide."},400);

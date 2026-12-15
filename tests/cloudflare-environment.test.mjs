@@ -1,17 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isComptivaFirebaseEnvironment } from "../cloudflare-environment.mjs";
+import { isSupportedComptivaEnvironment } from "../cloudflare-environment.mjs";
 
-test("COMPTIVA TEST environment accepts only the TEST Firebase project", () => {
-  assert.equal(isComptivaFirebaseEnvironment({COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"}),true);
-  assert.equal(isComptivaFirebaseEnvironment({COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-6c3cb"}),false);
+test("accepts only the exact TEST and Production Firebase project pairings", () => {
+  assert.equal(isSupportedComptivaEnvironment({ COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" }), true);
+  assert.equal(isSupportedComptivaEnvironment({ COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-6c3cb" }), true);
 });
-test("COMPTIVA Production environment accepts only the Production Firebase project", () => {
-  assert.equal(isComptivaFirebaseEnvironment({COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva-6c3cb"}),true);
-  assert.equal(isComptivaFirebaseEnvironment({COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva-test"}),false);
-});
-test("unknown, missing and malformed environments fail closed", () => {
-  for (const env of [null,undefined,{}, {COMPTIVA_ENVIRONMENT:"staging",FIREBASE_PROJECT_ID:"comptiva-test"}, {COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"other-project"}]) {
-    assert.equal(isComptivaFirebaseEnvironment(env),false);
-  }
+
+test("rejects crossed, unknown, missing and malformed environment configurations", () => {
+  const invalid = [
+    null, undefined, {},
+    { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-6c3cb" },
+    { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-test" },
+    { COMPTIVA_ENVIRONMENT: "staging", FIREBASE_PROJECT_ID: "comptiva-test" },
+    { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva" }
+  ];
+  for (const env of invalid) assert.equal(isSupportedComptivaEnvironment(env), false);
 });

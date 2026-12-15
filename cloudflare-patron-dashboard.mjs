@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 import { authenticateFirebaseRequest,firestoreDocumentRequest,firestoreCollectionQuery } from "./cloudflare-firebase.mjs";
 import { decodeFields, isComptivaCreatorPrincipal } from "./cloudflare-authorization.mjs";
 const safeId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -15,7 +16,7 @@ export function createComptivaPatronDashboardHandler(deps={}) {
  async function paged(e,p,limit=1000){const all=[];let token;while(all.length<limit){const page=await query(e,p,{limit:Math.min(100,limit-all.length),pagination:true,...(token?{pageToken:token}:{})});all.push(...page);token=page.nextPageToken;if(!token)break;}return{docs:all.slice(0,limit),truncated:all.length>=limit&&!!token};}
  async function allRows(e,p){const all=[];let token=null;do{const page=await query(e,p,{limit:100,pagination:true,...(token?{pageToken:token}:{})});if(!Array.isArray(page))throw new Error("Historique de transitions Firestore invalide.");all.push(...page);token=page.nextPageToken||null;}while(token);return all;}
  return async function handle(request,env){
-  if(request.method!=="GET"||env?.COMPTIVA_ENVIRONMENT!=="test"||env?.FIREBASE_PROJECT_ID!=="comptiva-test")return json({error:"Service TEST indisponible."},503);
+  if(request.method!=="GET"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
   const url=new URL(request.url),orgId=url.searchParams.get("orgId");if(!safeId(orgId))return json({error:"Organisation invalide."},400);
   let principal;try{principal=await auth(request,env.FIREBASE_PROJECT_ID);}catch(_){return json({error:"Authentification requise."},401);}
   const uid=principal?.uid;if(!safeId(uid)||principal?.claims?.sub!==uid)return json({error:"Authentification requise."},401);
