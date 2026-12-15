@@ -19,6 +19,14 @@ const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: { "Content-Type":"application/json; charset=utf-8", "Cache-Control":"no-store" }
 });
 const decode = doc => doc && doc.fields ? decodeFields(doc.fields) : null;
+async function merchantDirectoryState(read, env, uid) {
+  try {
+    const directory = await read(env, "merchantDirectory/" + uid);
+    return directory && directory.uid === uid ? { state: "verified", directory } : { state: "missing" };
+  } catch (error) {
+    return error && error.status === 404 ? { state: "missing" } : { state: "unavailable" };
+  }
+}
 const isCreator = p => !!p && !!p.claims && p.claims.sub === p.uid &&
   (p.uid === CREATOR_UID || (p.claims.email_verified === true &&
    String(p.claims.email || "").trim().toLowerCase() === CREATOR_EMAIL));
@@ -65,8 +73,10 @@ export function createComptivaSupportHandlers(deps={}) {
       const subject=typeof body.subject==="string"?body.subject.trim():"";
       const category=typeof body.category==="string"?body.category.trim():"";
       if (!subject || subject.length>120 || !category || category.length>80) return json({error:"Titre ou catégorie invalide."},400);
-      const directory=await read(env,"merchantDirectory/"+p.uid);
-      if (!directory || directory.uid!==p.uid) return json({error:"Compte commerçant introuvable."},403);
+      const directoryState=await merchantDirectoryState(read,env,p.uid);
+      if (directoryState.state==="unavailable") return json({error:"Vérification du compte commerçant temporairement indisponible."},503);
+      if (directoryState.state==="missing") return json({error:"Compte commerçant introuvable."},403);
+      const directory=directoryState.directory;
       const id=uuid(), messageId=uuid();
       if(!safeId(id)||!safeId(messageId)) return json({error:"Identifiant invalide."},500);
       const ticketPath="supportTickets/"+id;
@@ -123,8 +133,9 @@ export function createComptivaSupportHandlers(deps={}) {
     let p; try{p=await auth(request,env);}catch(_){return json({error:"Authentification requise."},401);}
     const creator=isCreator(p);
     if(!creator) {
-      const directory=await read(env,"merchantDirectory/"+p.uid);
-      if(!directory || directory.uid!==p.uid) return json({error:"Compte commerçant introuvable."},403);
+      const directoryState=await merchantDirectoryState(read,env,p.uid);
+      if (directoryState.state==="unavailable") return json({error:"Vérification du compte commerçant temporairement indisponible."},503);
+      if (directoryState.state==="missing") return json({error:"Compte commerçant introuvable."},403);
     }
     try {
       const docs=await query(env,"supportTickets",{
@@ -175,8 +186,9 @@ export function createComptivaPaymentRequestListHandler(deps={}) {
     let p; try{p=await auth(request,env);}catch(_){return json({error:"Authentification requise."},401);}
     const creator=isCreator(p);
     if(!creator) {
-      const directory=await read(env,"merchantDirectory/"+p.uid);
-      if(!directory || directory.uid!==p.uid) return json({error:"Compte commerçant introuvable."},403);
+      const directoryState=await merchantDirectoryState(read,env,p.uid);
+      if (directoryState.state==="unavailable") return json({error:"Vérification du compte commerçant temporairement indisponible."},503);
+      if (directoryState.state==="missing") return json({error:"Compte commerçant introuvable."},403);
     }
     try {
       const docs=await query(env,"merchantPaymentRequests",{

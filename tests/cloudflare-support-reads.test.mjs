@@ -124,3 +124,19 @@ test("réponse Créateur notifie uniquement le commerçant destinataire",async()
  assert.equal(notice.fields.relatedId.stringValue,"ticket-1");
  assert.equal(committed.some(write=>write.path.startsWith("userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/")),false);
 });
+
+test("new support ticket returns 403 only when merchant directory document is absent",async()=>{
+ const handlers=createComptivaSupportHandlers({authenticate:async()=>principal,readDocument:async()=>null});
+ const response=await handlers.send(post("https://worker.test/api/support/messages",{subject:"Stock",category:"Assistance",body:"Besoin d'aide"}),env);
+ assert.equal(response.status,403);
+ assert.deepEqual(await response.json(),{error:"Compte commerçant introuvable."});
+});
+test("new support ticket returns 503 when merchant directory verification fails operationally",async()=>{
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>principal,
+  readDocument:async()=>{const error=new Error("Firestore unavailable");error.status=503;error.code="UNAVAILABLE";throw error;}
+ });
+ const response=await handlers.send(post("https://worker.test/api/support/messages",{subject:"Stock",category:"Assistance",body:"Besoin d'aide"}),env);
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{error:"Vérification du compte commerçant temporairement indisponible."});
+});
