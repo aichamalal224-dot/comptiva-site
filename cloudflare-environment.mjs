@@ -9,3 +9,14 @@ export function isSupportedComptivaEnvironment(env) {
     (env.COMPTIVA_ENVIRONMENT === "production" && env.FIREBASE_PROJECT_ID === "comptiva-6c3cb")
   );
 }
+
+/**
+ * Legacy Firebase payment, subscription and support handlers remain TEST-only.
+ * Production access is opt-in only for the business handlers using the
+ * broader isSupportedComptivaEnvironment validator.
+ */
+export function isComptivaFirebaseEnvironment(env) {
+  return !!env && typeof env === "object" &&
+    env.COMPTIVA_ENVIRONMENT === "test" &&
+    env.FIREBASE_PROJECT_ID === "comptiva-test";
+}
