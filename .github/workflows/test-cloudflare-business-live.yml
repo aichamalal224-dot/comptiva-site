@@ -24,9 +24,24 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24.12.0'
-      - name: Install Firebase Admin SDK
-        working-directory: functions
-        run: npm install --no-audit --no-fund
+      - name: Install isolated Firebase TEST dependencies
+        run: |
+          set -euo pipefail
+          TEST_DEPS_DIR="$RUNNER_TEMP/comptiva-firebase-test-deps"
+          mkdir -p "$TEST_DEPS_DIR"
+          cat > "$TEST_DEPS_DIR/package.json" <<'JSON'
+          {
+            "private": true,
+            "dependencies": {
+              "firebase-admin": "^14.5.1",
+              "firebase-functions": "^7.4.0",
+              "@google-cloud/firestore": "^9.1.0"
+            }
+          }
+          JSON
+          npm install --prefix "$TEST_DEPS_DIR" --no-audit --no-fund
+          ln -s "$TEST_DEPS_DIR/node_modules" "$GITHUB_WORKSPACE/functions/node_modules"
+          node --version
       - name: Verify isolated TEST Worker health
         env:
           WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
