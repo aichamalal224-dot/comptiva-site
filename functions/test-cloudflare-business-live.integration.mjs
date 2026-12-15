@@ -49,6 +49,7 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
 const report = [];
 let ownerToken, sellerToken, trialToken;
 let paymentRequestId = "";
+let creatorNotificationPath = "";
 
 async function createIdentity(label) {
   const identityEmail = "comptiva-test-" + runId + "-" + label + "@example.com";
@@ -122,6 +123,7 @@ async function recursiveDelete(path) {
   await db.recursiveDelete(db.doc(path));
 }
 async function cleanup() {
+  if (creatorNotificationPath) await db.doc(creatorNotificationPath).delete().catch(() => {});
   const support = await db.collection("supportTickets").where("merchantUid", "==", ownerUid).get().catch(() => null);
   if (support) for (const doc of support.docs) await db.recursiveDelete(doc.ref);
   const paymentRequests = await db.collection("merchantPaymentRequests").where("merchantUid", "==", ownerUid).get().catch(() => null);
@@ -390,16 +392,61 @@ try {
     assert(r.status === 200 && r.data.requests?.some(x => x.merchantUid === ownerUid), "Liste de demandes incorrecte (HTTP " + r.status + ").");
   });
   let ticketId = "";
-  await check("support — création du ticket et premier message", async () => {
+  let merchantNotificationId = "";
+  await check("support — création du ticket et notification réelle au Créateur", async () => {
     const r = await call("/api/support/messages", ownerToken, "POST", {
       subject: "Vérification intégration TEST", category: "integration-test",
       body: "Message temporaire automatisé " + runId
     });
     assert(r.status === 201 && r.data.ticketId, "Ticket support non créé (HTTP " + r.status + ").");
     ticketId = r.data.ticketId;
-    const ticket = await db.doc("supportTickets/" + ticketId).get();
-    const messages = await db.collection("supportTickets/" + ticketId + "/messages").get();
+    const [ticket, messages] = await Promise.all([
+      db.doc("supportTickets/" + ticketId).get(),
+      db.collection("supportTickets/" + ticketId + "/messages").get()
+    ]);
     assert(ticket.exists && ticket.data().merchantUid === ownerUid && messages.size === 1, "Ticket/message non confirmé dans Firestore.");
+    const firstMessageId = messages.docs[0].id;
+    creatorNotificationPath = "userNotifications/" + creatorUid + "/items/support_" + firstMessageId;
+    const notice = await db.doc(creatorNotificationPath).get();
+    assert(notice.exists && notice.data().event === "support_message_received" &&
+      notice.data().relatedId === ticketId && notice.data().merchantUid === ownerUid &&
+      notice.data().status === "unread",
+      "La notification du nouveau ticket n'est pas persistée pour le Créateur.");
+  });
+  await check("support — réponse du Créateur et notification réelle au commerçant", async () => {
+    const reply = await call("/api/support/messages", creatorToken, "POST", {
+      ticketId, body: "Réponse temporaire du Créateur " + runId
+    });
+    assert(reply.status === 200 && reply.data.ok === true, "Réponse du Créateur refusée (HTTP " + reply.status + ").");
+    const messages = await db.collection("supportTickets/" + ticketId + "/messages")
+      .where("authorRole", "==", "creator").get();
+    assert(messages.size === 1, "Message de réponse du Créateur absent ou dupliqué.");
+    merchantNotificationId = "support_" + messages.docs[0].id;
+    const notice = await db.doc("userNotifications/" + ownerUid + "/items/" + merchantNotificationId).get();
+    assert(notice.exists && notice.data().event === "support_reply_received" &&
+      notice.data().relatedId === ticketId && notice.data().merchantUid === ownerUid &&
+      notice.data().status === "unread",
+      "La notification de réponse n'est pas persistée pour le commerçant destinataire.");
+  });
+  await check("notifications — lecture sécurisée, refus inter-compte et marquage comme lu", async () => {
+    const forgedRead = await call("/api/notifications/read", ownerToken, "POST", {
+      notificationId: creatorNotificationPath.split("/").pop()
+    });
+    assert(forgedRead.status === 404, "Un commerçant a pu cibler la notification privée du Créateur.");
+    const creatorRead = await call("/api/notifications/read", creatorToken, "POST", {
+      notificationId: creatorNotificationPath.split("/").pop()
+    });
+    assert(creatorRead.status === 200 && creatorRead.data.ok === true, "Le Créateur ne peut pas marquer sa notification comme lue.");
+    const merchantRead = await call("/api/notifications/read", ownerToken, "POST", {
+      notificationId: merchantNotificationId
+    });
+    assert(merchantRead.status === 200 && merchantRead.data.ok === true, "Le commerçant ne peut pas marquer sa notification comme lue.");
+    const [creatorNotice, merchantNotice] = await Promise.all([
+      db.doc(creatorNotificationPath).get(),
+      db.doc("userNotifications/" + ownerUid + "/items/" + merchantNotificationId).get()
+    ]);
+    assert(creatorNotice.data().status === "read" && merchantNotice.data().status === "read",
+      "Le statut lu des notifications n'est pas confirmé dans Firestore.");
   });
   await check("support — liste des tickets du propriétaire", async () => {
     const list = await call("/api/support/tickets", ownerToken);
