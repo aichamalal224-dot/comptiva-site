@@ -10,7 +10,7 @@ import {
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
-import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
@@ -52,7 +52,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
 
   return async function handle(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
-    if (!isComptivaFirebaseEnvironment(env)) {
+    if (!isSupportedComptivaEnvironment(env)) {
       return json({ error: "Service de validation indisponible pour cet environnement." }, 503);
     }
     let body;

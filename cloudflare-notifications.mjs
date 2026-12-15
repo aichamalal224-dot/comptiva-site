@@ -10,7 +10,7 @@ import {
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
-import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const safeId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const json = (data, status=200) => new Response(JSON.stringify(data), {
@@ -26,7 +26,7 @@ export function createComptivaMarkNotificationReadHandler(deps={}) {
 
   return async function handle(request,env) {
     if(request.method!=="POST") return json({error:"Méthode non autorisée."},405);
-    if(!isComptivaFirebaseEnvironment(env)) return json({error:"Service de notifications indisponible pour cet environnement."},503);
+    if(!isSupportedComptivaEnvironment(env)) return json({error:"Service de notifications indisponible pour cet environnement."},503);
     let body;
     try {
       const raw=await request.text();
