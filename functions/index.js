@@ -335,11 +335,26 @@ exports.startMerchantTrial = onCall({ region: REGION }, async function(request) 
     const [directorySnap, subscriptionSnap] = await Promise.all([
       tx.get(directoryRef), tx.get(subscriptionRef)
     ]);
-    if (!directorySnap.exists || (directorySnap.data() || {}).uid !== uid) {
-      fail('failed-precondition', 'Le compte marchand doit être enregistré avant de démarrer un essai.');
+    if (directorySnap.exists && (directorySnap.data() || {}).uid !== uid) {
+      fail('failed-precondition', 'Le répertoire du compte marchand est incohérent.');
     }
     if (subscriptionSnap.exists) {
       return { created: false };
+    }
+    // L'inscription Auth et l'écriture du répertoire peuvent arriver presque
+    // simultanément. Créer le répertoire côté serveur dans la même transaction
+    // évite qu'un clic rapide sur « Démarrer les 14 jours » échoue par course.
+    if (!directorySnap.exists) {
+      const token = request.auth.token || {};
+      const email = typeof token.email === 'string' ? token.email.trim().toLowerCase() : '';
+      const displayName = typeof token.name === 'string' && token.name.trim()
+        ? token.name.trim().slice(0, 120)
+        : (email ? email.split('@')[0] : 'Commerçant');
+      tx.create(directoryRef, {
+        uid, email, displayName,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
     }
     const startedAt = Date.now();
     const trialStart = Timestamp.fromMillis(startedAt);
