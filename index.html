@@ -495,7 +495,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       </div>
       <div class="card" style="margin-top:14px"><div class="pagehead"><div><h3>Historique de mes demandes</h3><p>Statut récupéré depuis Firebase.</p></div><button class="soft" type="button" onclick="loadMyMerchantPaymentRequests()">↻ Actualiser</button></div><div id="subscriptionHistory" data-server-managed="1"><div class="empty">Appuyez sur actualiser pour charger vos demandes.</div></div></div>
       
-      <div class="notice" style="margin-top:14px"><b>Protection de tes données :</b> l’expiration de l’abonnement ne supprime jamais les ventes, les dettes, les remboursements ou le stock. Dans cette démonstration, les données restent toutefois enregistrées uniquement dans le navigateur de cet appareil. Pour un vrai service multi-appareils, il faudra une base de données sécurisée sur un serveur et des sauvegardes.</div>
+      <div class="notice" style="margin-top:14px"><b>Protection de tes données :</b> tes données commerciales sont associées à ton compte et synchronisées avec Firebase lorsque la connexion au serveur est confirmée. Une copie locale permet de continuer à consulter les données de cet appareil ; elle ne remplace pas une sauvegarde exportée. L’expiration de l’abonnement ne supprime pas tes ventes, tes dettes, tes remboursements ou ton stock.</div>
     </section>
     <section id="page-multi-store" class="hidden">
       <div class="pagehead"><div><h2>Patron, vendeurs et magasins</h2><p>Gestion des magasins et invitations vendeurs reliées à Firebase.</p></div><button class="soft" type="button" onclick="comptivaMultiStoreRefresh()">↻ Actualiser</button></div>
