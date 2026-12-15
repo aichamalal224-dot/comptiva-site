@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Patron -> seller task creation on the isolated TEST Worker.
  * Preserves owner-only creation, seller/store eligibility, idempotency and
@@ -27,8 +28,7 @@ export function createComptivaPatronTaskHandler(deps={}) {
   const rollback = deps.rollback || rollbackFirestoreTransaction;
 
   return async function handle(request,env) {
-    if (request.method !== "POST" || !env || env.COMPTIVA_ENVIRONMENT !== "test" ||
-        env.FIREBASE_PROJECT_ID !== "comptiva-test") return json({error:"Service TEST indisponible."},503);
+    if (request.method !== "POST" || !isSupportedComptivaEnvironment(env)) return json({error:"Service TEST indisponible."},503);
     const url = new URL(request.url);
     const orgId = url.searchParams.get("orgId");
     const storeId = url.searchParams.get("storeId");
