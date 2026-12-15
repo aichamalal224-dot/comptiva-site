@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Supplier order status transitions on the isolated TEST Worker.
  * Owner-only, validates current state, and atomically writes status, audit
@@ -26,7 +27,7 @@ export function createComptivaSupplierTransitionHandler(deps={}) {
   const rollback=deps.rollback||rollbackFirestoreTransaction;
 
   return async function handle(request,env) {
-    if(request.method!=="POST"||!env||env.COMPTIVA_ENVIRONMENT!=="test"||env.FIREBASE_PROJECT_ID!=="comptiva-test")
+    if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))
       return json({error:"Service TEST indisponible."},503);
     const url=new URL(request.url),orgId=url.searchParams.get("orgId"),storeId=url.searchParams.get("storeId");
     if(!safeId(orgId)||!safeId(storeId))return json({error:"Organisation ou magasin invalide."},400);
