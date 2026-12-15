@@ -142,3 +142,30 @@ test("support replies notify the other participant without allowing merchant imp
  assert.equal(merchantWrites[2].path,"userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/support_message-merchant");
  assert.equal(merchantWrites[2].fields.event.stringValue,"support_message");
 });
+
+ 
+test("missing merchant directory is reported as an unregistered account, not a Firestore outage",async()=>{
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>principal,
+  readDocument:async()=>{const error=new Error("not found");error.status=404;error.code="NOT_FOUND";throw error;}
+ });
+ const response=await handlers.send(new Request("https://worker.test/api/support/messages",{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({subject:"Assistance",category:"Compte",body:"Bonjour"})
+ }),env);
+ assert.equal(response.status,403);
+ assert.deepEqual(await response.json(),{error:"Compte commerçant introuvable."});
+});
+
+test("Firestore permission and service errors remain unavailable",async()=>{
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>principal,
+  readDocument:async()=>{const error=new Error("forbidden");error.status=403;error.code="PERMISSION_DENIED";throw error;}
+ });
+ const response=await handlers.send(new Request("https://worker.test/api/support/messages",{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({subject:"Assistance",category:"Compte",body:"Bonjour"})
+ }),env);
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{error:"Vérification du compte commerçant temporairement indisponible."});
+});
