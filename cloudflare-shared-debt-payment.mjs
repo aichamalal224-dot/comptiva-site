@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Shared debt repayment: one authenticated user must have payment permission
  * in both the collection store and debt-owning store. Recalculates the full
@@ -19,7 +20,7 @@ export function createComptivaSharedDebtPaymentHandler(deps={}) {
  const begin=deps.begin||beginFirestoreTransaction,get=deps.get||getFirestoreDocumentInTransaction;
  const query=deps.query||firestoreCollectionQuery,commit=deps.commit||commitFirestoreTransaction,rollback=deps.rollback||rollbackFirestoreTransaction;
  return async function handle(request,env) {
-  if(request.method!=="POST"||env?.COMPTIVA_ENVIRONMENT!=="test"||env?.FIREBASE_PROJECT_ID!=="comptiva-test")return json({error:"Service TEST indisponible."},503);
+  if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
   let body;try{const raw=await request.text();if(raw.length>4096)return json({error:"Demande trop volumineuse."},413);body=JSON.parse(raw);}catch(_){return json({error:"Format de demande invalide."},400);}
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).some(k=>!["orgId","storeId","debtStoreId","debtId","paymentId","idempotencyKey","amount","method"].includes(k)))
    return json({error:"Informations de remboursement invalides."},400);

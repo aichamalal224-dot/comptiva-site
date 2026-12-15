@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Receive a stock transfer in the isolated TEST Worker.
  * Mirrors Firebase receiveStockTransfer with partial receipts, exact
@@ -29,7 +30,7 @@ export function createComptivaStockTransferReceiveHandler(deps={}) {
  const begin=deps.begin||beginFirestoreTransaction,getTx=deps.getTx||getFirestoreDocumentInTransaction;
  const commit=deps.commit||commitFirestoreTransaction,rollback=deps.rollback||rollbackFirestoreTransaction;
  return async function handle(request,env) {
-  if(request.method!=="POST"||!env||env.COMPTIVA_ENVIRONMENT!=="test"||env.FIREBASE_PROJECT_ID!=="comptiva-test")return json({error:"Service TEST indisponible."},503);
+  if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
   const url=new URL(request.url),orgId=url.searchParams.get("orgId"),toStoreId=url.searchParams.get("toStoreId");
   let body;try{const raw=await request.text();if(raw.length>6000)return json({error:"Demande trop volumineuse."},413);body=JSON.parse(raw);}catch(_){return json({error:"Format invalide."},400);}
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).some(k=>!["transferId","idempotencyKey","acceptedQuantity","refusedQuantity","damagedQuantity"].includes(k)))return json({error:"Répartition des quantités invalide."},400);

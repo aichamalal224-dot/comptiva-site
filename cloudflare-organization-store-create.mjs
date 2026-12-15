@@ -1,3 +1,4 @@
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 /**
  * Create an additional organization store. Mirrors the Firebase callable:
  * owner-only, active subscription, explicit multi-store entitlement, consistent
@@ -22,7 +23,7 @@ export function createComptivaOrganizationStoreHandler(deps={}) {
  const uuid=deps.uuid||(()=>crypto.randomUUID());
  const now=deps.now||(()=>Date.now());
  return async function handle(request,env) {
-  if(request.method!=="POST"||env?.COMPTIVA_ENVIRONMENT!=="test"||env?.FIREBASE_PROJECT_ID!=="comptiva-test")return json({error:"Service TEST indisponible."},503);
+  if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
   let body;try{const raw=await request.text();if(raw.length>2048)return json({error:"Demande trop volumineuse."},413);body=JSON.parse(raw);}catch(_){return json({error:"Format de demande invalide."},400);}
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).some(k=>!["orgId","name"].includes(k))||
    !safeId(body.orgId)||typeof body.name!=="string"||!body.name.trim()||body.name.trim().length>80)
