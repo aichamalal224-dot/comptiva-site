@@ -299,7 +299,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().status, paidBefore.status);
   });
 
-  it('rejects unauthenticated, Creator, and unregistered accounts from starting a merchant trial', async () => {
+  it('rejects unauthenticated and Creator accounts, and bootstraps a newly registered merchant trial', async () => {
     await signOut(clientAuth).catch(() => {});
     await assert.rejects(
       callable('startMerchantTrial')({}),
@@ -313,11 +313,18 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       error => error.code === 'functions/permission-denied'
     );
 
+    // Un compte Firebase nouvellement créé peut cliquer immédiatement :
+    // le backend crée son répertoire et son essai de façon atomique.
     await login(unregisteredUid);
-    await assert.rejects(
-      callable('startMerchantTrial')({}),
-      error => error.code === 'functions/failed-precondition'
-    );
+    const started = await callable('startMerchantTrial')({});
+    assert.equal(started.data.created, true);
+    assert.equal(started.data.status, 'trial');
+    const directory = await adminDb.collection('merchantDirectory').doc(unregisteredUid).get();
+    assert.equal(directory.exists, true);
+    assert.equal(directory.data().uid, unregisteredUid);
+    const subscription = await adminDb.collection('merchantSubscriptions').doc(unregisteredUid).get();
+    assert.equal(subscription.exists, true);
+    assert.equal(subscription.data().status, 'trial');
   });
 
   it('keeps merchant support conversations private and lets the verified Creator reply', async () => {
