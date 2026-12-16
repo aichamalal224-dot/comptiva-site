@@ -487,16 +487,70 @@ exports.getStoreTransferProducts = onCall({ region: REGION }, async function(req
     const p = doc.data();
     if (p.organizationId !== orgId || p.storeId !== storeId ||
         (p.productId && p.productId !== doc.id) || !nonNegativeQty(p.quantity)) return null;
-    const allPurchasePrices = listProductPurchasePrices(p);
-    const purchasePrices = Object.fromEntries(currencyConfig.acceptedCurrencies
-      .filter(code => Number.isSafeInteger(allPurchasePrices[code]) && allPurchasePrices[code] > 0)
-      .map(code => [code, allPurchasePrices[code]]));
+    const purchasePrices = listProductPurchasePrices(p);
+    const salePrices = listProductSalePrices(p);
     return { productId: doc.id, name: typeof p.name === 'string' ? p.name : doc.id,
-      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity, purchasePrices };
+      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity, purchasePrices, salePrices };
   }).filter(Boolean);
   return { products, truncated: snapshot.size === 200,
     currencyMode:currencyConfig.mode,primaryCurrency:currencyConfig.primaryCurrency,
     acceptedCurrencies:currencyConfig.acceptedCurrencies };
+});
+
+exports.updateStoreProductPrices = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, productId, idempotencyKey, salePrices, purchasePrices } = request.data || {};
+  const normalizePriceMap = value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid-argument','Grille de prix invalide.');
+    const result = {};
+    for (const [code, amount] of Object.entries(value)) {
+      if (!['GNF','XOF'].includes(code) || !Number.isSafeInteger(amount) || amount <= 0)
+        fail('invalid-argument','Chaque prix doit être un entier positif en GNF ou XOF.');
+      result[code] = amount;
+    }
+    return result;
+  };
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(productId) || !safeId(idempotencyKey))
+    fail('invalid-argument','Référence produit invalide.');
+  const normalizedSalePrices = normalizePriceMap(salePrices);
+  const normalizedPurchasePrices = purchasePrices === undefined ? {} : normalizePriceMap(purchasePrices);
+  if (!Object.keys(normalizedSalePrices).length) fail('invalid-argument','Au moins un prix de vente doit être configuré.');
+  const actor = await actorFor.call(request, orgId, storeId, 'products:write');
+  if (actor.role !== 'owner') fail('permission-denied','Seul le patron peut modifier les prix des produits.');
+  const productRef = actor.storeRef.collection('products').doc(productId);
+  const idemRef = actor.orgRef.collection('storeProductPriceIdempotency').doc(idempotencyKey);
+  const auditRef = actor.orgRef.collection('storeProductPriceAudit').doc();
+  const signature = JSON.stringify({orgId,storeId,productId,salePrices:normalizedSalePrices,purchasePrices:normalizedPurchasePrices});
+  let alreadyApplied = false;
+  await db.runTransaction(async tx => {
+    const [productSnap,idemSnap] = await Promise.all([tx.get(productRef),tx.get(idemRef)]);
+    if (!productSnap.exists) fail('not-found','Produit introuvable dans ce magasin.');
+    if (idemSnap.exists) {
+      if (idemSnap.data().signature === signature) { alreadyApplied = true; return; }
+      fail('already-exists','Cette clé de modification a déjà servi pour d’autres prix.');
+    }
+    const product = productSnap.data() || {};
+    if (product.organizationId !== orgId || product.storeId !== storeId ||
+        (product.productId && product.productId !== productId) || !nonNegativeQty(product.quantity))
+      fail('permission-denied','Fiche produit hors de ce magasin.');
+    const previousSalePrices = listProductSalePrices(product);
+    const previousPurchasePrices = listProductPurchasePrices(product);
+    tx.update(productRef,{
+      salePrices:normalizedSalePrices,
+      purchasePrices:normalizedPurchasePrices,
+      salePrice:normalizedSalePrices.GNF || 0,
+      purchasePrice:normalizedPurchasePrices.GNF || 0,
+      updatedAt:FieldValue.serverTimestamp(),
+      priceUpdatedBy:actor.uid
+    });
+    tx.create(idemRef,{signature,productId,storeId,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
+    tx.create(auditRef,{
+      action:'store_product_prices_updated',organizationId:orgId,storeId,productId,
+      previousSalePrices,previousPurchasePrices,
+      newSalePrices:normalizedSalePrices,newPurchasePrices:normalizedPurchasePrices,
+      actorUid:actor.uid,createdAt:FieldValue.serverTimestamp()
+    });
+  });
+  return {ok:true,productId,salePrices:normalizedSalePrices,purchasePrices:normalizedPurchasePrices,alreadyApplied};
 });
 
 
