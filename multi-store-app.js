@@ -141,6 +141,20 @@
     else setSellerPresence(activeOrgId,false);
   });
 
+  async function callComptivaMigrationEndpoint(path,data){
+    if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
+    const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
+      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\\/+$/,''):'';
+    if(!/^https:\\/\\//.test(api)||!['/api/migration/preview','/api/migration/run'].includes(path))
+      throw new Error('Service sécurisé de migration TEST indisponible.');
+    const token=await krediUser.getIdToken();
+    const response=await fetch(api+path,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||('Migration refusée (HTTP '+response.status+').'));
+    return result;
+  }
+
   async function callComptivaTaskFunction(name,data){
     const token=await krediUser.getIdToken();
     const firebaseApp=window.firebase&&firebase.apps&&firebase.apps[0];
@@ -306,7 +320,7 @@
       const selectedId=$('multiStoreMigrationTarget')?.value;
       const target=stores.find(s=>s.id===selectedId&&s.status==='active')||stores.find(s=>s.status==='active')||stores[0];
       if(!target)throw new Error('Aucun magasin actif disponible pour préparer la migration.');
-      const result=await callComptivaTaskFunction('previewLegacyDataMigration',{orgId:organization.id,storeId:target.id});
+      const result=await callComptivaMigrationEndpoint('/api/migration/preview',{orgId:organization.id,storeId:target.id});
       const counts=Object.entries(result.tables||{}).map(([name,value])=>name+': '+value.count+' ligne(s), '+value.collisions+' conflit(s), '+value.invalidRows+' ligne(s) invalide(s)').join(' · ');
       const profileSummary=result.profile?.present?'Profil commerce : présent'+(result.profile.collision?' (conflit de destination)':' (sera copié)'):'Profil commerce : absent';
       const blockers=(result.blockers||[]).join(' · ');
@@ -323,7 +337,7 @@
     const node=$('multiStoreDashboardStatus');
     if(node)node.textContent='Migration en cours : copie sécurisée du prochain lot…';
     try{
-      const result=await callComptivaTaskFunction('migrateLegacyData',{orgId:organization.id,storeId:target.id,confirm:true});
+      const result=await callComptivaMigrationEndpoint('/api/migration/run',{orgId:organization.id,storeId:target.id,confirm:true});
       if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
       if(node)node.textContent=result.status==='completed'
         ?'Migration terminée : '+result.migrated+' ligne(s) copiée(s). Les données historiques d’origine sont conservées.'
@@ -598,7 +612,9 @@
       const storeRef=ref.collection('stores').doc();
       const batch=krediStore.batch();
       batch.set(ref,{ownerUid:krediUser.uid,name,status:'active',storeCount:1,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-      batch.set(storeRef,{name:'Magasin principal',status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      // Tout nouveau magasin démarre explicitement en GNF : aucun écran ne
+      // doit deviner une devise absente avant la configuration du patron.
+      batch.set(storeRef,{name:'Magasin principal',status:'active',currencyMode:'GNF_ONLY',primaryCurrency:'GNF',acceptedCurrencies:['GNF'],createdAt:firebase.firestore.FieldValue.serverTimestamp()});
       await batch.commit();
       await loadOwner();
     }catch(error){status('Création non confirmée : '+(error.message||error),true)}
