@@ -13,7 +13,7 @@ const required = [
   "support-send", "support-tickets", "support-conversation", "notifications-read",
   "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order",
   "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer",
-  "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard",
+  "receive-stock-transfer", "record-sale", "store-currency-config", "transition-patron-task", "patron-dashboard",
   "create-organization-store", "record-shared-debt-payment", "creator-audit-log"
 ];
 
