@@ -9,13 +9,13 @@ on:
       - "multi-store-model.test.js"
       - "multi-currency-model.js"
       - "tests/multi-currency-model.test.js"
-      - "multi-currency-model.js"
-      - "tests/multi-currency-model.test.js"
       - ".github/workflows/test-multi-store.yml"
   pull_request:
     paths:
       - "multi-store-model.js"
       - "multi-store-model.test.js"
+      - "multi-currency-model.js"
+      - "tests/multi-currency-model.test.js"
       - ".github/workflows/test-multi-store.yml"
 
 permissions:
