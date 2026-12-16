@@ -538,7 +538,7 @@
     select.innerHTML=safe.map(code=>'<option value="'+code+'">'+(code==='XOF'?'FCFA — Franc CFA d’Afrique de l’Ouest':'GNF — Franc guinéen')+'</option>').join('');
     select.value=safe.includes(previous)?previous:(safe.includes(primary)?primary:safe[0]);
   };
-  const currencyLabel=code=>code==='XOF'?'FCFA':'GNF';
+  const currencyLabel=code=>code==='XOF'?'FCFA':code==='GNF'?'GNF':'Devise inconnue';
   const formatCurrencyTotals=totals=>{
     const values=['GNF','XOF'].filter(code=>Number.isSafeInteger(totals&&totals[code])&&totals[code]>0)
       .map(code=>formatMoney(totals[code],code));
