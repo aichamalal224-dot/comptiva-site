@@ -56,9 +56,31 @@ function sumByCurrency(records, amountForRecord) {
   }
   return { valid: true, totals };
 }
+
+/** A repayment must use the exact currency of its originating debt. */
+function calculateDebtBalance(debt, payments) {
+  if (!debt || typeof debt !== 'object' || Array.isArray(debt) || !Array.isArray(payments)) return { valid: false, reason: 'invalid_debt_ledger' };
+  const currency = resolveRecordCurrency(debt);
+  const amount = debt.amount;
+  if (!currency || !Number.isSafeInteger(amount) || amount <= 0) return { valid: false, reason: 'invalid_debt_amount_or_currency' };
+  let paid = 0;
+  const ids = new Set();
+  for (const payment of payments) {
+    if (!payment || typeof payment !== 'object' || Array.isArray(payment) || payment.debtId !== debt.id) continue;
+    if (typeof payment.id !== 'string' || !payment.id || ids.has(payment.id)) return { valid: false, reason: 'duplicate_or_missing_payment_id' };
+    ids.add(payment.id);
+    const paymentCurrency = resolveRecordCurrency(payment), paymentAmount = payment.amount;
+    if (paymentCurrency !== currency) return { valid: false, reason: 'currency_mismatch' };
+    if (!Number.isSafeInteger(paymentAmount) || paymentAmount <= 0) return { valid: false, reason: 'invalid_payment_amount' };
+    paid += paymentAmount;
+    if (!Number.isSafeInteger(paid) || paid > amount) return { valid: false, reason: 'payments_exceed_debt' };
+  }
+  return { valid: true, currency, amount, paid, remaining: amount - paid };
+}
+
 const api = Object.freeze({ CURRENCIES, STORE_CURRENCY_MODES, normalizeCurrencyCode,
   normalizeStoreCurrencyConfig, isCurrencyAccepted, resolveRecordCurrency,
-  validateCurrencyAmount, formatCurrencyAmount, sumByCurrency });
+  validateCurrencyAmount, formatCurrencyAmount, sumByCurrency, calculateDebtBalance });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') Object.defineProperty(window, 'ComptivaCurrencyModel', {
   value: api, configurable: false, enumerable: false, writable: false
