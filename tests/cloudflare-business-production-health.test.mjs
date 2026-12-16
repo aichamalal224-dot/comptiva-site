@@ -17,8 +17,8 @@ const required = [
   "create-organization-store", "record-shared-debt-payment", "creator-audit-log"
 ];
 
-test("Production health advertises the complete, unique 31-operation contract", () => {
-  assert.equal(enabled.length, 31);
+test("Production health advertises the complete, unique 32-operation contract", () => {
+  assert.equal(enabled.length, 32);
   assert.equal(new Set(enabled).size, enabled.length, "health must not count duplicate operations");
   assert.deepEqual([...enabled].sort(), [...required].sort());
 });
