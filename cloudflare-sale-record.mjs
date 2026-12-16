@@ -6,6 +6,7 @@ import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
  */
 import { authenticateFirebaseRequest,beginFirestoreTransaction,commitFirestoreTransaction,getFirestoreDocumentInTransaction,rollbackFirestoreTransaction } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer,decodeFields } from "./cloudflare-authorization.mjs";
+import { normalizeCurrencyCode, resolveRecordCurrency } from "./multi-currency-model.js";
 const safeId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const qtyOk=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))&&Math.abs(v*100-Math.round(v*100))<1e-8;
 const positiveInt=v=>Number.isSafeInteger(v)&&v>0,units=v=>Math.round(v*100),fromUnits=v=>v/100;
@@ -21,10 +22,11 @@ export function createComptivaRecordSaleHandler(deps={}) {
   if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
   const url=new URL(request.url),orgId=url.searchParams.get("orgId"),storeId=url.searchParams.get("storeId");
   let b;try{const raw=await request.text();if(raw.length>9000)return json({error:"Demande trop volumineuse."},413);b=JSON.parse(raw);}catch(_){return json({error:"Format invalide."},400);}
-  const allowed=["saleId","idempotencyKey","productId","quantity","method","cashAmount","mobileAmount","clientName","clientPhone"];
+  const allowed=["saleId","idempotencyKey","productId","quantity","method","cashAmount","mobileAmount","clientName","clientPhone","currency"];
   if(!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).some(k=>!allowed.includes(k)))return json({error:"Informations de vente invalides."},400);
-  const {saleId,idempotencyKey,productId,quantity:qty,method,cashAmount=0,mobileAmount=0,clientName="",clientPhone=""}=b;
-  if(!safeId(orgId)||!safeId(storeId)||!safeId(saleId)||!safeId(idempotencyKey)||!safeId(productId)||!qtyOk(qty)||qty<=0||
+  const {saleId,idempotencyKey,productId,quantity:qty,method,cashAmount=0,mobileAmount=0,clientName="",clientPhone="",currency:requestedCurrency}=b;
+  const currency=requestedCurrency===undefined?"GNF":normalizeCurrencyCode(requestedCurrency);
+  if(!currency||!safeId(orgId)||!safeId(storeId)||!safeId(saleId)||!safeId(idempotencyKey)||!safeId(productId)||!qtyOk(qty)||qty<=0||
     !["Espèces","Orange Money","Mobile Money","Crédit client","Mixte"].includes(method)||
     !Number.isSafeInteger(cashAmount)||cashAmount<0||!Number.isSafeInteger(mobileAmount)||mobileAmount<0||
     typeof clientName!=="string"||clientName.trim().length>120||typeof clientPhone!=="string"||clientPhone.trim().length>30)return json({error:"Informations de vente invalides."},400);
@@ -34,7 +36,7 @@ export function createComptivaRecordSaleHandler(deps={}) {
   const root="organizations/"+orgId,store=root+"/stores/"+storeId;
   const productPath=store+"/products/"+productId,salePath=store+"/sales/"+saleId,debtPath=store+"/debts/debt_"+saleId;
   const idemPath=root+"/saleIdempotency/"+idempotencyKey,movementPath=root+"/stockMovements/sale_"+saleId;
-  const qtyUnits=units(qty),signature=JSON.stringify({orgId,storeId,saleId,productId,qtyUnits,method,cashAmount,mobileAmount,clientName:clientName.trim(),clientPhone:clientPhone.trim()});
+  const qtyUnits=units(qty),signature=JSON.stringify({orgId,storeId,saleId,productId,qtyUnits,method,cashAmount,mobileAmount,clientName:clientName.trim(),clientPhone:clientPhone.trim(),currency});
   const clientId=clientName.trim()?((deps.makeId&&deps.makeId())||crypto.randomUUID().replace(/-/g,"")):null;
   let tx=null,done=false;
   try{
@@ -42,13 +44,17 @@ export function createComptivaRecordSaleHandler(deps={}) {
    const [productDoc,saleDoc,debtDoc,idemDoc,movementDoc]=await Promise.all([getTx(env,productPath,tx),getTx(env,salePath,tx),getTx(env,debtPath,tx),getTx(env,idemPath,tx),getTx(env,movementPath,tx)]);
    const product=decode(productDoc),sale=decode(saleDoc),debt=decode(debtDoc),idem=decode(idemDoc),movement=decode(movementDoc);
    if(idem||sale||movement){
-    if(idem&&idem.signature===signature&&sale&&movement){return json({ok:true,saleId,total:idem.total,debtId:idem.debtId||null,alreadyApplied:true});}
+    if(idem&&idem.signature===signature&&sale&&movement){return json({ok:true,saleId,total:idem.total,currency,debtId:idem.debtId||null,alreadyApplied:true});}
     return json({error:"Cette vente ou sa clé d’idempotence est déjà utilisée."},409);
    }
    if(!product)return json({error:"Produit introuvable dans ce magasin."},404);
-   if(product.organizationId!==orgId||product.storeId!==storeId||(product.productId&&product.productId!==productId)||!qtyOk(product.quantity)||!positiveInt(product.salePrice))return json({error:"Fiche produit ou stock invalide."},409);
+   const legacyCurrency=resolveRecordCurrency(product);
+   const configuredPrices=product.salePrices&&typeof product.salePrices==="object"&&!Array.isArray(product.salePrices)?product.salePrices:null;
+   const unitPrice=configuredPrices&&Object.prototype.hasOwnProperty.call(configuredPrices,currency)?configuredPrices[currency]:(currency==="GNF"&&!configuredPrices?product.salePrice:null);
+   if(product.organizationId!==orgId||product.storeId!==storeId||(product.productId&&product.productId!==productId)||!qtyOk(product.quantity)||!positiveInt(unitPrice)||
+      (!configuredPrices&&legacyCurrency!==currency))return json({error:"Fiche produit, devise du prix ou stock invalide."},409);
    const available=units(product.quantity);if(qtyUnits>available)return json({error:"Stock insuffisant pour cette vente."},409);
-   const unitPrice=product.salePrice,total=Math.round((qtyUnits/100)*unitPrice);
+   const total=Math.round((qtyUnits/100)*unitPrice);
    if(!positiveInt(total))return json({error:"Montant total de vente invalide."},409);
    let paidAmount=0;if(["Espèces","Orange Money","Mobile Money"].includes(method))paidAmount=total;else if(method==="Mixte")paidAmount=cashAmount+mobileAmount;
    if(paidAmount>total||(method==="Mixte"&&paidAmount<=0))return json({error:"Montant encaissé supérieur au total ou invalide."},400);
@@ -63,12 +69,12 @@ export function createComptivaRecordSaleHandler(deps={}) {
    const ops=[{type:"update",path:productPath,fields:{quantity:encode(fromUnits(available-qtyUnits))},updateMask:["quantity"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}];
    if(creditAmount>0){
     ops.push({type:"create",path:store+"/clients/"+clientId,fields:{id:encode(clientId),organizationId:encode(orgId),storeId:encode(storeId),name:encode(clientName.trim()),phone:encode(clientPhone.trim()),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
-    ops.push({type:"create",path:debtPath,fields:{id:encode("debt_"+saleId),organizationId:encode(orgId),storeId:encode(storeId),saleId:encode(saleId),clientId:encode(clientId),clientName:encode(clientName.trim()),amount:encode(creditAmount),paidAmount:encode(0),remaining:encode(creditAmount),status:encode("unpaid"),description:encode("Crédit lié à la vente "+saleId),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
+    ops.push({type:"create",path:debtPath,fields:{id:encode("debt_"+saleId),organizationId:encode(orgId),storeId:encode(storeId),saleId:encode(saleId),clientId:encode(clientId),clientName:encode(clientName.trim()),currency:encode(currency),amount:encode(creditAmount),paidAmount:encode(0),remaining:encode(creditAmount),status:encode("unpaid"),description:encode("Crédit lié à la vente "+saleId),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
    }
-   ops.push({type:"create",path:salePath,fields:{id:encode(saleId),organizationId:encode(orgId),storeId:encode(storeId),productId:encode(productId),productName:encode(product.name||productId),quantity:encode(qty),unitPrice:encode(unitPrice),total:encode(total),method:encode(method),saleType:encode(creditAmount>0?"credit":"paid"),paidAmount:encode(paidAmount),creditAmount:encode(creditAmount),debtId:encode(creditAmount>0?"debt_"+saleId:null),clientId:encode(creditAmount>0?clientId:null),clientName:encode(creditAmount>0?clientName.trim():null),cashAmount:encode(cash),mobileAmount:encode(mobile),cashPart:encode(cash),mobilePart:encode(mobile),createdBy:encode(access.uid),cancelledAt:encode(null)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
+   ops.push({type:"create",path:salePath,fields:{id:encode(saleId),organizationId:encode(orgId),storeId:encode(storeId),productId:encode(productId),productName:encode(product.name||productId),quantity:encode(qty),currency:encode(currency),unitPrice:encode(unitPrice),total:encode(total),method:encode(method),saleType:encode(creditAmount>0?"credit":"paid"),paidAmount:encode(paidAmount),creditAmount:encode(creditAmount),debtId:encode(creditAmount>0?"debt_"+saleId:null),clientId:encode(creditAmount>0?clientId:null),clientName:encode(creditAmount>0?clientName.trim():null),cashAmount:encode(cash),mobileAmount:encode(mobile),cashPart:encode(cash),mobilePart:encode(mobile),createdBy:encode(access.uid),cancelledAt:encode(null)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
    ops.push({type:"create",path:movementPath,fields:{id:encode("sale_"+saleId),organizationId:encode(orgId),storeId:encode(storeId),productId:encode(productId),movementType:encode("sale"),operationId:encode(saleId),quantityDelta:encode(-qty),idempotencyKey:encode("sale_"+idempotencyKey),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
    ops.push({type:"create",path:idemPath,fields:{saleId:encode(saleId),signature:encode(signature),total:encode(total),debtId:encode(creditAmount>0?"debt_"+saleId:null),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
-   await commit(env,tx,ops);done=true;return json({ok:true,saleId,total,debtId:creditAmount>0?"debt_"+saleId:null,alreadyApplied:false});
+   await commit(env,tx,ops);done=true;return json({ok:true,saleId,total,currency,debtId:creditAmount>0?"debt_"+saleId:null,alreadyApplied:false});
   }catch(_){return json({error:"Enregistrement de la vente impossible pour le moment."},500);}
   finally{if(tx&&!done)try{await rollback(env,tx);}catch(_){}}
  };
