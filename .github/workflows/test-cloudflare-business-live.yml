@@ -2,6 +2,15 @@ name: COMPTIVA live business integration TEST
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'cloudflare-business-worker-test.mjs'
+      - 'cloudflare-subscription-reminders.mjs'
+      - 'functions/test-cloudflare-business-live.integration.mjs'
+      - 'tests/cloudflare-subscription-reminders.test.mjs'
+      - '.github/workflows/test-cloudflare-business-live.yml'
 
 permissions:
   contents: read
@@ -9,7 +18,7 @@ permissions:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/cloudflare-firebase-foundation') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
