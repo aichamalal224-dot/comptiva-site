@@ -26,11 +26,15 @@ export function buildComptivaSubscriptionReminderEvents(subscription, now = Date
   if (!subscription || typeof subscription !== "object" || !Number.isFinite(now)) return [];
   const trial = subscription.status === "trial";
   const paid = subscription.status === "active" || subscription.status === "paid";
-  if (!trial && !paid) return [];
-  const expiryMillis = timestampMillis(trial ? subscription.trialEnd : subscription.paidUntil);
+  const expired = subscription.status === "expired";
+  if (!trial && !paid && !expired) return [];
+  const expiryValue = trial ? subscription.trialEnd
+    : paid ? subscription.paidUntil
+      : (subscription.trialEnd || subscription.paidUntil);
+  const expiryMillis = timestampMillis(expiryValue);
   if (!expiryMillis) return [];
   const daysRemaining = Math.ceil((expiryMillis - now) / DAY_MS);
-  if (expiryMillis <= now) return [{
+  if (expired || expiryMillis <= now) return [{
     id: "subscription_expired_" + expiryMillis,
     type: "expired",
     expiryMillis,
