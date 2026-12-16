@@ -518,6 +518,20 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
           <button class="primary" type="button" id="multiStoreSaveCurrencyButton" onclick="comptivaSaveStoreCurrencyConfig()">Enregistrer les devises du magasin</button>
           <p id="multiStoreCurrencyStatus" class="footer" role="status" aria-live="polite"></p>
         </div>
+        <div class="card" style="margin-top:14px" id="multiStoreProductPriceSettingsCard">
+          <h3>Prix d’achat et de vente par devise</h3>
+          <p class="footer">Modifiez les prix des produits déjà enregistrés dans le magasin. Les prix GNF et FCFA sont indépendants ; aucune conversion automatique n’est appliquée.</p>
+          <div class="formgrid">
+            <div class="field"><label for="multiStoreProductPriceStore">Magasin</label><select id="multiStoreProductPriceStore" onchange="comptivaLoadStoreProductPrices()"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreProductPriceProduct">Produit</label><select id="multiStoreProductPriceProduct" onchange="comptivaLoadProductPriceFields()"><option value="">Choisir un produit</option></select></div>
+            <div class="field"><label for="multiStoreSalePriceGNF">Prix de vente GNF</label><input id="multiStoreSalePriceGNF" type="number" min="1" step="1" placeholder="Montant en GNF"></div>
+            <div class="field"><label for="multiStoreSalePriceXOF">Prix de vente FCFA (XOF)</label><input id="multiStoreSalePriceXOF" type="number" min="1" step="1" placeholder="Montant en FCFA"></div>
+            <div class="field"><label for="multiStorePurchasePriceGNF">Prix d’achat GNF (facultatif)</label><input id="multiStorePurchasePriceGNF" type="number" min="1" step="1" placeholder="Montant en GNF"></div>
+            <div class="field"><label for="multiStorePurchasePriceXOF">Prix d’achat FCFA (facultatif)</label><input id="multiStorePurchasePriceXOF" type="number" min="1" step="1" placeholder="Montant en FCFA"></div>
+          </div>
+          <button class="primary" type="button" id="multiStoreSaveProductPricesButton" onclick="comptivaSaveStoreProductPrices()">Enregistrer les prix du produit</button>
+          <p id="multiStoreProductPriceStatus" class="footer" role="status" aria-live="polite"></p>
+        </div>
         <div class="card"><div class="pagehead"><div><h3>Tableau de bord consolidé</h3><p>Indicateurs des magasins calculés côté serveur.</p></div><button class="soft" type="button" onclick="comptivaLoadPatronDashboard()">↻ Actualiser les chiffres</button> <button class="soft" type="button" onclick="comptivaPreviewLegacyMigration()">Vérifier les anciennes données</button> <select id="multiStoreMigrationTarget" aria-label="Magasin cible de la migration"><option value="">Choisir le magasin cible</option></select> <button class="soft" type="button" onclick="comptivaRunLegacyMigration()">Démarrer / reprendre la migration</button></div><div id="multiStoreDashboardStatus" class="notice">Les chiffres consolidés nécessitent le déploiement du service sécurisé et la migration contrôlée des données.</div><div id="multiStoreDashboard" class="stats"></div><div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Magasin</th><th>Ventes</th><th>Dettes restantes</th><th>Remboursements</th><th>Achats</th><th>Alertes stock</th></tr></thead><tbody id="multiStoreDashboardStores"><tr><td colspan="6" class="empty">Les chiffres apparaîtront après activation du service sécurisé et migration.</td></tr></tbody></table></div><h3 style="margin-top:18px">Commandes attribuées aux vendeurs</h3><div id="multiStorePatronTasks" class="table-wrap"><div class="empty">Aucune commande chargée.</div></div></div><div class="card" style="margin-top:14px" id="multiStoreOwnerSalesCard">
           <h3>Enregistrer une vente dans mon magasin</h3>
           <p class="footer">Le patron utilise le même enregistrement sécurisé que les vendeurs : vente, dette éventuelle et sortie de stock dans une transaction Firebase.</p>
