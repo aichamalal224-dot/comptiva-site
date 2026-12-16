@@ -27,6 +27,18 @@ describe('COMPTIVA customer credit ledger', function () {
     assert.deepEqual(JSON.parse(JSON.stringify(context.result)), { one: 60000, total: 80000, other: 50000 });
   });
 
+  it('rejects customer credit use records recorded in a different currency', function () {
+    const context = vm.createContext({ db: { customerCredits: [
+      { id: 'credit-gnf', clientId: 'client-1', type: 'issued', amount: 100000, currency: 'GNF' },
+      { id: 'use-xof', clientId: 'client-1', type: 'applied', sourceCreditId: 'credit-gnf', amount: 1000, currency: 'XOF' }
+    ] } });
+    vm.runInContext(helpers + ';globalThis.result={remaining:customerCreditBalance("credit-gnf"),totals:clientCreditTotals("client-1")}', context);
+    const result = JSON.parse(JSON.stringify(context.result));
+    assert.equal(Number.isNaN(result.remaining), false);
+    assert.equal(result.remaining, null);
+    assert.equal(result.totals, null);
+  });
+
   it('records only the debt balance as paid and issues the exact surplus as a client credit', function () {
     const save = section("if(currentForm==='payment'){", "if(!saveDB()){");
     assert.match(save, /appliedAmount=Math\.min\(amount,remaining\)/);
