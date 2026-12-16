@@ -14,11 +14,11 @@ const required = [
   "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order",
   "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer",
   "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard",
-  "create-organization-store", "record-shared-debt-payment"
+  "create-organization-store", "record-shared-debt-payment", "creator-audit-log"
 ];
 
-test("Production health advertises the complete, unique 30-operation contract", () => {
-  assert.equal(enabled.length, 30);
+test("Production health advertises the complete, unique 31-operation contract", () => {
+  assert.equal(enabled.length, 31);
   assert.equal(new Set(enabled).size, enabled.length, "health must not count duplicate operations");
   assert.deepEqual([...enabled].sort(), [...required].sort());
 });

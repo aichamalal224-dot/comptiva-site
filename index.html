@@ -1290,15 +1290,17 @@ async function startTrial(){
  const button=document.getElementById('startTrialButton');
  if(!krediUser||krediIsCreator()){flash('Connecte-toi avec un compte commerçant pour démarrer l’essai.');return}
  if(!krediStore||!navigator.onLine){flash('Connexion Firebase nécessaire pour démarrer et enregistrer les 14 jours. Aucun essai local ne sera créé.');return}
- if(!window.firebase||typeof firebase.functions!=='function'){flash('Le service sécurisé des essais est indisponible. Recharge la page et réessaie.');return}
+ if(typeof fetch!=='function'){flash('Le service sécurisé des essais est indisponible. Recharge la page et réessaie.');return}
  const requestedUid=krediUser.uid,requestedStore=krediStore;
  const isSameSession=()=>!!(krediUser&&krediUser.uid===requestedUid&&krediStore===requestedStore&&!krediIsCreator());
  if(button){button.disabled=true;button.textContent='Enregistrement dans Firebase…'}
  try{
-  const start= firebase.app().functions('europe-west9').httpsCallable('startMerchantTrial');
-  const result=await start({});
-  if(!isSameSession())return;
-  const payload=result&&result.data?result.data:{};
+  const service=comptivaPaymentService();if(!service)throw new Error('Service COMPTIVA non autorisé sur cette adresse.');
+  const token=await krediUser.getIdToken();
+  const response=await fetch(service.baseUrl+'/api/subscriptions/start-trial',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'}});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.error||('HTTP '+response.status));
+  if(!isSameSession())return;;
   if(!payload.created&&payload.created!==false){throw new Error('Réponse serveur d’essai invalide.')}
   if(payload.uid!==undefined&&payload.uid!==requestedUid){throw new Error('Réponse serveur d’essai associée à un autre compte.')}
   if(payload.created&&payload.status!=='trial'){throw new Error('Statut d’essai serveur invalide.')}
@@ -1344,6 +1346,21 @@ function comptivaIsTestPreview(){
  const service=comptivaPaymentService();
  return !!service&&service.environment==='test';
 }
+async function comptivaWorkerRequest(path,{method='GET',body}={}){
+ const service=comptivaPaymentService();
+ if(!service)throw new Error('Service COMPTIVA non autorisé sur cette adresse.');
+ if(!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion requise.');
+ const token=await krediUser.getIdToken();
+ const response=await fetch(service.baseUrl+path,{
+  method,mode:'cors',credentials:'omit',cache:'no-store',
+  headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),Authorization:'Bearer '+token},
+  ...(body===undefined?{}:{body:JSON.stringify(body)})
+ });
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(result.error||('HTTP '+response.status));
+ return result;
+}
+
 function renderPaymentConfig(){
  const status=document.getElementById('paymentConfigStatus'),list=document.getElementById('paymentProviderList');
  if(!status||!list)return;
@@ -1441,12 +1458,16 @@ async function submitManualPayment(){
 async function loadMyMerchantPaymentRequests(){
  const history=document.getElementById('subscriptionHistory');if(!history)return;
  if(!krediUser||krediIsCreator()){history.innerHTML='<div class="empty">Historique réservé au compte commerçant.</div>';return}
- history.innerHTML='<div class="empty">Chargement depuis Firebase…</div>';
+ history.innerHTML='<div class="empty">Chargement sécurisé…</div>';
  try{
-  const result=await firebase.app().functions('europe-west9').httpsCallable('getMerchantPaymentRequests')({});
-  const rows=result.data&&Array.isArray(result.data.requests)?result.data.requests:[];
-  history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Demande refusée':x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande enregistrée dans Firebase.</div>';
- }catch(error){history.innerHTML='<div class="notice">Historique indisponible : '+esc(error&&error.code||error&&error.message||'erreur')+'</div>'}
+  const service=comptivaPaymentService();if(!service)throw new Error('Service COMPTIVA non autorisé sur cette adresse.');
+  const token=await krediUser.getIdToken();
+  const response=await fetch(service.baseUrl+'/api/payments/requests',{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'}});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result.ok!==true||!Array.isArray(result.requests))throw new Error(result.error||('HTTP '+response.status));
+  const rows=result.requests;
+  history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Demande refusée':x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande enregistrée dans COMPTIVA.</div>';
+ }catch(error){history.innerHTML='<div class="notice">Historique indisponible : '+esc(error&&error.message||'erreur')+'</div>'}
 }
 async function loadCreatorPaymentRequests(){
  const status=document.getElementById('creatorPaymentRequestsStatus'),list=document.getElementById('creatorPaymentRequestsList');
@@ -1835,30 +1856,30 @@ async function creatorActivateMerchantSubscription(merchantUid){
  }
 }
 async function loadCreatorAuditLog(){
- const status=document.getElementById('creatorAuditStatus');
- const list=document.getElementById('creatorAuditList');
+ const status=document.getElementById('creatorAuditStatus'),list=document.getElementById('creatorAuditList');
  if(!status||!list)return;
  if(!krediIsCreator()||!krediUser){status.textContent='Accès réservé au compte Créateur.';list.innerHTML='';return}
  try{
-  const result=await firebase.app().functions('europe-west9').httpsCallable('getCreatorAuditLog')({});
-  if(!result.data||result.data.ok!==true||!Array.isArray(result.data.entries))throw new Error('Réponse serveur invalide.');
-  const entries=result.data.entries;
-  status.textContent=entries.length+' action(s) récente(s) enregistrée(s).';
+  const service=comptivaPaymentService();if(!service)throw new Error('Service COMPTIVA non autorisé sur cette adresse.');
+  const token=await krediUser.getIdToken();
+  const response=await fetch(service.baseUrl+'/api/admin/audit-log',{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'}});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result.ok!==true||!Array.isArray(result.entries))throw new Error(result.error||('HTTP '+response.status));
+  const entries=result.entries;
+  status.textContent=entries.length+' action(s) récente(s) chargée(s) depuis le Worker sécurisé.';
   list.innerHTML=entries.length?'<table><thead><tr><th>Date</th><th>Action</th><th>Commerçant</th><th>Moyen</th><th>Référence</th><th>Vérification / note</th></tr></thead><tbody>'+entries.map(item=>'<tr><td>'+esc(item.createdAt||'—')+'</td><td>'+esc(item.actionLabel||item.action||'Action Créateur')+'</td><td>'+esc(item.merchantUid||'—')+'</td><td>'+esc(item.paymentMethod||'—')+'</td><td>'+esc(item.paymentReference||'—')+'</td><td>'+esc(item.verificationNote||item.reviewNote||'—')+'</td></tr>').join('')+'</tbody></table>':'<div class="empty">Aucune action enregistrée pour le moment.</div>';
- }catch(error){
-  console.error('[COMPTIVA Créateur] Historique d’audit indisponible',error);
-  status.textContent='Historique indisponible : '+esc(error&&error.code||'erreur');
-  list.innerHTML='<div class="empty">Impossible de charger l’historique sécurisé.</div>';
- }
+ }catch(error){console.error('[COMPTIVA Créateur] Historique d’audit indisponible',error);status.textContent='Historique indisponible : '+esc(error&&error.message||'erreur');list.innerHTML='<div class="empty">Impossible de charger l’historique sécurisé.</div>'}
 }
 async function creatorSetMultiStoreEntitlement(merchantUid,enabled){
  if(!krediIsCreator()||!krediUser){alert('Accès réservé au compte Créateur.');return}
- if(!window.firebase||typeof firebase.functions!=='function'){alert('Le service sécurisé n’est pas encore chargé. Rechargez la page.');return}
  const action=enabled?'autoriser plusieurs magasins':'retirer le droit multi-magasins';
  if(!confirm('Confirmer : '+action+' pour ce commerçant ?'))return;
  try{
-  const result=await firebase.app().functions('europe-west9').httpsCallable('setMerchantMultiStoreEntitlement')({merchantUid,enabled});
-  if(!result.data||result.data.ok!==true)throw new Error('Réponse serveur invalide.');
+  const service=comptivaPaymentService();if(!service)throw new Error('Service COMPTIVA non autorisé sur cette adresse.');
+  const token=await krediUser.getIdToken();
+  const response=await fetch(service.baseUrl+'/api/admin/subscriptions/multi-store-entitlement',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({merchantUid,enabled})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result.ok!==true)throw new Error(result.error||('HTTP '+response.status));
   await loadCreatorDirectory();
   alert('Droit multi-magasins mis à jour.');
  }catch(error){
