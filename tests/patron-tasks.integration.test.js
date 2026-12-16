@@ -309,6 +309,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(purchaseDoc.amount,350);
     const dashboardAfterPurchase=await callable('getPatronDashboard')({orgId});
     assert.equal(dashboardAfterPurchase.data.supplierOrders.find(o=>o.id===orderId).currency,'XOF');
+    const dashboardStoreAfterPurchase=dashboardAfterPurchase.data.stores.find(item=>item.storeId==='store-a');
+    assert.equal(dashboardStoreAfterPurchase.purchasesTotalsByCurrency.XOF,350);
+    assert.equal(dashboardAfterPurchase.data.totals.purchasesTotalsByCurrency.XOF,350);
 
     await login(ownerUid);
     await callable('setStoreCurrencyConfig')({
