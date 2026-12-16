@@ -1290,7 +1290,7 @@ async function startTrial(){
  const button=document.getElementById('startTrialButton');
  if(!krediUser||krediIsCreator()){flash('Connecte-toi avec un compte commerçant pour démarrer l’essai.');return}
  if(!krediStore||!navigator.onLine){flash('Connexion Firebase nécessaire pour démarrer et enregistrer les 14 jours. Aucun essai local ne sera créé.');return}
- if(!window.firebase||typeof firebase.functions!=='function'){flash('Le service sécurisé des essais est indisponible. Recharge la page et réessaie.');return}
+ if(typeof fetch!=='function'){flash('Le service sécurisé des essais est indisponible. Recharge la page et réessaie.');return}
  const requestedUid=krediUser.uid,requestedStore=krediStore;
  const isSameSession=()=>!!(krediUser&&krediUser.uid===requestedUid&&krediStore===requestedStore&&!krediIsCreator());
  if(button){button.disabled=true;button.textContent='Enregistrement dans Firebase…'}
@@ -1346,6 +1346,21 @@ function comptivaIsTestPreview(){
  const service=comptivaPaymentService();
  return !!service&&service.environment==='test';
 }
+async function comptivaWorkerRequest(path,{method='GET',body}={}){
+ const service=comptivaPaymentService();
+ if(!service)throw new Error('Service COMPTIVA non autorisé sur cette adresse.');
+ if(!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion requise.');
+ const token=await krediUser.getIdToken();
+ const response=await fetch(service.baseUrl+path,{
+  method,mode:'cors',credentials:'omit',cache:'no-store',
+  headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),Authorization:'Bearer '+token},
+  ...(body===undefined?{}:{body:JSON.stringify(body)})
+ });
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(result.error||('HTTP '+response.status));
+ return result;
+}
+
 function renderPaymentConfig(){
  const status=document.getElementById('paymentConfigStatus'),list=document.getElementById('paymentProviderList');
  if(!status||!list)return;
