@@ -64,3 +64,13 @@ test('rejects unsafe notification path segments', () => {
   assert.throws(() => subscriptionNotificationPath('../other-user', 'notice'), TypeError);
   assert.throws(() => subscriptionNotificationPath('merchant_123', '../notice'), TypeError);
 });
+
+test('creates an expiry notice for a subscription already marked expired', () => {
+  const events = buildSubscriptionReminderEvents({
+    status: 'expired',
+    trialEnd: NOW - DAY
+  }, NOW);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'expired');
+  assert.match(events[0].id, /^subscription_expired_/);
+});
