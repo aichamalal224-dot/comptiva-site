@@ -7,6 +7,10 @@ on:
     paths:
       - "multi-store-model.js"
       - "multi-store-model.test.js"
+      - "multi-currency-model.js"
+      - "tests/multi-currency-model.test.js"
+      - "multi-currency-model.js"
+      - "tests/multi-currency-model.test.js"
       - ".github/workflows/test-multi-store.yml"
   pull_request:
     paths:
@@ -31,3 +35,6 @@ jobs:
 
       - name: Exécuter les tests du modèle multi-boutiques
         run: node multi-store-model.test.js
+
+      - name: Exécuter les tests du modèle de devises
+        run: npm run test:multi-currency
