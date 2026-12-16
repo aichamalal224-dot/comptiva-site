@@ -1,5 +1,5 @@
 /**
- * Daily subscription reminders for the isolated COMPTIVA TEST Worker.
+ * Daily subscription reminders for isolated COMPTIVA TEST and PRODUCTION Workers.
  * Mirrors Firebase's 7/3/1-day and expired notification rules.
  * Uses deterministic notification IDs and Firestore transactions for idempotency.
  */
@@ -61,8 +61,10 @@ export function createComptivaSubscriptionReminderProcessor(deps = {}) {
   const now = deps.now || (() => Date.now());
 
   return async function process(env) {
-    if (env?.COMPTIVA_ENVIRONMENT !== "test" || env?.FIREBASE_PROJECT_ID !== "comptiva-test") {
-      throw new Error("Rappels disponibles uniquement dans Firebase TEST.");
+    const validTest = env?.COMPTIVA_ENVIRONMENT === "test" && env?.FIREBASE_PROJECT_ID === "comptiva-test";
+    const validProduction = env?.COMPTIVA_ENVIRONMENT === "production" && env?.FIREBASE_PROJECT_ID === "comptiva-6c3cb";
+    if (!validTest && !validProduction) {
+      throw new Error("Configuration de rappels COMPTIVA invalide ou environnement non pris en charge.");
     }
     let pageToken;
     let scanned = 0;
