@@ -16,7 +16,7 @@ function normalizeStoreCurrencyConfig(store) {
   if (value.currencyMode === undefined && value.acceptedCurrencies === undefined && value.primaryCurrency === undefined) {
     return { valid:true, mode:'GNF_ONLY', primaryCurrency:'GNF', acceptedCurrencies:['GNF'], legacyDefault:true };
   }
-  const accepted = STORE_CURRENCY_MODES[value.currencyMode];
+  const accepted = Object.prototype.hasOwnProperty.call(STORE_CURRENCY_MODES, value.currencyMode) ? STORE_CURRENCY_MODES[value.currencyMode] : null;
   const primaryCurrency = normalizeCurrency(value.primaryCurrency);
   if (!accepted || !primaryCurrency || !accepted.includes(primaryCurrency) ||
       (value.acceptedCurrencies !== undefined &&
