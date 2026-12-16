@@ -572,7 +572,74 @@ try {
       db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId).get(),
       db.doc("organizations/" + orgId + "/stockMovements/sale_" + saleId).get()
     ]);
-    assert(sale.exists && sale.data().total === 1000 && movement.exists && product.data().quantity === 8, "Vente, mouvement ou stock incorrect après vente.");
+    assert(sale.exists && sale.data().total === 1000 && sale.data().currency === "GNF" && movement.exists && product.data().quantity === 8, "Vente historique sans devise explicite : GNF par défaut, mouvement ou stock incorrect.");
+  });
+
+  await check("configuration réelle du magasin en GNF et XOF — transaction Firestore et double audit", async () => {
+    const configured = await call("/api/stores/currency/configure", ownerToken, "POST", {
+      orgId, storeId, mode: "GNF_AND_XOF", primaryCurrency: "GNF"
+    });
+    assert(configured.status === 200 && configured.data.ok === true &&
+      configured.data.acceptedCurrencies?.join(",") === "GNF,XOF",
+      "Configuration GNF/XOF refusée (HTTP " + configured.status + ").");
+    await db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId)
+      .update({ salePrices: { GNF: 1000, XOF: 700 } });
+    const [store, orgAudit, creatorAudit] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId).get(),
+      db.doc("organizations/" + orgId + "/auditLogs/" + configured.data.auditId).get(),
+      db.doc("creatorAuditLog/" + configured.data.auditId).get()
+    ]);
+    assert(store.data().currencyMode === "GNF_AND_XOF" &&
+      store.data().primaryCurrency === "GNF" &&
+      store.data().acceptedCurrencies?.join(",") === "GNF,XOF",
+      "Configuration de devises non persistée dans Firestore.");
+    assert(orgAudit.exists && orgAudit.data().action === "store_currency_config_updated" &&
+      creatorAudit.exists && creatorAudit.data().action === "store_currency_config_updated",
+      "Les deux registres d'audit n'ont pas été écrits.");
+    return true;
+  });
+
+  await check("vente réelle en XOF — montant, devise, stock et idempotence vérifiés dans Firestore", async () => {
+    const xofSaleId = "salexof_" + runId.slice(0, 14);
+    const r = await call("/api/sales/record?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
+      saleId: xofSaleId, idempotencyKey: "idemxof_" + runId.slice(0, 12),
+      productId, quantity: 1, method: "Espèces", currency: "XOF"
+    });
+    assert(r.status === 200 && r.data.ok === true && r.data.currency === "XOF" && r.data.total === 700,
+      "Vente XOF refusée ou total incorrect (HTTP " + r.status + ").");
+    const [sale, product, movement] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + xofSaleId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId).get(),
+      db.doc("organizations/" + orgId + "/stockMovements/sale_" + xofSaleId).get()
+    ]);
+    assert(sale.exists && sale.data().currency === "XOF" && sale.data().total === 700 &&
+      sale.data().unitPrice === 700 && product.data().quantity === 7 && movement.exists,
+      "La vente XOF, son prix, son stock ou son mouvement n'est pas cohérent dans Firestore.");
+    const repeated = await call("/api/sales/record?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
+      saleId: xofSaleId, idempotencyKey: "idemxof_" + runId.slice(0, 12),
+      productId, quantity: 1, method: "Espèces", currency: "XOF"
+    });
+    assert(repeated.status === 200 && repeated.data.alreadyApplied === true,
+      "La répétition de la même vente XOF n'est pas idempotente.");
+  });
+
+  await check("refus réel d'une vente XOF après passage du magasin en GNF uniquement", async () => {
+    const configured = await call("/api/stores/currency/configure", ownerToken, "POST", {
+      orgId, storeId, mode: "GNF_ONLY", primaryCurrency: "GNF"
+    });
+    assert(configured.status === 200 && configured.data.ok === true,
+      "Impossible de restreindre le magasin au GNF (HTTP " + configured.status + ").");
+    const rejectedSaleId = "salexofdeny_" + runId.slice(0, 10);
+    const rejected = await call("/api/sales/record?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
+      saleId: rejectedSaleId, idempotencyKey: "idemdeny_" + runId.slice(0, 10),
+      productId, quantity: 1, method: "Espèces", currency: "XOF"
+    });
+    const [sale, product] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + rejectedSaleId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId).get()
+    ]);
+    assert(rejected.status === 409 && sale.exists === false && product.data().quantity === 7,
+      "Une vente XOF interdite a modifié les registres ou le stock.");
   });
 
   await check("remboursement partagé — paiement dans un autre magasin et solde recalculé", async () => {
