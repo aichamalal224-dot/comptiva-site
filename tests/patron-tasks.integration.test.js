@@ -209,7 +209,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const productRef = store.collection('products').doc('multi-currency-product');
     await productRef.set({
       organizationId:orgId, storeId:'store-a', productId:'multi-currency-product',
-      name:'Produit double devise', quantity:8, salePrice:5000,
+      name:'Produit double devise', quantity:8, purchasePrice:3000, purchasePrices:{GNF:3000,XOF:175}, salePrice:5000,
       salePrices:{GNF:5000,XOF:320}
     });
 
@@ -283,6 +283,33 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(dashboard.data.totals.debtRemainingByCurrency.XOF,500);
     assert.equal(dashboard.data.totals.repaymentsTotalsByCurrency.XOF,140);
 
+    const purchaseCatalog=await callable('getStoreTransferProducts')({orgId,storeId:'store-a'});
+    const purchaseProduct=purchaseCatalog.data.products.find(p=>p.productId==='multi-currency-product');
+    assert.deepEqual(purchaseProduct.purchasePrices,{GNF:3000,XOF:175});
+    const orderId='xof-supplier-order-001',receiptId='xof-supplier-receipt-001';
+    const order=await callable('createSupplierOrder')({
+      orgId,storeId:'store-a',orderId,idempotencyKey:'xof-supplier-create-key',
+      supplierName:'Fournisseur FCFA',currency:'XOF',
+      lines:[{productId:'multi-currency-product',quantity:2,unitCost:175}]
+    });
+    assert.equal(order.data.status,'submitted');
+    const orderDoc=store.parent.parent.collection('orders').doc(orderId);
+    assert.equal((await orderDoc.get()).data().currency,'XOF');
+    await callable('transitionSupplierOrder')({
+      orgId,storeId:'store-a',orderId,transitionId:'xof-supplier-accepted-event',
+      idempotencyKey:'xof-supplier-accept-key',status:'supplier_accepted'
+    });
+    const receipt=await callable('receiveSupplierOrder')({
+      orgId,storeId:'store-a',orderId,receiptId,idempotencyKey:'xof-supplier-receipt-key',
+      receivedLines:[{productId:'multi-currency-product',quantity:2}],method:'Espèces'
+    });
+    assert.equal(receipt.data.currency,'XOF');
+    const purchaseDoc=(await store.collection('purchases').doc('supplier_'+receiptId+'_multi-currency-product').get()).data();
+    assert.equal(purchaseDoc.currency,'XOF');
+    assert.equal(purchaseDoc.amount,350);
+    const dashboardAfterPurchase=await callable('getPatronDashboard')({orgId});
+    assert.equal(dashboardAfterPurchase.data.supplierOrders.find(o=>o.id===orderId).currency,'XOF');
+
     await login(ownerUid);
     await callable('setStoreCurrencyConfig')({
       orgId,storeId:'store-a',mode:'GNF_ONLY',primaryCurrency:'GNF'
@@ -298,6 +325,16 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       debtRef.delete(),
       store.collection('payments').doc('xof-repayment-001').delete(),
       store.collection('clients').doc(saleDoc.clientId).delete(),
+      store.collection('purchases').doc('supplier_'+receiptId+'_multi-currency-product').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceipts/'+receiptId).delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderReceiptIdempotency/xof-supplier-receipt-key').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderIdempotency/xof-supplier-create-key').delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierOrderTransitionIdempotency/xof-supplier-accept-key').delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_'+receiptId+'_multi-currency-product').delete(),
+      orderDoc.collection('transitions').doc('created').delete(),
+      orderDoc.collection('transitions').doc('xof-supplier-accepted-event').delete(),
+      orderDoc.collection('transitions').doc('receipt_'+receiptId).delete(),
+      orderDoc.delete(),
       productRef.delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+salePayload.saleId).delete(),
       adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+salePayload.idempotencyKey).delete(),
