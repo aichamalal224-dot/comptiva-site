@@ -102,8 +102,7 @@ export function createComptivaSupportHandlers(deps={}) {
             errorName: error && error.name || "Error",
             firestoreStatus: Number.isInteger(error && error.status) ? error.status : null,
             firestoreCode: typeof (error && error.code) === "string" ? error.code : "UNKNOWN",
-            firestoreReason: typeof (error && error.reason) === "string"
-              ? error.reason.replace(/[\r\n\t]/g, " ").slice(0, 200) : null
+            firestoreReason: firestoreDiagnosticReason(error)
           }));
           return json({error:"Vérification du compte commerçant temporairement indisponible."},503);
         }
@@ -172,8 +171,7 @@ export function createComptivaSupportHandlers(deps={}) {
           errorName: error && error.name || "Error",
           firestoreStatus: Number.isInteger(error && error.status) ? error.status : null,
           firestoreCode: typeof (error && error.code) === "string" ? error.code : "UNKNOWN",
-          firestoreReason: typeof (error && error.reason) === "string"
-            ? error.reason.replace(/[\\r\\n\\t]/g, " ").slice(0, 200) : null
+          firestoreReason: firestoreDiagnosticReason(error)
         }));
         return json({error:"Vérification du compte commerçant temporairement indisponible."},503);
       }
