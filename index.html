@@ -507,6 +507,17 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
         <div class="formactions"><button class="primary" type="button" onclick="comptivaCreateOrganization()">Créer mon espace patron</button></div>
       </div>
       <div id="multiStoreOwnerPanel" class="hidden">
+        <div class="card" style="margin-top:14px" id="multiStoreCurrencySettingsCard">
+          <h3>Devises acceptées par magasin</h3>
+          <p class="footer">Choisissez GNF, FCFA d’Afrique de l’Ouest (XOF), ou les deux. Le vendeur ne peut pas modifier ce réglage. Les prix de chaque produit doivent être enregistrés dans la devise utilisée.</p>
+          <div class="formgrid">
+            <div class="field"><label for="multiStoreCurrencyStore">Magasin concerné</label><select id="multiStoreCurrencyStore" onchange="comptivaLoadStoreCurrencySettings()"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreCurrencyMode">Devises acceptées</label><select id="multiStoreCurrencyMode" onchange="comptivaUpdatePrimaryCurrencyChoices()"><option value="GNF_ONLY">GNF uniquement</option><option value="XOF_ONLY">FCFA (XOF) uniquement</option><option value="GNF_AND_XOF">GNF + FCFA (XOF)</option></select></div>
+            <div class="field"><label for="multiStorePrimaryCurrency">Devise principale</label><select id="multiStorePrimaryCurrency"><option value="GNF">GNF — Franc guinéen</option><option value="XOF">FCFA — Franc CFA d’Afrique de l’Ouest</option></select></div>
+          </div>
+          <button class="primary" type="button" id="multiStoreSaveCurrencyButton" onclick="comptivaSaveStoreCurrencyConfig()">Enregistrer les devises du magasin</button>
+          <p id="multiStoreCurrencyStatus" class="footer" role="status" aria-live="polite"></p>
+        </div>
         <div class="card"><div class="pagehead"><div><h3>Tableau de bord consolidé</h3><p>Indicateurs des magasins calculés côté serveur.</p></div><button class="soft" type="button" onclick="comptivaLoadPatronDashboard()">↻ Actualiser les chiffres</button> <button class="soft" type="button" onclick="comptivaPreviewLegacyMigration()">Vérifier les anciennes données</button> <select id="multiStoreMigrationTarget" aria-label="Magasin cible de la migration"><option value="">Choisir le magasin cible</option></select> <button class="soft" type="button" onclick="comptivaRunLegacyMigration()">Démarrer / reprendre la migration</button></div><div id="multiStoreDashboardStatus" class="notice">Les chiffres consolidés nécessitent le déploiement du service sécurisé et la migration contrôlée des données.</div><div id="multiStoreDashboard" class="stats"></div><div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Magasin</th><th>Ventes</th><th>Dettes restantes</th><th>Remboursements</th><th>Alertes stock</th></tr></thead><tbody id="multiStoreDashboardStores"><tr><td colspan="5" class="empty">Les chiffres apparaîtront après activation du service sécurisé et migration.</td></tr></tbody></table></div><h3 style="margin-top:18px">Commandes attribuées aux vendeurs</h3><div id="multiStorePatronTasks" class="table-wrap"><div class="empty">Aucune commande chargée.</div></div></div><div class="card" style="margin-top:14px" id="multiStoreOwnerSalesCard">
           <h3>Enregistrer une vente dans mon magasin</h3>
           <p class="footer">Le patron utilise le même enregistrement sécurisé que les vendeurs : vente, dette éventuelle et sortie de stock dans une transaction Firebase.</p>
