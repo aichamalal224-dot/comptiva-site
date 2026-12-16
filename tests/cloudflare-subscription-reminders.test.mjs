@@ -76,3 +76,13 @@ test("parcourt plusieurs pages et ne recrée pas une notification existante", as
   assert.deepEqual(replay,{scanned:2,created:0});
   assert.equal(commits,2);
 });
+
+test("rappels aussi une fiche déjà marquée expired", () => {
+  const now = Date.UTC(2026, 11, 7);
+  const events = buildComptivaSubscriptionReminderEvents({
+    status: "expired",
+    trialEnd: now - 86400000
+  }, now);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "expired");
+});
