@@ -26,7 +26,7 @@ test("Production Worker health exposes only the Production environment and 31 HT
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.environment, "production");
-  assert.equal(body.enabledOperations.length, 31);
+  assert.equal(body.enabledOperations.length, 32);
   assert.equal(body.enabledOperations.includes("process-subscription-reminders"), false);
   assert.equal(body.enabledOperations.includes("migrate-legacy-data"), false);
   assert.equal(body.enabledOperations.includes("preview-legacy-migration"), false);
