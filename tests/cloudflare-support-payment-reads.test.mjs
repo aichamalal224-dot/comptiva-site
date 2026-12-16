@@ -111,3 +111,34 @@ test("support directory failures log bounded Firestore diagnostics without chang
   assert.equal(details.environment, "production");
   assert.equal(details.projectId, "comptiva-6c3cb");
 });
+
+test("support ticket history logs bounded Firestore directory diagnostics without changing merchant response", async () => {
+  const { handlers } = fixture({
+    readDocument: async () => {
+      const error = new Error("Firestore denied");
+      error.status = 403;
+      error.code = "PERMISSION_DENIED";
+      error.reason = "Missing or insufficient permissions";
+      throw error;
+    }
+  });
+  const originalError = console.error;
+  const logs = [];
+  console.error = (...args) => logs.push(args);
+  try {
+    const response = await handlers.tickets(requestTickets(), environments[1]);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "Vérification du compte commerçant temporairement indisponible.");
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0][0], "COMPTIVA_SUPPORT_DIRECTORY_READ_FAILED");
+  const details = JSON.parse(logs[0][1]);
+  assert.equal(details.operation, "tickets");
+  assert.equal(details.firestoreStatus, 403);
+  assert.equal(details.firestoreCode, "PERMISSION_DENIED");
+  assert.equal(details.firestoreReason, "Missing or insufficient permissions");
+  assert.equal(details.environment, "production");
+  assert.equal(details.projectId, "comptiva-6c3cb");
+});
