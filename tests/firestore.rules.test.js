@@ -186,7 +186,7 @@ describe('COMPTIVA manual Creator subscription activation safeguards', function 
     const worker = fs.readFileSync(path.join(__dirname, '..', 'cloudflare-creator-audit-read.mjs'), 'utf8');
     assert.ok(worker.includes('createComptivaCreatorAuditReadHandler'));
     assert.ok(worker.includes('isCreator(principal)'));
-    assert.ok(worker.includes('principal.claims.sub === principal.uid'));
+    assert.ok(worker.includes('p.claims.sub === p.uid'));
     assert.ok(worker.includes('creatorAuditLog'));
     assert.ok(worker.includes('createdAt'));
     assert.ok(worker.includes('direction:"DESCENDING"'));
