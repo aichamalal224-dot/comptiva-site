@@ -7,9 +7,11 @@ on:
       - main
     paths:
       - 'cloudflare-business-worker-test.mjs'
+      - 'cloudflare-store-currency-config.mjs'
       - 'cloudflare-subscription-reminders.mjs'
       - 'functions/test-cloudflare-business-live.integration.mjs'
       - 'tests/cloudflare-subscription-reminders.test.mjs'
+      - 'tests/cloudflare-store-currency-config.test.mjs'
       - '.github/workflows/test-cloudflare-business-live.yml'
 
 permissions:
