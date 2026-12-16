@@ -42,4 +42,12 @@ function buildSubscriptionReminderEvents(subscription, now = Date.now()) {
   }];
 }
 
-module.exports = { buildSubscriptionReminderEvents };
+function subscriptionNotificationPath(uid, notificationId) {
+  if (typeof uid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(uid) ||
+      typeof notificationId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(notificationId)) {
+    throw new TypeError('Invalid notification recipient or identifier.');
+  }
+  return 'userNotifications/' + uid + '/items/' + notificationId;
+}
+
+module.exports = { buildSubscriptionReminderEvents, subscriptionNotificationPath };
