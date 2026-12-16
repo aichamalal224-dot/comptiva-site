@@ -392,9 +392,10 @@
 
 
   let supplierProducts=[];
-  window.comptivaUpdateSupplierCurrency=function(){
+  window.comptivaUpdateSupplierCurrency=function(targetRow=null){
     const code=$('multiStoreSupplierCurrency')?.value||'GNF';
-    document.querySelectorAll('#multiStoreSupplierLines [data-supplier-line]').forEach(row=>{
+    const rows=targetRow?[targetRow]:Array.from(document.querySelectorAll('#multiStoreSupplierLines [data-supplier-line]'));
+    rows.forEach(row=>{
       const productId=row.querySelector('[data-product]')?.value,product=supplierProducts.find(p=>p.productId===productId);
       const label=row.querySelector('[data-cost-label]'),input=row.querySelector('[data-cost]');
       if(label)label.textContent='Coût unitaire ('+currencyLabel(code)+')';
@@ -425,7 +426,7 @@
     const code=$('multiStoreSupplierCurrency')?.value||'GNF';
     row.innerHTML='<div class="field"><label>Produit</label><select data-product>'+options+'</select></div><div class="field"><label>Quantité commandée</label><input data-quantity type="number" min="0.01" step="0.01" value="1"></div><div class="field"><label data-cost-label>Coût unitaire ('+currencyLabel(code)+')</label><input data-cost type="number" min="1" step="1"></div><div class="field"><button class="soft" type="button" data-remove>Retirer</button></div>';
     row.querySelector('[data-remove]').addEventListener('click',()=>row.remove());
-    row.querySelector('[data-product]').addEventListener('change',()=>window.comptivaUpdateSupplierCurrency());
+    row.querySelector('[data-product]').addEventListener('change',()=>window.comptivaUpdateSupplierCurrency(row));
     node.appendChild(row);
   };
   window.comptivaCreateSupplierOrder=async function(){
