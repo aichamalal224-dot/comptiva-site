@@ -41,7 +41,7 @@ test("rejects production environment and missing debt permission",async()=>{
 
 test("records an XOF sale using the product's explicit XOF price and labels its debt",async()=>{
  const xofProduct={fields:{...product.fields,salePrices:{mapValue:{fields:{XOF:i(8000)}}}}};
- const h=harness({"organizations/org-1/stores/store-1/products/rice-1":xofProduct});
+ const h=harness({"organizations/org-1/stores/store-1/products/rice-1":xofProduct},{uid:"seller-1",role:"seller",permissions:["debts:create"],store:{currencyMode:"GNF_AND_XOF",acceptedCurrencies:["GNF","XOF"]}});
  const res=await h.handler(req({...body,currency:"XOF",method:"Crédit client",clientName:"Client"}),env);
  assert.equal(res.status,200);const out=await res.json();assert.equal(out.total,16000);assert.equal(out.currency,"XOF");
  assert.equal(h.writes[2].fields.currency.stringValue,"XOF");assert.equal(h.writes[3].fields.currency.stringValue,"XOF");
@@ -53,6 +53,14 @@ test("rejects unsupported currencies and XOF when no XOF product price exists",a
 });
 test("accepts a legacy product only in GNF unless it declares another currency",async()=>{
  const xofLegacy={fields:{...product.fields,currency:s("XOF"),salePrice:i(6500)}};
- const h=harness({"organizations/org-1/stores/store-1/products/rice-1":xofLegacy});
+ const h=harness({"organizations/org-1/stores/store-1/products/rice-1":xofLegacy},{uid:"seller-1",role:"seller",permissions:["debts:create"],store:{currencyMode:"XOF_ONLY",acceptedCurrencies:["XOF"]}});
  const res=await h.handler(req({...body,currency:"XOF"}),env);assert.equal(res.status,200);assert.equal((await res.json()).currency,"XOF");
+});
+
+test("store currency mode is enforced even when a product has an XOF price",async()=>{
+ const xofProduct={fields:{...product.fields,salePrices:{mapValue:{fields:{XOF:i(8000)}}}}};
+ const h=harness({"organizations/org-1/stores/store-1/products/rice-1":xofProduct});
+ assert.equal((await h.handler(req({...body,currency:"XOF"}),env)).status,409);
+ const h2=harness({"organizations/org-1/stores/store-1/products/rice-1":xofProduct},{uid:"seller-1",role:"seller",permissions:["debts:create"],store:{currencyMode:"GNF_AND_XOF",acceptedCurrencies:["GNF"]}});
+ assert.equal((await h2.handler(req({...body,currency:"XOF"}),env)).status,409);
 });
