@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
+const { buildSubscriptionReminderEvents, subscriptionNotificationPath } = require('./subscription-reminders');
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 3, 8, 0, 0);
@@ -50,4 +50,17 @@ test('uses deterministic IDs so scheduled reruns can safely deduplicate', () => 
   const first = buildSubscriptionReminderEvents(subscription, NOW);
   const second = buildSubscriptionReminderEvents(subscription, NOW + 1000);
   assert.equal(first[0].id, second[0].id);
+});
+
+
+test('stores subscription notifications in the recipient-only collection used by the app and Worker', () => {
+  assert.equal(
+    subscriptionNotificationPath('merchant_123', 'subscription_expired_123456'),
+    'userNotifications/merchant_123/items/subscription_expired_123456'
+  );
+});
+
+test('rejects unsafe notification path segments', () => {
+  assert.throws(() => subscriptionNotificationPath('../other-user', 'notice'), TypeError);
+  assert.throws(() => subscriptionNotificationPath('merchant_123', '../notice'), TypeError);
 });
