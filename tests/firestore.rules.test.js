@@ -184,19 +184,19 @@ describe('COMPTIVA manual Creator subscription activation safeguards', function 
 
   it('loads audit history through the Creator-protected Worker route, not a client callable', () => {
     const worker = fs.readFileSync(path.join(__dirname, '..', 'cloudflare-creator-audit-read.mjs'), 'utf8');
-    assert.match(worker, /createComptivaCreatorAuditReadHandler/);
-    assert.match(worker, /isCreator\\(principal\\)/);
-    assert.match(worker, /principal\\.claims\\.sub === principal\\.uid/);
-    assert.match(worker, /creatorAuditLog/);
-    assert.match(worker, /createdAt/);
-    assert.match(worker, /direction:"DESCENDING"/);
+    assert.ok(worker.includes('createComptivaCreatorAuditReadHandler'));
+    assert.ok(worker.includes('isCreator(principal)'));
+    assert.ok(worker.includes('principal.claims.sub === principal.uid'));
+    assert.ok(worker.includes('creatorAuditLog'));
+    assert.ok(worker.includes('createdAt'));
+    assert.ok(worker.includes('direction:"DESCENDING"'));
     const workerEntry = fs.readFileSync(path.join(__dirname, '..', 'cloudflare-business-worker-production.mjs'), 'utf8');
-    assert.match(workerEntry, /\\/api\\/admin\\/audit-log/);
-    assert.match(workerEntry, /creator-audit-log/);
+    assert.ok(workerEntry.includes('/api/admin/audit-log'));
+    assert.ok(workerEntry.includes('creator-audit-log'));
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-    assert.match(html, /\\/api\\/admin\\/audit-log/);
-    assert.doesNotMatch(html, /httpsCallable\\(['"]getCreatorAuditLog['"]\\)/);
-    assert.match(html, /creatorAuditList/);
+    assert.ok(html.includes('/api/admin/audit-log'));
+    assert.ok(!html.includes("httpsCallable('getCreatorAuditLog')"));
+    assert.ok(html.includes('creatorAuditList'));
   });
 
   it('exposes a separate activation action only for merchants present in the secure directory', () => {
