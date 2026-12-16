@@ -115,10 +115,9 @@ test("support directory failures log bounded Firestore diagnostics without chang
 test("support ticket history logs bounded Firestore directory diagnostics without changing merchant response", async () => {
   const { handlers } = fixture({
     readDocument: async () => {
-      const error = new Error("Firestore denied");
+      const error = new Error("Missing or insufficient permissions\nfrom Firestore");
       error.status = 403;
       error.code = "PERMISSION_DENIED";
-      error.reason = "Missing or insufficient permissions";
       throw error;
     }
   });
