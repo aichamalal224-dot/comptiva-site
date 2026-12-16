@@ -16,6 +16,8 @@ function safeId(value) {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
+function currencyCode(value) { return typeof value === "string" && ["GNF", "XOF"].includes(value) ? value : null; }
+
 function positiveInt(value) {
   return Number.isSafeInteger(value) && value > 0;
 }
@@ -37,15 +39,21 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
   const products = docs.map(document => {
     const productId = documentId(document);
     const p = readFields(document);
+    const legacyCurrency = p && (p.currency === undefined || p.currency === null || p.currency === "") ? "GNF" : currencyCode(p && p.currency);
+    const rawPrices = p && p.salePrices && typeof p.salePrices === "object" && !Array.isArray(p.salePrices) ? p.salePrices : null;
+    const salePrices = rawPrices ? Object.fromEntries(Object.entries(rawPrices).filter(([code, amount]) => currencyCode(code) && positiveInt(amount))) : null;
+    const hasValidPrice = rawPrices ? Object.keys(salePrices).length > 0 : !!legacyCurrency && positiveInt(p && p.salePrice);
     if (!safeId(productId) || !p || p.organizationId !== orgId || p.storeId !== storeId ||
         (p.productId && p.productId !== productId) ||
-        !nonNegativeQty(p.quantity) || !positiveInt(p.salePrice)) return null;
+        !nonNegativeQty(p.quantity) || !hasValidPrice) return null;
     return {
       productId,
       name: typeof p.name === "string" ? p.name : productId,
       sku: typeof p.sku === "string" ? p.sku : "",
       quantity: p.quantity,
-      salePrice: p.salePrice
+      currency: legacyCurrency || null,
+      salePrice: legacyCurrency && !rawPrices ? p.salePrice : (salePrices && salePrices.GNF || null),
+      salePrices
     };
   }).filter(Boolean);
   return { products, truncated: docs.length === 100 && (!Object.prototype.hasOwnProperty.call(docs, "nextPageToken") || !!docs.nextPageToken), nextPageToken: docs.nextPageToken || null };
