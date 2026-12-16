@@ -259,6 +259,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
     const openDebts=await callable('getStoreOpenDebts')({orgId,storeId:'store-a'});
     assert.equal(openDebts.data.debts.find(d=>d.debtId===sale.data.debtId).currency,'XOF');
+    await assert.rejects(callable('recordSharedDebtPayment')({
+      orgId,storeId:'store-a',debtStoreId:'store-a',debtId:sale.data.debtId,
+      paymentId:'xof-repayment-wrong-currency',idempotencyKey:'xof-repayment-wrong-currency-key',
+      amount:140,method:'Espèces',currency:'GNF'
+    }), error=>error.code==='functions/failed-precondition');
     const payment=await callable('recordSharedDebtPayment')({
       orgId,storeId:'store-a',debtStoreId:'store-a',debtId:sale.data.debtId,
       paymentId:'xof-repayment-001',idempotencyKey:'xof-repayment-key-001',
