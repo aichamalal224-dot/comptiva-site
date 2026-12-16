@@ -36,7 +36,7 @@ test("Production Worker mounts the owner-only store currency configuration route
   const response = await worker.fetch(new Request("https://worker.example/api/stores/currency/configure", {
     method: "POST",
     headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({})
+    body: JSON.stringify({ orgId: "org_test", storeId: "store_test", mode: "GNF_AND_XOF", primaryCurrency: "GNF" })
   }), env);
   assert.equal(response.status, 401);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
