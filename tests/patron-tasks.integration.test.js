@@ -209,8 +209,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const productRef = store.collection('products').doc('multi-currency-product');
     await productRef.set({
       organizationId:orgId, storeId:'store-a', productId:'multi-currency-product',
-      name:'Produit double devise', quantity:8, purchasePrice:3000, purchasePrices:{GNF:3000,XOF:175}, salePrice:5000,
-      salePrices:{GNF:5000,XOF:320}
+      name:'Produit double devise', quantity:8, purchasePrice:3000, purchasePrices:{GNF:3000}, salePrice:5000,
+      salePrices:{GNF:5000}
     });
 
     await login(sellerAUid);
@@ -234,8 +234,22 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(storeConfig.primaryCurrency,'XOF');
     assert.deepEqual(storeConfig.acceptedCurrencies,['GNF','XOF']);
     assert.equal((await adminDb.collection('organizations').doc(orgId).collection('storeCurrencyConfigAudit').get()).size>0,true);
+    const pricePayload={orgId,storeId:'store-a',productId:'multi-currency-product',
+      idempotencyKey:'multi-currency-price-update-key',
+      salePrices:{GNF:5000,XOF:320},purchasePrices:{GNF:3000,XOF:175}};
+    const priceUpdate=await callable('updateStoreProductPrices')(pricePayload);
+    assert.deepEqual(priceUpdate.data.salePrices,{GNF:5000,XOF:320});
+    assert.deepEqual(priceUpdate.data.purchasePrices,{GNF:3000,XOF:175});
+    assert.equal((await productRef.get()).data().salePrice,5000);
+    assert.equal((await productRef.get()).data().purchasePrice,3000);
+    assert.equal((await adminDb.collection('organizations').doc(orgId).collection('storeProductPriceAudit').get()).size>0,true);
+    const priceReplay=await callable('updateStoreProductPrices')(pricePayload);
+    assert.equal(priceReplay.data.alreadyApplied,true);
 
     await login(sellerAUid);
+    await assert.rejects(callable('updateStoreProductPrices')({
+      ...pricePayload,idempotencyKey:'seller-price-update-denied'
+    }), error=>error.code==='functions/permission-denied');
     const catalog=await callable('getStoreSaleCatalog')({orgId,storeId:'store-a'});
     assert.deepEqual(catalog.data.acceptedCurrencies,['GNF','XOF']);
     const listed=catalog.data.products.find(p=>p.productId==='multi-currency-product');
