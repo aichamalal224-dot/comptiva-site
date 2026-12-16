@@ -158,7 +158,21 @@ export function createComptivaSupportHandlers(deps={}) {
     if(!creator) {
       let directory;
       try { directory=await read(env,"merchantDirectory/"+p.uid); }
-      catch (_) { return json({error:"Vérification du compte commerçant temporairement indisponible."},503); }
+      catch (error) {
+        // Keep history-read diagnostics aligned with first-message diagnostics.
+        // Never log merchant identifiers, tokens, or document contents.
+        console.error("COMPTIVA_SUPPORT_DIRECTORY_READ_FAILED", JSON.stringify({
+          operation: "tickets",
+          environment: env.COMPTIVA_ENVIRONMENT,
+          projectId: env.FIREBASE_PROJECT_ID,
+          errorName: error && error.name || "Error",
+          firestoreStatus: Number.isInteger(error && error.status) ? error.status : null,
+          firestoreCode: typeof (error && error.code) === "string" ? error.code : "UNKNOWN",
+          firestoreReason: typeof (error && error.reason) === "string"
+            ? error.reason.replace(/[\\r\\n\\t]/g, " ").slice(0, 200) : null
+        }));
+        return json({error:"Vérification du compte commerçant temporairement indisponible."},503);
+      }
       if(!directory || directory.uid!==p.uid) return json({error:"Compte commerçant introuvable."},403);
     }
     try {
