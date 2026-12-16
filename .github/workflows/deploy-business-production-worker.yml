@@ -69,7 +69,7 @@ jobs:
               !String(credentials.client_email || "").endsWith("@comptiva-6c3cb.iam.gserviceaccount.com")) {
             throw new Error("Refusing to deploy Firestore rules outside Firebase Production.");
           }
-          console.log("Firebase Production identity verified.");
+          console.log("Firebase Production identity verified:", credentials.client_email);
           NODE
       - name: Deploy Firestore rules and indexes only (no Cloud Functions or billing)
         run: |
