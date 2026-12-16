@@ -27,7 +27,7 @@ test("owner saves GNF and XOF atomically with a matching audit entry",async()=>{
   const res=await h.handler(request({orgId:"org-1",storeId:"store-1",mode:"GNF_AND_XOF",primaryCurrency:"XOF"}),env);
   assert.equal(res.status,200);
   assert.deepEqual((await res.json()).acceptedCurrencies,["GNF","XOF"]);
-  assert.equal(h.calls.writes.length,2);
+  assert.equal(h.calls.writes.length,3);
   assert.equal(h.calls.writes[0].path,"organizations/org-1/stores/store-1");
   assert.deepEqual(h.calls.writes[0].updateMask,["currencyMode","primaryCurrency","acceptedCurrencies"]);
   assert.equal(h.calls.writes[1].path,"organizations/org-1/auditLogs/audit-123");
@@ -36,6 +36,10 @@ test("owner saves GNF and XOF atomically with a matching audit entry",async()=>{
   assert.equal(h.calls.writes[1].fields.previousCurrencyMode.stringValue,"GNF_ONLY");
   assert.equal(h.calls.writes[1].fields.currencyMode.stringValue,"GNF_AND_XOF");
   assert.deepEqual(h.calls.writes[1].fields.acceptedCurrencies.arrayValue.values.map(v=>v.stringValue),["GNF","XOF"]);
+  assert.equal(h.calls.writes[2].path,"creatorAuditLog/audit-123");
+  assert.equal(h.calls.writes[2].fields.action.stringValue,"store_currency_config_updated");
+  assert.equal(h.calls.writes[2].fields.organizationId.stringValue,"org-1");
+  assert.equal(h.calls.writes[2].fields.storeId.stringValue,"store-1");
 });
 
 test("supports GNF-only and XOF-only configurations",async()=>{
