@@ -87,3 +87,11 @@ test('refunds must match the source currency and remain within the original amou
   assert.equal(currency.validateRefundCurrency(source, { amount: 9500, currency: 'XOF' }, 1000).reason, 'refund_exceeds_original_amount');
   assert.equal(currency.validateRefundCurrency({ id: 'legacy', amount: 3000 }, { amount: 500 }).currency, 'GNF');
 });
+
+
+test('financial records reject impossible dates and invalid purchase quantities', () => {
+  assert.equal(currency.validateFinancialRecord({ id: 'A4', amount: 100, date: '2026-02-29' }, 'purchase').reason, 'invalid_financial_record_date');
+  assert.equal(currency.validateFinancialRecord({ id: 'A5', amount: 100, date: '2024-02-29' }, 'purchase').valid, true);
+  assert.equal(currency.validateFinancialRecord({ id: 'A6', amount: 100, date: '2026-12-01', quantity: -1 }, 'purchase').reason, 'invalid_purchase_quantity');
+  assert.equal(currency.validateFinancialRecord({ id: 'A7', amount: 100, date: '2026-12-01', quantity: 1.5 }, 'purchase').reason, 'invalid_purchase_quantity');
+});
