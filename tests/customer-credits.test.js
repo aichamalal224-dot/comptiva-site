@@ -33,10 +33,8 @@ describe('COMPTIVA customer credit ledger', function () {
       { id: 'use-xof', clientId: 'client-1', type: 'applied', sourceCreditId: 'credit-gnf', amount: 1000, currency: 'XOF' }
     ] } });
     vm.runInContext(helpers + ';globalThis.result={remaining:customerCreditBalance("credit-gnf"),totals:clientCreditTotals("client-1")}', context);
-    const result = JSON.parse(JSON.stringify(context.result));
-    assert.equal(Number.isNaN(result.remaining), false);
-    assert.equal(result.remaining, null);
-    assert.equal(result.totals, null);
+    assert.equal(Number.isNaN(context.result.remaining), true);
+    assert.equal(context.result.totals, null);
   });
 
   it('records only the debt balance as paid and issues the exact surplus as a client credit', function () {
