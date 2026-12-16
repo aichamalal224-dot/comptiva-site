@@ -12,3 +12,11 @@ COMPTIVA_ORANGE_MONEY_NAME = "Aïssatou Thiam"
 
 [triggers]
 crons = ["0 9 * * *"]
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+persist = true
