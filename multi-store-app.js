@@ -22,6 +22,7 @@
     if(choices)choices.innerHTML=stores.map(s=>'<label style="display:flex;gap:8px;align-items:center;margin:7px 0"><input type="checkbox" value="'+esc(s.id)+'"> '+esc(s.name||s.id)+'</label>').join('')||'<span class="footer">Créez un magasin avant d’inviter un vendeur.</span>';
     const patronSaleStore=$('multiStoreOwnerSalesStore');if(patronSaleStore){const old=patronSaleStore.value;patronSaleStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old&&s.status==='active'))patronSaleStore.value=old;else if(stores.filter(s=>s.status==='active').length===1)patronSaleStore.value=stores.find(s=>s.status==='active').id;}
     const currencyStore=$('multiStoreCurrencyStore');if(currencyStore){const old=currencyStore.value;currencyStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old&&s.status==='active'))currencyStore.value=old;else if(stores.filter(s=>s.status==='active').length)currencyStore.value=stores.find(s=>s.status==='active').id;window.comptivaLoadStoreCurrencySettings?.();}
+    const priceStore=$('multiStoreProductPriceStore');if(priceStore){const old=priceStore.value;priceStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old&&s.status==='active'))priceStore.value=old;else if(stores.filter(s=>s.status==='active').length)priceStore.value=stores.find(s=>s.status==='active').id;window.comptivaLoadStoreProductPrices?.();}
     const taskStore=$('multiStoreTaskStore');if(taskStore)taskStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');
     const migrationTarget=$('multiStoreMigrationTarget');if(migrationTarget){const previous=migrationTarget.value;migrationTarget.innerHTML='<option value="">Choisir le magasin cible</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===previous&&s.status==='active'))migrationTarget.value=previous;else if(stores.filter(s=>s.status==='active').length===1)migrationTarget.value=stores.find(s=>s.status==='active').id;}
     refreshTaskSellerChoices();
@@ -516,6 +517,66 @@
     window.comptivaUpdatePrimaryCurrencyChoices();
     const statusNode=$('multiStoreCurrencyStatus');
     if(statusNode)statusNode.textContent='Configuration actuelle : '+(store.currencyMode||'GNF_ONLY')+' · devise principale : '+(store.primaryCurrency||'GNF')+'.';
+  };
+  let storePriceProducts=[];
+  window.comptivaLoadStoreProductPrices=async function(){
+    const storeId=$('multiStoreProductPriceStore')?.value,productSelect=$('multiStoreProductPriceProduct'),statusNode=$('multiStoreProductPriceStatus');
+    storePriceProducts=[];
+    if(!storeId||!productSelect)return;
+    if(statusNode)statusNode.textContent='Chargement des produits et de leurs prix…';
+    productSelect.innerHTML='<option value="">Chargement…</option>';
+    try{
+      const result=await callComptivaTaskFunction('getStoreTransferProducts',{orgId:organization.id,storeId});
+      storePriceProducts=Array.isArray(result.products)?result.products:[];
+      productSelect.innerHTML='<option value="">Choisir un produit</option>'+storePriceProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name||p.productId)+'</option>').join('');
+      window.comptivaLoadProductPriceFields();
+      if(statusNode)statusNode.textContent=storePriceProducts.length+' produit(s) chargés. Les champs vides signifient qu’aucun prix n’est configuré dans cette devise.';
+    }catch(error){productSelect.innerHTML='<option value="">Catalogue indisponible</option>';if(statusNode)statusNode.textContent='Chargement des produits impossible : '+(error.message||error);}
+  };
+  window.comptivaLoadProductPriceFields=function(){
+    const productId=$('multiStoreProductPriceProduct')?.value,product=storePriceProducts.find(p=>p.productId===productId);
+    if(!product)return;
+    const sale=product.salePrices||{},purchase=product.purchasePrices||{};
+    $('multiStoreSalePriceGNF').value=sale.GNF||'';
+    $('multiStoreSalePriceXOF').value=sale.XOF||'';
+    $('multiStorePurchasePriceGNF').value=purchase.GNF||'';
+    $('multiStorePurchasePriceXOF').value=purchase.XOF||'';
+  };
+  window.comptivaSaveStoreProductPrices=async function(){
+    const storeId=$('multiStoreProductPriceStore')?.value,productId=$('multiStoreProductPriceProduct')?.value;
+    const button=$('multiStoreSaveProductPricesButton'),statusNode=$('multiStoreProductPriceStatus');
+    if(!ready()||!owner()||!storeId||!productId||!button){if(statusNode)statusNode.textContent='Sélectionnez un magasin et un produit. Seul le patron peut modifier les prix.';return;}
+    const readMap=entries=>{
+      const map={};
+      for(const [code,id] of entries){
+        const raw=$(id)?.value?.trim()||'';
+        if(!raw)continue;
+        const value=Number(raw);
+        if(!Number.isSafeInteger(value)||value<=0)throw new Error('Chaque prix renseigné doit être un entier positif.');
+        map[code]=value;
+      }
+      return map;
+    };
+    let salePrices,purchasePrices;
+    try{
+      salePrices=readMap([['GNF','multiStoreSalePriceGNF'],['XOF','multiStoreSalePriceXOF']]);
+      purchasePrices=readMap([['GNF','multiStorePurchasePriceGNF'],['XOF','multiStorePurchasePriceXOF']]);
+      if(!Object.keys(salePrices).length)throw new Error('Renseignez au moins un prix de vente.');
+    }catch(error){if(statusNode)statusNode.textContent=error.message;return;}
+    button.disabled=true;if(statusNode)statusNode.textContent='Enregistrement sécurisé des prix…';
+    try{
+      const result=await callComptivaTaskFunction('updateStoreProductPrices',{
+        orgId:organization.id,storeId,productId,
+        idempotencyKey:'price_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),
+        salePrices,purchasePrices
+      });
+      const product=storePriceProducts.find(p=>p.productId===productId);
+      if(product){product.salePrices=result.salePrices;product.purchasePrices=result.purchasePrices;}
+      if(statusNode)statusNode.textContent='Prix enregistrés et confirmés par le serveur. Vente : '+Object.entries(result.salePrices).map(([code,value])=>formatMoney(value,code)).join(' · ')+'.';
+      if($('multiStoreOwnerSalesStore')?.value===storeId)await window.comptivaLoadPatronSaleCatalog();
+      if($('multiStoreSupplierStore')?.value===storeId)await window.comptivaLoadSupplierProducts();
+    }catch(error){if(statusNode)statusNode.textContent='Prix non confirmés : '+(error.message||error);}
+    finally{button.disabled=false;}
   };
   window.comptivaSaveStoreCurrencyConfig=async function(){
     const storeId=$('multiStoreCurrencyStore')?.value,mode=$('multiStoreCurrencyMode')?.value,primaryCurrency=$('multiStorePrimaryCurrency')?.value;
