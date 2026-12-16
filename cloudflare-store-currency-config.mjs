@@ -70,6 +70,15 @@ export function createComptivaStoreCurrencyConfigHandler(deps={}) {
           currencyMode:str(body.mode),
           primaryCurrency:str(body.primaryCurrency),
           acceptedCurrencies:arr(acceptedCurrencies)
+        },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+        {type:"create",path:"creatorAuditLog/"+auditId,fields:{
+          action:str("store_currency_config_updated"),
+          organizationId:str(body.orgId),
+          storeId:str(body.storeId),
+          actorUid:str(principal.uid),
+          currencyMode:str(body.mode),
+          primaryCurrency:str(body.primaryCurrency),
+          acceptedCurrencies:arr(acceptedCurrencies)
         },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
       ]);
       done=true;
