@@ -1133,7 +1133,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
          !safeId(prior.storeId)||prior.storeId!==priorStoreId||
          !safeId(prior.id)||seenIds.has(prior.id)||
          !safeId(prior.idempotencyKey)||seenKeys.has(prior.idempotencyKey)||
-         !positiveInt(prior.amount)||!safeId(prior.createdBy)||
+         !positiveInt(prior.amount)||(normalizeCurrency(prior.currency)||'GNF')!==debtCurrency||!safeId(prior.createdBy)||
          prior.status==='reversed'||prior.reversedAt!==undefined||prior.reversalId!==undefined){
         fail('failed-precondition','Historique des remboursements invalide : vérification nécessaire.');
       }
