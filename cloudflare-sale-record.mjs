@@ -11,6 +11,7 @@ const safeId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const qtyOk=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))&&Math.abs(v*100-Math.round(v*100))<1e-8;
 const positiveInt=v=>Number.isSafeInteger(v)&&v>0,units=v=>Math.round(v*100),fromUnits=v=>v/100;
 const normalizeCurrency=v=>typeof v==="string"&&["GNF","XOF"].includes(v.trim().toUpperCase())?v.trim().toUpperCase():null;
+const CURRENCY_MODES={GNF_ONLY:["GNF"],XOF_ONLY:["XOF"],GNF_AND_XOF:["GNF","XOF"]};
 const encode=v=>{if(v===null)return{nullValue:null};if(typeof v==="string")return{stringValue:v};if(typeof v==="boolean")return{booleanValue:v};if(typeof v==="number")return Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v};if(Array.isArray(v))return{arrayValue:{values:v.map(encode)}};if(v&&typeof v==="object")return{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};return{nullValue:null};};
 const decode=doc=>doc&&doc.fields?decodeFields(doc.fields):null;
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
@@ -34,6 +35,12 @@ export function createComptivaRecordSaleHandler(deps={}) {
   let principal,access;try{principal=await auth(request,env.FIREBASE_PROJECT_ID);}catch(_){return json({error:"Authentification requise."},401);}
   try{access=await authorize(env,principal,orgId,storeId);}catch(_){return json({error:"Accès au magasin refusé."},403);}
   if(!access||access.uid!==principal.uid)return json({error:"Accès au magasin refusé."},403);
+  const storeMode=access.store&&access.store.currencyMode;
+  const acceptedCurrencies=storeMode===undefined?["GNF"]:CURRENCY_MODES[storeMode];
+  if(!acceptedCurrencies||!Array.isArray(acceptedCurrencies)||
+    (access.store?.acceptedCurrencies!==undefined&&JSON.stringify(access.store.acceptedCurrencies)!==JSON.stringify(acceptedCurrencies)))
+    return json({error:"Configuration des devises du magasin invalide. Vérification du patron nécessaire."},409);
+  if(!acceptedCurrencies.includes(currency))return json({error:"Cette devise n’est pas autorisée pour ce magasin."},409);
   const root="organizations/"+orgId,store=root+"/stores/"+storeId;
   const productPath=store+"/products/"+productId,salePath=store+"/sales/"+saleId,debtPath=store+"/debts/debt_"+saleId;
   const idemPath=root+"/saleIdempotency/"+idempotencyKey,movementPath=root+"/stockMovements/sale_"+saleId;
