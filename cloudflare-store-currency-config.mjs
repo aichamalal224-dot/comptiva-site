@@ -1,4 +1,4 @@
-import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
+import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 import { authenticateFirebaseRequest, firestoreDocumentRequest } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, isComptivaCreatorPrincipal } from "./cloudflare-authorization.mjs";
 
