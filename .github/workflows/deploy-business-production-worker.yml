@@ -148,7 +148,7 @@ jobs:
               const required = [
                 "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence",
                 "payment-request", "payment-config", "payment-review", "manual-subscription-activation",
-                "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list",
+                "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list", "creator-audit-log",
                 "support-send", "support-tickets", "support-conversation", "notifications-read",
                 "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order",
                 "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer",
