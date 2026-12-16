@@ -22,6 +22,28 @@ test('store modes constrain accepted and primary currencies', () => {
   assert.equal(currency.isCurrencyAccepted({ mode: 'GNF_ONLY', primaryCurrency: 'GNF' }, 'XOF'), false);
   assert.equal(currency.isCurrencyAccepted({ mode: 'GNF_AND_XOF', primaryCurrency: 'GNF' }, 'XOF'), true);
 });
+test('transaction currency must be accepted by the store configuration', () => {
+  const both = { mode: 'GNF_AND_XOF', primaryCurrency: 'GNF' };
+  assert.deepEqual(currency.validateTransactionCurrency(both, { amount: 12500, currency: 'XOF' }), {
+    valid: true, currency: 'XOF', amount: 12500, storeMode: 'GNF_AND_XOF'
+  });
+  assert.equal(currency.validateTransactionCurrency(
+    { mode: 'GNF_ONLY', primaryCurrency: 'GNF' }, { amount: 12500, currency: 'XOF' }
+  ).reason, 'currency_not_accepted_by_store');
+  assert.equal(currency.validateTransactionCurrency(
+    undefined, { amount: 12500 }
+  ).currency, 'GNF');
+  assert.equal(currency.validateTransactionCurrency(
+    { mode: 'XOF_ONLY', primaryCurrency: 'GNF' }, { amount: 12500, currency: 'XOF' }
+  ).reason, 'invalid_store_currency_config');
+  assert.equal(currency.validateTransactionCurrency(
+    both, { amount: 1.5, currency: 'XOF' }
+  ).reason, 'invalid_currency_amount');
+  assert.equal(currency.validateTransactionCurrency(
+    both, { amount: 1, currency: 'XAF' }
+  ).reason, 'unsupported_currency');
+});
+
 test('amounts are validated as safe integer values', () => {
   assert.equal(currency.validateCurrencyAmount(15000, 'XOF').valid, true);
   assert.equal(currency.validateCurrencyAmount(0, 'GNF').valid, true);
