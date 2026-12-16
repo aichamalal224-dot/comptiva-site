@@ -124,8 +124,7 @@ try {
   const [subscription, refDoc, audits, notification] = await Promise.all([
     db.doc("merchantSubscriptions/" + primary.uid).get(),
     db.doc(referencePath).get(),
-    db.collection("creatorAuditLog").where("merchantUid", "==", primary.uid).get(),
-    db.doc("userNotifications/" + primary.uid + "/items").get()
+    db.collection("creatorAuditLog").where("merchantUid", "==", primary.uid).get()
   ]);
   assert(subscription.exists && subscription.data().status === "paid" &&
     subscription.data().activationMode === "manual_creator" &&
