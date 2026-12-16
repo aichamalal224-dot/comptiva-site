@@ -374,7 +374,6 @@ try {
     const secondLogin = await secondLoginResponse.json().catch(() => ({}));
     assert(secondLoginResponse.ok && secondLogin.localId === ownerUid && typeof secondLogin.idToken === "string",
       "Deuxième session Firebase du même commerçant impossible.");
-    createdAuthTokens.push(secondLogin.idToken);
     const documentUrl = "https://firestore.googleapis.com/v1/projects/" + PROJECT +
       "/databases/(default)/documents/users/" + ownerUid + "/comptivaData/main";
     const marker = "sync-" + runId;
