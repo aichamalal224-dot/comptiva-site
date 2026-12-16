@@ -535,7 +535,7 @@
   };
   window.comptivaLoadProductPriceFields=function(){
     const productId=$('multiStoreProductPriceProduct')?.value,product=storePriceProducts.find(p=>p.productId===productId);
-    if(!product)return;
+    if(!product){['multiStoreSalePriceGNF','multiStoreSalePriceXOF','multiStorePurchasePriceGNF','multiStorePurchasePriceXOF'].forEach(id=>{if($(id))$(id).value='';});return;}
     const sale=product.salePrices||{},purchase=product.purchasePrices||{};
     $('multiStoreSalePriceGNF').value=sale.GNF||'';
     $('multiStoreSalePriceXOF').value=sale.XOF||'';
