@@ -78,9 +78,49 @@ function calculateDebtBalance(debt, payments) {
   return { valid: true, currency, amount, paid, remaining: amount - paid };
 }
 
+
+/** Validate purchases and expenses without assuming a single store currency. */
+function validateFinancialRecord(record, kind) {
+  if (!['purchase', 'expense'].includes(kind) || !record || typeof record !== 'object' || Array.isArray(record)) return { valid: false, reason: 'invalid_financial_record' };
+  if (typeof record.id !== 'string' || !record.id || !Number.isSafeInteger(record.amount) || record.amount <= 0) return { valid: false, reason: 'invalid_financial_record_amount_or_id' };
+  const currency = resolveRecordCurrency(record);
+  if (!currency) return { valid: false, reason: 'unsupported_currency' };
+  if (typeof record.date !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(record.date) || !Number.isFinite(Date.parse(record.date + 'T00:00:00Z'))) return { valid: false, reason: 'invalid_financial_record_date' };
+  if (kind === 'purchase' && record.quantity !== undefined && (!Number.isSafeInteger(record.quantity) || record.quantity < 0)) return { valid: false, reason: 'invalid_purchase_quantity' };
+  return { valid: true, currency, amount: record.amount };
+}
+function summarizeFinancialRecords(records, kind, dateFilter) {
+  if (!Array.isArray(records)) return { valid: false, reason: 'invalid_records' };
+  const totals = { GNF: 0, XOF: 0 }, counts = { GNF: 0, XOF: 0 }, ids = new Set();
+  for (const record of records) {
+    const checked = validateFinancialRecord(record, kind);
+    if (!checked.valid || ids.has(record.id)) return { valid: false, reason: checked.reason || 'duplicate_record_id' };
+    ids.add(record.id);
+    const matches = dateFilter === undefined || record.date === dateFilter || (typeof dateFilter === 'string' && dateFilter.length === 7 && record.date.slice(0, 7) === dateFilter);
+    if (!matches) continue;
+    totals[checked.currency] += checked.amount;
+    counts[checked.currency] += 1;
+    if (!Number.isSafeInteger(totals[checked.currency])) return { valid: false, reason: 'currency_total_out_of_range' };
+  }
+  return { valid: true, totals, counts };
+}
+/** Refunds stay in the original operation's currency and cannot exceed its remaining amount. */
+function validateRefundCurrency(original, refund, alreadyRefunded = 0) {
+  if (!original || typeof original !== 'object' || !refund || typeof refund !== 'object' ||
+      !Number.isSafeInteger(original.amount) || original.amount <= 0 ||
+      !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
+      !Number.isSafeInteger(alreadyRefunded) || alreadyRefunded < 0) return { valid: false, reason: 'invalid_refund_ledger' };
+  const originalCurrency = resolveRecordCurrency(original), refundCurrency = resolveRecordCurrency(refund);
+  if (!originalCurrency || !refundCurrency) return { valid: false, reason: 'unsupported_currency' };
+  if (originalCurrency !== refundCurrency) return { valid: false, reason: 'currency_mismatch' };
+  const totalRefunded = alreadyRefunded + refund.amount;
+  if (!Number.isSafeInteger(totalRefunded) || totalRefunded > original.amount) return { valid: false, reason: 'refund_exceeds_original_amount' };
+  return { valid: true, currency: originalCurrency, totalRefunded, remaining: original.amount - totalRefunded };
+}
+
 const api = Object.freeze({ CURRENCIES, STORE_CURRENCY_MODES, normalizeCurrencyCode,
   normalizeStoreCurrencyConfig, isCurrencyAccepted, resolveRecordCurrency,
-  validateCurrencyAmount, formatCurrencyAmount, sumByCurrency, calculateDebtBalance });
+  validateCurrencyAmount, formatCurrencyAmount, sumByCurrency, calculateDebtBalance, validateFinancialRecord, summarizeFinancialRecords, validateRefundCurrency });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') Object.defineProperty(window, 'ComptivaCurrencyModel', {
   value: api, configurable: false, enumerable: false, writable: false
