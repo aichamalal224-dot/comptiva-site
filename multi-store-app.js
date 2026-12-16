@@ -612,7 +612,7 @@
       const storeRef=ref.collection('stores').doc();
       const batch=krediStore.batch();
       batch.set(ref,{ownerUid:krediUser.uid,name,status:'active',storeCount:1,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-      batch.set(storeRef,{name:'Magasin principal',status:'active',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+      batch.set(storeRef,{name:'Magasin principal',status:'active',currencyMode:'GNF_ONLY',primaryCurrency:'GNF',acceptedCurrencies:['GNF'],createdAt:firebase.firestore.FieldValue.serverTimestamp()});
       await batch.commit();
       await loadOwner();
     }catch(error){status('Création non confirmée : '+(error.message||error),true)}
