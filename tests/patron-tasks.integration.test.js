@@ -766,10 +766,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const result = await list({ orgId, storeId: 'store-a' });
     const listed = result.data.products.find(product => product.productId === 'catalog-product');
     assert.deepEqual(listed, {
-      productId: 'catalog-product', name: 'Riz 5 kg', sku: 'RIZ-05', quantity: 12, purchasePrices:{GNF:9000}
+      productId: 'catalog-product', name: 'Riz 5 kg', sku: 'RIZ-05', quantity: 12, purchasePrices:{GNF:9000}, salePrices:{}
     });
     for (const product of result.data.products) {
-      assert.deepEqual(Object.keys(product).sort(), ['name', 'productId', 'purchasePrices', 'quantity', 'sku']);
+      assert.deepEqual(Object.keys(product).sort(), ['name', 'productId', 'purchasePrices', 'quantity', 'salePrices', 'sku']);
     }
     await login(sellerAUid);
     await assert.rejects(
