@@ -26,7 +26,7 @@ export function createComptivaRecordSaleHandler(deps={}) {
   const allowed=["saleId","idempotencyKey","productId","quantity","method","cashAmount","mobileAmount","clientName","clientPhone","currency"];
   if(!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).some(k=>!allowed.includes(k)))return json({error:"Informations de vente invalides."},400);
   const {saleId,idempotencyKey,productId,quantity:qty,method,cashAmount=0,mobileAmount=0,clientName="",clientPhone="",currency:requestedCurrency}=b;
-  const currency=requestedCurrency===undefined?"GNF":normalizeCurrencyCode(requestedCurrency);
+  const currency=requestedCurrency===undefined?"GNF":normalizeCurrency(requestedCurrency);
   if(!currency||!safeId(orgId)||!safeId(storeId)||!safeId(saleId)||!safeId(idempotencyKey)||!safeId(productId)||!qtyOk(qty)||qty<=0||
     !["Espèces","Orange Money","Mobile Money","Crédit client","Mixte"].includes(method)||
     !Number.isSafeInteger(cashAmount)||cashAmount<0||!Number.isSafeInteger(mobileAmount)||mobileAmount<0||
@@ -51,7 +51,7 @@ export function createComptivaRecordSaleHandler(deps={}) {
    if(!product)return json({error:"Produit introuvable dans ce magasin."},404);
    const legacyCurrency=product.currency===undefined||product.currency===null||product.currency===""?"GNF":normalizeCurrency(product.currency);
    const configuredPrices=product.salePrices&&typeof product.salePrices==="object"&&!Array.isArray(product.salePrices)?product.salePrices:null;
-   const unitPrice=configuredPrices&&Object.prototype.hasOwnProperty.call(configuredPrices,currency)?configuredPrices[currency]:(currency==="GNF"&&!configuredPrices?product.salePrice:null);
+   const unitPrice=configuredPrices&&Object.prototype.hasOwnProperty.call(configuredPrices,currency)?configuredPrices[currency]:(!configuredPrices&&legacyCurrency===currency?product.salePrice:null);
    if(product.organizationId!==orgId||product.storeId!==storeId||(product.productId&&product.productId!==productId)||!qtyOk(product.quantity)||!positiveInt(unitPrice)||
       (!configuredPrices&&legacyCurrency!==currency))return json({error:"Fiche produit, devise du prix ou stock invalide."},409);
    const available=units(product.quantity);if(qtyUnits>available)return json({error:"Stock insuffisant pour cette vente."},409);
