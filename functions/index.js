@@ -7,6 +7,7 @@ const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestor
 const { buildSubscriptionReminderEvents, subscriptionNotificationPath } = require('./subscription-reminders');
 const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
 const { isPaymentProviderConfigured } = require('./payment-provider-config');
+const { normalizeCurrency, normalizeStoreCurrencyConfig, getProductPrice, listProductSalePrices } = require('./currency');
 
 initializeApp();
 const db = getFirestore();
@@ -410,7 +411,7 @@ async function actorFor(orgId, storeId, action) {
   if (!storeSnap.exists || storeSnap.data().status !== 'active') {
     fail('not-found', 'Magasin introuvable ou inactif.');
   }
-  if (uid === org.ownerUid) return { uid, org, orgRef, storeRef, role:'owner' };
+  if (uid === org.ownerUid) return { uid, org, orgRef, storeRef, store:storeSnap.data() || {}, role:'owner' };
   const memberRef = orgRef.collection('members').doc(uid);
   const memberSnap = await memberRef.get();
   if (!memberSnap.exists) fail('permission-denied', 'Adhésion introuvable.');
@@ -424,7 +425,7 @@ async function actorFor(orgId, storeId, action) {
   // une adhésion ancienne/incomplète ne doit jamais recevoir des droits implicites.
   const permissions = Array.isArray(member.permissions) ? member.permissions : [];
   if (!permissions.includes(action)) fail('permission-denied', 'Permission insuffisante.');
-  return { uid, org, orgRef, storeRef, role:'seller', member };
+  return { uid, org, orgRef, storeRef, store:storeSnap.data() || {}, role:'seller', member };
 }
 
 function quantity(value) {
@@ -738,31 +739,45 @@ exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
 exports.getStoreSaleCatalog = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId } = request.data || {};
   const actor = await actorFor.call(request, orgId, storeId, 'products:read');
+  const currencyConfig = normalizeStoreCurrencyConfig(actor.store);
+  if (!currencyConfig.valid) fail('failed-precondition', 'Configuration des devises du magasin invalide. Vérification du patron nécessaire.');
   const snapshot = await actor.storeRef.collection('products').limit(200).get();
   const products = snapshot.docs.map(doc => {
     const p = doc.data() || {};
     if (p.organizationId !== orgId || p.storeId !== storeId ||
-        (p.productId && p.productId !== doc.id) ||
-        !nonNegativeQty(p.quantity) || !positiveInt(p.salePrice)) return null;
+        (p.productId && p.productId !== doc.id) || !nonNegativeQty(p.quantity)) return null;
+    const allPrices = listProductSalePrices(p);
+    const salePrices = Object.fromEntries(currencyConfig.acceptedCurrencies
+      .filter(code => Number.isSafeInteger(allPrices[code]) && allPrices[code] > 0)
+      .map(code => [code, allPrices[code]]));
+    if (!Object.keys(salePrices).length) return null;
     return { productId: doc.id, name: typeof p.name === 'string' ? p.name : doc.id,
-      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity, salePrice: p.salePrice };
+      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity,
+      currency: p.currency || 'GNF', salePrice: salePrices.GNF || null, salePrices };
   }).filter(Boolean);
-  return { products, truncated: snapshot.size === 200 };
+  return { products, truncated: snapshot.size === 200,
+    currencyMode: currencyConfig.mode, primaryCurrency: currencyConfig.primaryCurrency,
+    acceptedCurrencies: currencyConfig.acceptedCurrencies };
 });
 
 exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId, saleId, idempotencyKey, productId, quantity: qty,
-    method, cashAmount=0, mobileAmount=0, clientName='', clientPhone='' } = request.data || {};
+    method, cashAmount=0, mobileAmount=0, clientName='', clientPhone='', currency:requestedCurrency } = request.data || {};
   if (!safeId(saleId) || !safeId(idempotencyKey) || !safeId(productId) ||
       !nonNegativeQty(qty) || qty <= 0 ||
       !['Espèces','Orange Money','Mobile Money','Crédit client','Mixte'].includes(method) ||
       !Number.isSafeInteger(cashAmount) || cashAmount < 0 ||
       !Number.isSafeInteger(mobileAmount) || mobileAmount < 0 ||
       typeof clientName !== 'string' || clientName.trim().length > 120 ||
-      typeof clientPhone !== 'string' || clientPhone.trim().length > 30) {
+      typeof clientPhone !== 'string' || clientPhone.trim().length > 30 ||
+      (requestedCurrency !== undefined && !normalizeCurrency(requestedCurrency))) {
     fail('invalid-argument', 'Informations de vente invalides.');
   }
   const actor = await actorFor.call(request, orgId, storeId, 'sales:create');
+  const currencyConfig = normalizeStoreCurrencyConfig(actor.store);
+  if (!currencyConfig.valid) fail('failed-precondition', 'Configuration des devises du magasin invalide.');
+  const currency = requestedCurrency === undefined ? currencyConfig.primaryCurrency : normalizeCurrency(requestedCurrency);
+  if (!currencyConfig.acceptedCurrencies.includes(currency)) fail('failed-precondition', 'Cette devise n’est pas autorisée pour ce magasin.');
   const productRef = actor.storeRef.collection('products').doc(productId);
   const saleRef = actor.storeRef.collection('sales').doc(saleId);
   const debtRef = actor.storeRef.collection('debts').doc('debt_' + saleId);
@@ -776,11 +791,11 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
       tx.get(productRef), tx.get(saleRef), tx.get(debtRef), tx.get(idemRef), tx.get(movementRef)
     ]);
     const signature = JSON.stringify({orgId,storeId,saleId,productId,qtyUnits,method,cashAmount,mobileAmount,
-      clientName:clientName.trim(),clientPhone:clientPhone.trim()});
+      clientName:clientName.trim(),clientPhone:clientPhone.trim(),currency});
     if (idemSnap.exists || saleSnap.exists || movementSnap.exists) {
       const prior = idemSnap.exists ? idemSnap.data() : {};
       if (prior.signature === signature && saleSnap.exists && movementSnap.exists) {
-        response = { ok:true, saleId, total:prior.total, debtId:prior.debtId || null, alreadyApplied:true };
+        response = { ok:true, saleId, total:prior.total, currency, debtId:prior.debtId || null, alreadyApplied:true };
         return;
       }
       fail('already-exists', 'Cette vente ou sa clé d’idempotence est déjà utilisée.');
@@ -794,7 +809,8 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
     }
     const availableUnits = quantity(product.quantity);
     if (qtyUnits > availableUnits) fail('failed-precondition', 'Stock insuffisant pour cette vente.');
-    const unitPrice = product.salePrice;
+    const unitPrice = getProductPrice(product, currency);
+    if (!positiveInt(unitPrice)) fail('failed-precondition', 'Aucun prix valide n’est configuré pour cet article dans cette devise.');
     const total = Math.round((qtyUnits / 100) * unitPrice);
     if (!positiveInt(total)) fail('failed-precondition', 'Montant total de vente invalide.');
     let paidAmount = 0;
@@ -814,7 +830,7 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
         name:clientName.trim(), phone:clientPhone.trim(), createdBy:actor.uid,
         createdAt:FieldValue.serverTimestamp() });
       tx.create(debtRef, { id:debtRef.id, organizationId:orgId, storeId, saleId,
-        clientId:clientRef.id, clientName:clientName.trim(), amount:creditAmount,
+        clientId:clientRef.id, clientName:clientName.trim(), currency, amount:creditAmount,
         paidAmount:0, remaining:creditAmount, status:'unpaid',
         description:'Crédit lié à la vente '+saleId, createdBy:actor.uid,
         createdAt:FieldValue.serverTimestamp(), updatedAt:FieldValue.serverTimestamp() });
@@ -823,7 +839,7 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
     const recordedCashAmount = method==='Mixte'?cashAmount:(method==='Espèces'?total:0);
     const recordedMobileAmount = method==='Mixte'?mobileAmount:(['Orange Money','Mobile Money'].includes(method)?total:0);
     tx.create(saleRef, { id:saleId, organizationId:orgId, storeId, productId,
-      productName:product.name || productId, quantity:qty, unitPrice, total, method,
+      productName:product.name || productId, quantity:qty, currency, unitPrice, total, method,
       saleType:creditAmount>0?'credit':'paid',
       paidAmount, creditAmount, debtId:creditAmount>0?debtRef.id:null,
       clientId:creditAmount>0?clientRef.id:null, clientName:creditAmount>0?clientName.trim():null,
@@ -836,7 +852,7 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
       createdAt:FieldValue.serverTimestamp() });
     tx.create(idemRef, { saleId, signature, total, debtId:creditAmount>0?debtRef.id:null,
       createdBy:actor.uid, createdAt:FieldValue.serverTimestamp() });
-    response = { ok:true, saleId, total, debtId:creditAmount>0?debtRef.id:null, alreadyApplied:false };
+    response = { ok:true, saleId, total, currency, debtId:creditAmount>0?debtRef.id:null, alreadyApplied:false };
   });
   return response;
 });
@@ -1174,7 +1190,7 @@ exports.createOrganizationStore = onCall({ region: REGION }, async function(requ
     }
     if (actualCount < 1 || actualCount >= 5) fail('resource-exhausted', 'Votre organisation peut gérer au maximum cinq magasins.');
     createdStoreCount = actualCount + 1;
-    tx.create(storeRef, { name: name.trim(), status: 'active', createdAt: FieldValue.serverTimestamp() });
+    tx.create(storeRef, { name: name.trim(), status: 'active', currencyMode:'GNF_ONLY', primaryCurrency:'GNF', acceptedCurrencies:['GNF'], createdAt: FieldValue.serverTimestamp() });
     tx.update(orgRef, { storeCount: createdStoreCount });
   });
   return { ok: true, storeId: storeRef.id, storeCount: createdStoreCount };
