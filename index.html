@@ -554,6 +554,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
           <p class="footer">Créez une commande, consignez la réponse du fournisseur, puis enregistrez chaque réception réelle. Le stock augmente uniquement à la réception confirmée.</p>
           <div class="formgrid">
             <div class="field"><label for="multiStoreSupplierStore">Magasin destinataire</label><select id="multiStoreSupplierStore" onchange="comptivaLoadSupplierProducts()"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreSupplierCurrency">Devise de la commande</label><select id="multiStoreSupplierCurrency" onchange="comptivaUpdateSupplierCurrency()"><option value="GNF">GNF — Franc guinéen</option><option value="XOF">FCFA — Franc CFA d’Afrique de l’Ouest</option></select></div>
             <div class="field"><label for="multiStoreSupplierName">Nom du fournisseur</label><input id="multiStoreSupplierName" maxlength="120" placeholder="Nom du fournisseur"></div>
             <div class="field"><label for="multiStoreSupplierPhone">Téléphone (facultatif)</label><input id="multiStoreSupplierPhone" maxlength="30" type="tel"></div>
           </div>
