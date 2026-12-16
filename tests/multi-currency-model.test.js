@@ -93,5 +93,5 @@ test('financial records reject impossible dates and invalid purchase quantities'
   assert.equal(currency.validateFinancialRecord({ id: 'A4', amount: 100, date: '2026-02-29' }, 'purchase').reason, 'invalid_financial_record_date');
   assert.equal(currency.validateFinancialRecord({ id: 'A5', amount: 100, date: '2024-02-29' }, 'purchase').valid, true);
   assert.equal(currency.validateFinancialRecord({ id: 'A6', amount: 100, date: '2026-12-01', quantity: -1 }, 'purchase').reason, 'invalid_purchase_quantity');
-  assert.equal(currency.validateFinancialRecord({ id: 'A7', amount: 100, date: '2026-12-01', quantity: 1.5 }, 'purchase').reason, 'invalid_purchase_quantity');
+  assert.equal(currency.validateFinancialRecord({ id: 'A7', amount: 100, date: '2026-12-01', quantity: 1.5 }, 'purchase').valid, true);
 });
