@@ -67,8 +67,8 @@ if (!trialUi.includes("payload.uid!==requestedUid") || !trialUi.includes("payloa
 if (trialUi.includes('payload.subscription.uid')) {
   throw new Error('Trial UI must not expect a subscription object absent from the callable response.');
 }
-if (!trialUi.includes("httpsCallable('startMerchantTrial')") || !trialUi.includes("get({source:'server'})")) {
-  throw new Error('Trial UI must call the secure Firebase function and confirm the record from the server.');
+if (!trialUi.includes("'/api/subscriptions/start-trial'") || !trialUi.includes("get({source:'server'})")) {
+  throw new Error('Trial UI must call the authenticated Worker route and confirm the record from Firebase server.');
 }
 
 
