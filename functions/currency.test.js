@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeCurrency, normalizeStoreCurrencyConfig, getProductPrice, listProductSalePrices } = require('./currency');
+const { normalizeCurrency, normalizeStoreCurrencyConfig, getProductPrice, listProductSalePrices, getProductPurchasePrice, listProductPurchasePrices } = require('./currency');
 
 test('legacy store currency configuration remains GNF-only',()=>{
   assert.deepEqual(normalizeStoreCurrencyConfig({}),{
@@ -35,4 +35,12 @@ test('product currency field can explicitly designate legacy single-currency XOF
   const product={currency:'XOF',salePrice:2800};
   assert.equal(getProductPrice(product,'XOF'),2800);
   assert.equal(getProductPrice(product,'GNF'),null);
+});
+
+test('purchase prices are kept separate by currency and legacy purchase prices remain GNF',()=>{
+  assert.equal(getProductPurchasePrice({purchasePrice:3000},'GNF'),3000);
+  assert.equal(getProductPurchasePrice({purchasePrice:3000},'XOF'),null);
+  const product={purchasePrice:3000,purchasePrices:{GNF:3000,XOF:180,XAF:50}};
+  assert.equal(getProductPurchasePrice(product,'XOF'),180);
+  assert.deepEqual(listProductPurchasePrices(product),{GNF:3000,XOF:180});
 });
