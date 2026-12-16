@@ -17,7 +17,7 @@ const STORE_CURRENCY_MODES = Object.freeze({
 });
 
 function normalizeCurrencyCode(value) {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(CURRENCIES, value.trim().toUpperCase())
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
     ? value.trim().toUpperCase()
     : null;
 }
