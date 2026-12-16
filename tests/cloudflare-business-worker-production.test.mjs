@@ -17,7 +17,7 @@ const env = {
   COMPTIVA_ALLOWED_ORIGIN: origin
 };
 
-test("Production Worker health exposes only the Production environment and 31 HTTP operations", async () => {
+test("Production Worker health exposes only the Production environment and 32 HTTP operations", async () => {
   const response = await worker.fetch(new Request("https://worker.example/health", {
     headers: { Origin: origin }
   }), env);
@@ -30,6 +30,16 @@ test("Production Worker health exposes only the Production environment and 31 HT
   assert.equal(body.enabledOperations.includes("process-subscription-reminders"), false);
   assert.equal(body.enabledOperations.includes("migrate-legacy-data"), false);
   assert.equal(body.enabledOperations.includes("preview-legacy-migration"), false);
+});
+
+test("Production Worker mounts the owner-only store currency configuration route", async () => {
+  const response = await worker.fetch(new Request("https://worker.example/api/stores/currency/configure", {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({})
+  }), env);
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
 });
 
 test("Production Worker rejects TEST project credentials and TEST preview origins", async () => {
