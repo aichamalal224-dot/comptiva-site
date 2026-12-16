@@ -600,9 +600,6 @@ exports.transitionSupplierOrder = onCall({ region: REGION }, async function(requ
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
     if (idemSnap.exists || eventSnap.exists) fail('already-exists', 'Cette transition a déjà été enregistrée.');
     const order = orderSnap.data() || {};
-    const orderCurrency = resolveCurrency(order.currency);
-    if (!orderCurrency) fail('failed-precondition', 'Devise de la commande fournisseur invalide.');
-    resultingCurrency = orderCurrency;
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId) {
       fail('permission-denied', 'Commande hors de cette organisation ou de ce magasin.');
     }
@@ -651,6 +648,10 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId)))
     ]);
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
+    const order = orderSnap.data() || {};
+    const orderCurrency = resolveCurrency(order.currency);
+    if (!orderCurrency) fail('failed-precondition', 'Devise de la commande fournisseur invalide.');
+    resultingCurrency = orderCurrency;
     if (receiptSnap.exists || idemSnap.exists) {
       const priorReceipt = receiptSnap.exists ? receiptSnap.data() : null;
       const priorIdem = idemSnap.exists ? idemSnap.data() : null;
@@ -673,7 +674,6 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       }
       fail('already-exists', 'Cette référence ou cette clé de réception a déjà servi pour une autre opération.');
     }
-    const order = orderSnap.data() || {};
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId ||
         !['supplier_accepted','partially_received'].includes(order.status) || !Array.isArray(order.lines)) {
       fail('failed-precondition', 'La commande doit être acceptée avant toute réception.');
