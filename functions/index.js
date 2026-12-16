@@ -1821,9 +1821,10 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const activeStoreDocs=storesSnap.docs.filter(doc=>doc.data().status==='active');
   const stores=await Promise.all(activeStoreDocs.map(async doc=>{
     const base=doc.ref;
-    const [sales,debts,payments,products]=await Promise.all([
+    const [sales,debts,payments,products,purchases]=await Promise.all([
       base.collection('sales').limit(1000).get(),base.collection('debts').limit(1000).get(),
-      base.collection('payments').limit(1000).get(),base.collection('products').limit(1000).get()
+      base.collection('payments').limit(1000).get(),base.collection('products').limit(1000).get(),
+      base.collection('purchases').limit(1000).get()
     ]);
     const sum=(rows,key)=>rows.docs.reduce((n,d)=>n+(Number.isSafeInteger(d.data()[key])?d.data()[key]:0),0);
     const sumByCurrency=(rows,key)=>rows.docs.reduce((totals,d)=>{
@@ -1837,7 +1838,8 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
     },{GNF:0,XOF:0});
     const salesTotalsByCurrency=sumByCurrency(sales,'total');
     const repaymentsTotalsByCurrency=sumByCurrency(payments,'amount');
-    const invalidCurrencyCount=[...sales.docs,...activeDebts,...payments.docs].filter(d=>!resolveCurrency((d.data()||{}).currency)).length;
+    const purchasesTotalsByCurrency=sumByCurrency(purchases,'amount');
+    const invalidCurrencyCount=[...sales.docs,...activeDebts,...payments.docs,...purchases.docs].filter(d=>!resolveCurrency((d.data()||{}).currency)).length;
     const lowStock=products.docs.filter(d=>{const p=d.data();return nonNegativeQty(p.quantity)&&nonNegativeQty(p.alertAt)&&p.quantity<=p.alertAt;}).length;
     const storeData=doc.data()||{};
     return {storeId:doc.id,name:storeData.name||'Magasin',
@@ -1846,9 +1848,10 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       acceptedCurrencies:normalizeStoreCurrencyConfig(storeData).acceptedCurrencies,
       salesCount:sales.size,salesTotal:salesTotalsByCurrency.GNF,salesTotalsByCurrency,
       debtCount:activeDebts.length,debtRemaining:debtRemainingByCurrency.GNF,debtRemainingByCurrency,
-      repaymentsTotal:repaymentsTotalsByCurrency.GNF,repaymentsTotalsByCurrency,invalidCurrencyCount,
+      repaymentsTotal:repaymentsTotalsByCurrency.GNF,repaymentsTotalsByCurrency,
+      purchasesTotal:purchasesTotalsByCurrency.GNF,purchasesTotalsByCurrency,invalidCurrencyCount,
       productCount:products.size,lowStockCount:lowStock,
-      metricsTruncated:sales.size===1000||debts.size===1000||payments.size===1000||products.size===1000};
+      metricsTruncated:sales.size===1000||debts.size===1000||payments.size===1000||products.size===1000||purchases.size===1000};
   }));
   const orders=(await Promise.all(ordersSnap.docs.map(async doc=>{const o=doc.data()||{};const historySnap=await doc.ref.collection('transitions').get();const history=historySnap.docs.map(eventDoc=>{const e=eventDoc.data()||{};return {id:eventDoc.id,fromStatus:e.fromStatus||'',toStatus:e.toStatus||'',reason:e.reason||'',updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'?new Date(e.createdAt.toMillis()).toISOString():null};}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));return {id:doc.id,storeId:o.storeId||'',assignedSellerUid:o.assignedSellerUid||'',title:o.title||'',description:o.description||'',status:o.status||'unknown',createdBy:o.createdBy||'',createdAt:o.createdAt&&typeof o.createdAt.toMillis==='function'?new Date(o.createdAt.toMillis()).toISOString():null,updatedAt:o.updatedAt&&typeof o.updatedAt.toMillis==='function'?new Date(o.updatedAt.toMillis()).toISOString():null,cancellationReason:o.cancellationReason||'',history};}))).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
   const supplierOrders=(await Promise.all(supplierOrdersSnap.docs.map(async doc=>{
@@ -1883,13 +1886,14 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
         t.salesTotalsByCurrency[code]+=s.salesTotalsByCurrency?.[code]||0;
         t.debtRemainingByCurrency[code]+=s.debtRemainingByCurrency?.[code]||0;
         t.repaymentsTotalsByCurrency[code]+=s.repaymentsTotalsByCurrency?.[code]||0;
+        t.purchasesTotalsByCurrency[code]+=s.purchasesTotalsByCurrency?.[code]||0;
       }
       t.salesCount+=s.salesCount;t.debtCount+=s.debtCount;t.productCount+=s.productCount;t.lowStockCount+=s.lowStockCount;t.invalidCurrencyCount+=s.invalidCurrencyCount||0;
       t.salesTotal=t.salesTotalsByCurrency.GNF;t.debtRemaining=t.debtRemainingByCurrency.GNF;
-      t.repaymentsTotal=t.repaymentsTotalsByCurrency.GNF;return t;
+      t.repaymentsTotal=t.repaymentsTotalsByCurrency.GNF;t.purchasesTotal=t.purchasesTotalsByCurrency.GNF;return t;
     },{salesCount:0,salesTotal:0,salesTotalsByCurrency:{GNF:0,XOF:0},
       debtCount:0,debtRemaining:0,debtRemainingByCurrency:{GNF:0,XOF:0},
-      repaymentsTotal:0,repaymentsTotalsByCurrency:{GNF:0,XOF:0},invalidCurrencyCount:0,productCount:0,lowStockCount:0})};
+      repaymentsTotal:0,repaymentsTotalsByCurrency:{GNF:0,XOF:0},purchasesTotal:0,purchasesTotalsByCurrency:{GNF:0,XOF:0},invalidCurrencyCount:0,productCount:0,lowStockCount:0})};
 });
 
 
