@@ -16,6 +16,7 @@ test('supports the three approved store currency modes',()=>{
 test('rejects invalid and inconsistent store currency configuration',()=>{
   assert.equal(normalizeStoreCurrencyConfig({currencyMode:'XOF_ONLY',primaryCurrency:'GNF'}).valid,false);
   assert.equal(normalizeStoreCurrencyConfig({currencyMode:'GNF_ONLY',primaryCurrency:'GNF',acceptedCurrencies:['XOF']}).valid,false);
+  assert.equal(normalizeStoreCurrencyConfig({currencyMode:'toString',primaryCurrency:'GNF'}).valid,false);
   assert.equal(normalizeCurrency('XAF'),null);
 });
 test('legacy product prices are GNF and cannot be silently sold in XOF',()=>{
