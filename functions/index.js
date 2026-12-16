@@ -1858,7 +1858,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'
         ?new Date(e.createdAt.toMillis()).toISOString():null
     };}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));
-    return {id:doc.id,storeId:o.storeId||'',supplierName:o.supplierName||'',currency:resolveCurrency(o.currency)||'GNF',
+    return {id:doc.id,storeId:o.storeId||'',supplierName:o.supplierName||'',currency:resolveCurrency(o.currency),
       supplierPhone:o.supplierPhone||'',notes:o.notes||'',status:o.status||'unknown',
       lines:Array.isArray(o.lines)?o.lines.map(line=>({productId:line.productId||'',
         productName:line.productName||line.productId||'',quantity:line.quantity||0,
