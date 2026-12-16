@@ -7,7 +7,7 @@ const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestor
 const { buildSubscriptionReminderEvents, subscriptionNotificationPath } = require('./subscription-reminders');
 const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
 const { isPaymentProviderConfigured } = require('./payment-provider-config');
-const { normalizeCurrency, normalizeStoreCurrencyConfig, getProductPrice, listProductSalePrices } = require('./currency');
+const { STORE_CURRENCY_MODES, normalizeCurrency, normalizeStoreCurrencyConfig, getProductPrice, listProductSalePrices } = require('./currency');
 
 initializeApp();
 const db = getFirestore();
@@ -730,6 +730,7 @@ exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
         !Number.isSafeInteger(remaining) || remaining !== d.amount - paid || remaining <= 0 ||
         !['unpaid', 'partial', undefined].includes(d.status)) return null;
     return { debtId: doc.id, clientId: d.clientId, amount: d.amount,
+      currency: normalizeCurrency(d.currency) || 'GNF',
       paidAmount: paid, remaining, status: d.status || (paid ? 'partial' : 'unpaid') };
   }).filter(Boolean);
   return { debts, truncated: snapshot.size === 200 };
@@ -758,6 +759,42 @@ exports.getStoreSaleCatalog = onCall({ region: REGION }, async function(request)
   return { products, truncated: snapshot.size === 200,
     currencyMode: currencyConfig.mode, primaryCurrency: currencyConfig.primaryCurrency,
     acceptedCurrencies: currencyConfig.acceptedCurrencies };
+});
+
+exports.setStoreCurrencyConfig = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, mode, primaryCurrency } = request.data || {};
+  const acceptedCurrencies = STORE_CURRENCY_MODES[mode];
+  if (!safeId(orgId) || !safeId(storeId) || !acceptedCurrencies ||
+      !normalizeCurrency(primaryCurrency) || !acceptedCurrencies.includes(normalizeCurrency(primaryCurrency))) {
+    fail('invalid-argument', 'Configuration de devise invalide.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'store:write');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut modifier la devise du magasin.');
+  const storeCurrencyAuditRef = actor.orgRef.collection('storeCurrencyConfigAudit').doc();
+  await db.runTransaction(async tx => {
+    const storeSnap = await tx.get(actor.storeRef);
+    if (!storeSnap.exists || storeSnap.data().status !== 'active') fail('not-found', 'Magasin introuvable ou inactif.');
+    const current = normalizeStoreCurrencyConfig(storeSnap.data());
+    tx.update(actor.storeRef, {
+      currencyMode: mode,
+      primaryCurrency: normalizeCurrency(primaryCurrency),
+      acceptedCurrencies: [...acceptedCurrencies],
+      currencyConfigUpdatedBy: actor.uid,
+      currencyConfigUpdatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(storeCurrencyAuditRef, {
+      action: 'store_currency_config_updated',
+      organizationId: orgId, storeId,
+      previousMode: current.valid ? current.mode : 'invalid',
+      previousPrimaryCurrency: current.valid ? current.primaryCurrency : '',
+      previousAcceptedCurrencies: current.valid ? current.acceptedCurrencies : [],
+      newMode: mode, newPrimaryCurrency: normalizeCurrency(primaryCurrency),
+      newAcceptedCurrencies: [...acceptedCurrencies],
+      actorUid: actor.uid, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok:true, storeId, mode, primaryCurrency:normalizeCurrency(primaryCurrency),
+    acceptedCurrencies:[...acceptedCurrencies] };
 });
 
 exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
@@ -804,7 +841,7 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
     const product = productSnap.data() || {};
     if (product.organizationId !== orgId || product.storeId !== storeId ||
         (product.productId && product.productId !== productId) ||
-        !nonNegativeQty(product.quantity) || !positiveInt(product.salePrice)) {
+        !nonNegativeQty(product.quantity) || !Object.keys(listProductSalePrices(product)).length) {
       fail('failed-precondition', 'Fiche produit ou stock invalide.');
     }
     const availableUnits = quantity(product.quantity);
@@ -1046,9 +1083,10 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
 });
 
 exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(request) {
-  const { orgId, storeId, debtStoreId=storeId, debtId, paymentId, idempotencyKey, amount, method } = request.data || {};
+  const { orgId, storeId, debtStoreId=storeId, debtId, paymentId, idempotencyKey, amount, method, currency:requestedCurrency } = request.data || {};
   if(!safeId(debtId)||!safeId(paymentId)||!safeId(idempotencyKey)||!safeId(storeId)||!safeId(debtStoreId)||!positiveInt(amount) ||
-    !['Espèces','Orange Money','Mobile Money','Mixte','Autre'].includes(method)) fail('invalid-argument','Informations de remboursement invalides.');
+    !['Espèces','Orange Money','Mobile Money','Mixte','Autre'].includes(method) ||
+    (requestedCurrency !== undefined && !normalizeCurrency(requestedCurrency))) fail('invalid-argument','Informations de remboursement invalides.');
   // Le remboursement peut être encaissé dans un magasin différent de celui
   // qui porte la dette. Un vendeur doit avoir les droits dans les deux magasins.
   const paymentActor=await actorFor.call(request,orgId,storeId,'payments:create');
@@ -1067,6 +1105,9 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
     ]);
     if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
     const debt=debtSnap.data();
+    const debtCurrency = normalizeCurrency(debt.currency) || 'GNF';
+    const paymentCurrency = requestedCurrency === undefined ? debtCurrency : normalizeCurrency(requestedCurrency);
+    if (paymentCurrency !== debtCurrency) fail('failed-precondition','La devise du remboursement doit être identique à celle de la dette.');
     // Une réponse réseau perdue après validation doit être rejouable sans doubler le paiement.
     if(paymentSnap.exists||idemSnap.exists){
       const prior=paymentSnap.exists?paymentSnap.data():null;
@@ -1075,7 +1116,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
         idem.debtStoreId===debtStoreId&&prior.id===paymentId&&prior.idempotencyKey===idempotencyKey&&
         prior.organizationId===orgId&&prior.storeId===storeId&&prior.debtStoreId===debtStoreId&&
         prior.debtId===debtId&&prior.clientId===debt.clientId&&prior.amount===amount&&
-        prior.method===method&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
+        prior.method===method&&(normalizeCurrency(prior.currency)||'GNF')===paymentCurrency&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
       if(same)return;
       fail('already-exists','Cette clé ou référence de remboursement a déjà servi pour une autre opération.');
     }
@@ -1111,13 +1152,13 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
     if(amount>remaining) fail('failed-precondition','Le remboursement dépasse le solde restant.');
     const paidAfter=paid+amount, remainingAfter=debt.amount-paidAfter;
     tx.create(paymentRef,{id:paymentId,idempotencyKey,debtId,clientId:debt.clientId,organizationId:orgId,
-      storeId,debtStoreId,paymentStoreId:storeId,amount,method,createdBy:paymentActor.uid,
+      storeId,debtStoreId,paymentStoreId:storeId,amount,currency:paymentCurrency,method,createdBy:paymentActor.uid,
       createdAt:FieldValue.serverTimestamp(),status:'posted'});
     tx.create(idemRef,{paymentId,debtId,debtStoreId,createdAt:FieldValue.serverTimestamp()});
     tx.update(debtRef,{paidAmount:paidAfter,remaining:remainingAfter,
       status:remainingAfter===0?'paid':'partially_paid',updatedAt:FieldValue.serverTimestamp()});
   });
-  return {ok:true,debtStoreId,paymentStoreId:storeId};
+  return {ok:true,debtStoreId,paymentStoreId:storeId,currency:paymentCurrency};
 });
 
 
