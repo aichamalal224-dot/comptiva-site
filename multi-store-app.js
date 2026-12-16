@@ -348,9 +348,9 @@
       if(!totals)throw new Error('Réponse du tableau de bord incomplète.');
       const cards=[
         ['Ventes',String(totals.salesCount),'Opérations enregistrées'],
-        ['Chiffre des ventes',Number(totals.salesTotal||0).toLocaleString('fr-FR')+' GNF','Tous les magasins'],
-        ['Dettes restantes',Number(totals.debtRemaining||0).toLocaleString('fr-FR')+' GNF',String(totals.debtCount)+' dettes'],
-        ['Remboursements',Number(totals.repaymentsTotal||0).toLocaleString('fr-FR')+' GNF','Paiements enregistrés'],
+        ['Chiffre des ventes',formatCurrencyTotals(totals.salesTotalsByCurrency||{GNF:totals.salesTotal||0}),'Tous les magasins'],
+        ['Dettes restantes',formatCurrencyTotals(totals.debtRemainingByCurrency||{GNF:totals.debtRemaining||0}),String(totals.debtCount)+' dettes'],
+        ['Remboursements',formatCurrencyTotals(totals.repaymentsTotalsByCurrency||{GNF:totals.repaymentsTotal||0}),'Paiements enregistrés'],
         ['Produits',String(totals.productCount),'Tous les magasins'],
         ['Alertes stock',String(totals.lowStockCount),'Stocks faibles ou épuisés'],
         ['Vendeurs en ligne',String(payload.result?.sellerTotals?.online||0),
@@ -362,7 +362,7 @@
         ? 'ATTENTION — données historiques non migrées : les totaux affichés ne couvrent que les magasins déjà raccordés. '+(migration.message||'')
         : 'Données du serveur reçues. ')+(payload.result?.metricsTruncated?' ATTENTION — indicateurs partiels : une rubrique contient au moins 1 000 enregistrements. ':'')+(payload.result?.sellersTruncated?' ATTENTION — au moins 500 vendeurs/invitations : la liste peut être incomplète. ':'')+(payload.result?.ordersTruncated?' ATTENTION — au moins 100 commandes : la liste peut être incomplète. ':'')+ 'Dernière actualisation : '+new Date(payload.result.generatedAt).toLocaleString('fr-FR');
       const list=$('multiStoreDashboardStores');
-      if(list)list.innerHTML=rows.length?rows.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+Number(s.salesTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.debtRemaining||0).toLocaleString('fr-FR')+' GNF</td><td>'+Number(s.repaymentsTotal||0).toLocaleString('fr-FR')+' GNF</td><td>'+esc(s.lowStockCount)+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">Aucune donnée de magasin migrée pour le moment.</td></tr>';
+      if(list)list.innerHTML=rows.length?rows.map(s=>'<tr><td>'+esc(s.name)+'<div class="footer">'+esc(s.currencyMode||'GNF_ONLY')+'</div></td><td>'+esc(formatCurrencyTotals(s.salesTotalsByCurrency||{GNF:s.salesTotal||0}))+'</td><td>'+esc(formatCurrencyTotals(s.debtRemainingByCurrency||{GNF:s.debtRemaining||0}))+'</td><td>'+esc(formatCurrencyTotals(s.repaymentsTotalsByCurrency||{GNF:s.repaymentsTotal||0}))+'</td><td>'+esc(s.lowStockCount)+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">Aucune donnée de magasin migrée pour le moment.</td></tr>';
       const taskNode=$('multiStorePatronTasks');
       const tasks=payload.result?.orders||[];
       const sellerNames=new Map((payload.result?.sellers||[]).map(v=>[v.uid,[v.firstName,v.lastName].filter(Boolean).join(' ')]));
@@ -520,6 +520,11 @@
     select.value=safe.includes(previous)?previous:(safe.includes(primary)?primary:safe[0]);
   };
   const currencyLabel=code=>code==='XOF'?'FCFA':'GNF';
+  const formatCurrencyTotals=totals=>{
+    const values=['GNF','XOF'].filter(code=>Number.isSafeInteger(totals&&totals[code])&&totals[code]>0)
+      .map(code=>formatMoney(totals[code],code));
+    return values.length?values.join(' · '):'0 GNF';
+  };
   const productPriceFor=(product,code)=>{
     if(!product)return null;
     if(product.salePrices&&Object.prototype.hasOwnProperty.call(product.salePrices,code))return product.salePrices[code];
