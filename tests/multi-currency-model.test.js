@@ -42,3 +42,20 @@ test('formats each amount with its correct currency label', () => {
   assert.match(currency.formatCurrencyAmount(5000, 'XOF'), /FCFA$/);
   assert.equal(currency.formatCurrencyAmount(5000, 'XAF'), '—');
 });
+
+test('debt repayments must match the debt currency and cannot overpay', () => {
+  const xofDebt = { id: 'D-XOF', amount: 12000, currency: 'XOF' };
+  assert.deepEqual(currency.calculateDebtBalance(xofDebt, [
+    { id: 'P1', debtId: 'D-XOF', amount: 5000, currency: 'XOF' },
+    { id: 'P2', debtId: 'D-XOF', amount: 2000, currency: 'XOF' }
+  ]), { valid: true, currency: 'XOF', amount: 12000, paid: 7000, remaining: 5000 });
+  assert.equal(currency.calculateDebtBalance(xofDebt, [
+    { id: 'P1', debtId: 'D-XOF', amount: 5000, currency: 'GNF' }
+  ]).reason, 'currency_mismatch');
+  assert.equal(currency.calculateDebtBalance(xofDebt, [
+    { id: 'P1', debtId: 'D-XOF', amount: 13000, currency: 'XOF' }
+  ]).reason, 'payments_exceed_debt');
+  assert.equal(currency.calculateDebtBalance({ id: 'D-GNF', amount: 10000 }, [
+    { id: 'P1', debtId: 'D-GNF', amount: 2500 }
+  ]).remaining, 7500);
+});
