@@ -1102,6 +1102,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
   const idemRef=paymentActor.orgRef.collection('paymentIdempotency').doc(idempotencyKey);
   const historyQuery=db.collectionGroup('payments')
     .where('organizationId','==',orgId).where('debtId','==',debtId);
+  let resolvedPaymentCurrency = null;
   await db.runTransaction(async tx=>{
     const [debtSnap,paymentSnap,idemSnap,historySnap]=await Promise.all([
       tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef),tx.get(historyQuery)
@@ -1111,6 +1112,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
     const debtCurrency = resolveCurrency(debt.currency);
     if (!debtCurrency) fail('failed-precondition','Devise de dette invalide. Vérification nécessaire.');
     const paymentCurrency = requestedCurrency === undefined ? debtCurrency : normalizeCurrency(requestedCurrency);
+    resolvedPaymentCurrency = paymentCurrency;
     if (paymentCurrency !== debtCurrency) fail('failed-precondition','La devise du remboursement doit être identique à celle de la dette.');
     // Une réponse réseau perdue après validation doit être rejouable sans doubler le paiement.
     if(paymentSnap.exists||idemSnap.exists){
@@ -1162,7 +1164,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
     tx.update(debtRef,{paidAmount:paidAfter,remaining:remainingAfter,
       status:remainingAfter===0?'paid':'partially_paid',updatedAt:FieldValue.serverTimestamp()});
   });
-  return {ok:true,debtStoreId,paymentStoreId:storeId,currency:paymentCurrency};
+  return {ok:true,debtStoreId,paymentStoreId:storeId,currency:resolvedPaymentCurrency};
 });
 
 
