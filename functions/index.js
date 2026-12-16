@@ -7,7 +7,7 @@ const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestor
 const { buildSubscriptionReminderEvents, subscriptionNotificationPath } = require('./subscription-reminders');
 const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
 const { isPaymentProviderConfigured } = require('./payment-provider-config');
-const { STORE_CURRENCY_MODES, normalizeCurrency, normalizeStoreCurrencyConfig, getProductPrice, listProductSalePrices } = require('./currency');
+const { STORE_CURRENCY_MODES, normalizeCurrency, normalizeStoreCurrencyConfig, getProductPrice, listProductSalePrices, listProductPurchasePrices } = require('./currency');
 
 initializeApp();
 const db = getFirestore();
@@ -480,15 +480,23 @@ exports.getStoreTransferProducts = onCall({ region: REGION }, async function(req
   const { orgId, storeId } = request.data || {};
   const actor = await actorFor.call(request, orgId, storeId, 'transfers:create');
   if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut consulter le catalogue pour préparer un transfert.');
+  const currencyConfig = normalizeStoreCurrencyConfig(actor.store);
+  if (!currencyConfig.valid) fail('failed-precondition', 'Configuration des devises du magasin invalide.');
   const snapshot = await actor.storeRef.collection('products').limit(200).get();
   const products = snapshot.docs.map(doc => {
     const p = doc.data();
     if (p.organizationId !== orgId || p.storeId !== storeId ||
         (p.productId && p.productId !== doc.id) || !nonNegativeQty(p.quantity)) return null;
+    const allPurchasePrices = listProductPurchasePrices(p);
+    const purchasePrices = Object.fromEntries(currencyConfig.acceptedCurrencies
+      .filter(code => Number.isSafeInteger(allPurchasePrices[code]) && allPurchasePrices[code] > 0)
+      .map(code => [code, allPurchasePrices[code]]));
     return { productId: doc.id, name: typeof p.name === 'string' ? p.name : doc.id,
-      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity };
+      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity, purchasePrices };
   }).filter(Boolean);
-  return { products, truncated: snapshot.size === 200 };
+  return { products, truncated: snapshot.size === 200,
+    currencyMode:currencyConfig.mode,primaryCurrency:currencyConfig.primaryCurrency,
+    acceptedCurrencies:currencyConfig.acceptedCurrencies };
 });
 
 
@@ -516,12 +524,13 @@ exports.getStoreIncomingTransfers = onCall({ region: REGION }, async function(re
 // Commandes fournisseurs : documents dédiés, journal append-only et réception transactionnelle.
 // Le fournisseur est externe : seul le patron consigne sa réponse (aucun faux compte fournisseur).
 exports.createSupplierOrder = onCall({ region: REGION }, async function(request) {
-  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines } = request.data || {};
+  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines, currency:requestedCurrency } = request.data || {};
   if (!safeId(orgId) || !safeId(storeId) || !safeId(orderId) || !safeId(idempotencyKey) ||
       typeof supplierName !== 'string' || !supplierName.trim() || supplierName.trim().length > 120 ||
       typeof supplierPhone !== 'string' || supplierPhone.length > 30 ||
       typeof notes !== 'string' || notes.length > 1000 ||
-      !Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
+      !Array.isArray(lines) || lines.length < 1 || lines.length > 50 ||
+      (requestedCurrency !== undefined && !normalizeCurrency(requestedCurrency))) {
     fail('invalid-argument', 'Informations de commande fournisseur invalides.');
   }
   const normalized = [];
@@ -536,6 +545,10 @@ exports.createSupplierOrder = onCall({ region: REGION }, async function(request)
   }
   const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
   if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut créer une commande fournisseur.');
+  const currencyConfig = normalizeStoreCurrencyConfig(actor.store);
+  if (!currencyConfig.valid) fail('failed-precondition', 'Configuration des devises du magasin invalide.');
+  const currency = requestedCurrency === undefined ? currencyConfig.primaryCurrency : normalizeCurrency(requestedCurrency);
+  if (!currencyConfig.acceptedCurrencies.includes(currency)) fail('failed-precondition', 'Cette devise n’est pas autorisée pour ce magasin.');
   const orderRef = actor.orgRef.collection('orders').doc(orderId);
   const idemRef = actor.orgRef.collection('supplierOrderIdempotency').doc(idempotencyKey);
   const productRefs = normalized.map(line => actor.storeRef.collection('products').doc(line.productId));
@@ -557,11 +570,11 @@ exports.createSupplierOrder = onCall({ region: REGION }, async function(request)
     });
     tx.create(orderRef, {
       id: orderId, workflowType: 'supplier_order', organizationId: orgId, storeId,
-      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(),
+      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(), currency,
       lines: safeLines, status: 'submitted', createdBy: actor.uid,
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
     });
-    tx.create(idemRef, { orderId, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { orderId, currency, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
     const eventRef = orderRef.collection('transitions').doc('created');
     tx.create(eventRef, { transitionId: 'created', fromStatus: 'draft', toStatus: 'submitted',
       updatedBy: actor.uid, reason: '', createdAt: FieldValue.serverTimestamp() });
@@ -587,6 +600,9 @@ exports.transitionSupplierOrder = onCall({ region: REGION }, async function(requ
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
     if (idemSnap.exists || eventSnap.exists) fail('already-exists', 'Cette transition a déjà été enregistrée.');
     const order = orderSnap.data() || {};
+    const orderCurrency = resolveCurrency(order.currency);
+    if (!orderCurrency) fail('failed-precondition', 'Devise de la commande fournisseur invalide.');
+    resultingCurrency = orderCurrency;
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId) {
       fail('permission-denied', 'Commande hors de cette organisation ou de ce magasin.');
     }
@@ -626,6 +642,7 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
   const purchaseRefs = [...incoming.keys()].map(productId =>
     actor.storeRef.collection('purchases').doc('supplier_' + receiptId + '_' + productId));
   let resultingStatus = '';
+  let resultingCurrency = null;
   let alreadyApplied = false;
   await db.runTransaction(async tx => {
     const orderSnap = await tx.get(orderRef);
@@ -649,7 +666,7 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
           line.quantity === requestedLines[index].quantity);
       if (receiptSnap.exists && idemSnap.exists && priorReceipt.organizationId === orgId &&
           priorReceipt.storeId === storeId && priorReceipt.orderId === orderId &&
-          priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
+          resolveCurrency(priorReceipt.currency) === orderCurrency && priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
         resultingStatus = orderSnap.data().status;
         alreadyApplied = true;
         return;
@@ -698,7 +715,7 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       tx.create(purchaseRefs[i], { id: purchaseRefs[i].id, organizationId: orgId, storeId,
         item: item.line.productName || item.product.name || item.productId, supplier: order.supplierName,
         productId: item.productId, quantity: item.receivedQty, unitPrice: item.line.unitCost,
-        amount: item.amount, method, date: new Date().toISOString().slice(0,10),
+        amount: item.amount, currency:orderCurrency, method, date: new Date().toISOString().slice(0,10),
         supplierOrderId: orderId, supplierReceiptId: receiptId, createdBy: actor.uid,
         createdAt: FieldValue.serverTimestamp() });
     }
@@ -707,14 +724,14 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       updatedAt: FieldValue.serverTimestamp(), lastReceiptId: receiptId });
     tx.create(receiptRef, { id: receiptId, orderId, organizationId: orgId, storeId,
       receivedLines: [...incoming.entries()].map(([productId, quantity]) => ({ productId, quantity })),
-      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
-    tx.create(idemRef, { receiptId, orderId, createdAt: FieldValue.serverTimestamp() });
+      currency:orderCurrency,createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { receiptId, orderId, currency:orderCurrency, createdAt: FieldValue.serverTimestamp() });
     const eventRef = orderRef.collection('transitions').doc('receipt_' + receiptId);
     tx.create(eventRef, { transitionId: 'receipt_' + receiptId, fromStatus: order.status,
       toStatus: resultingStatus, reason: 'Réception fournisseur enregistrée',
       updatedBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
   });
-  return { ok: true, status: resultingStatus, receiptId, alreadyApplied };
+  return { ok: true, status: resultingStatus, receiptId, currency:resultingCurrency || null, alreadyApplied };
 });
 
 exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
@@ -1841,7 +1858,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'
         ?new Date(e.createdAt.toMillis()).toISOString():null
     };}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));
-    return {id:doc.id,storeId:o.storeId||'',supplierName:o.supplierName||'',
+    return {id:doc.id,storeId:o.storeId||'',supplierName:o.supplierName||'',currency:resolveCurrency(o.currency)||'GNF',
       supplierPhone:o.supplierPhone||'',notes:o.notes||'',status:o.status||'unknown',
       lines:Array.isArray(o.lines)?o.lines.map(line=>({productId:line.productId||'',
         productName:line.productName||line.productId||'',quantity:line.quantity||0,
