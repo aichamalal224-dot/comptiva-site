@@ -137,7 +137,7 @@ test("support ticket history logs bounded Firestore directory diagnostics withou
   assert.equal(details.operation, "tickets");
   assert.equal(details.firestoreStatus, 403);
   assert.equal(details.firestoreCode, "PERMISSION_DENIED");
-  assert.equal(details.firestoreReason, "Missing or insufficient permissions");
+  assert.equal(details.firestoreReason, "Missing or insufficient permissions from Firestore");
   assert.equal(details.environment, "production");
   assert.equal(details.projectId, "comptiva-6c3cb");
 });
