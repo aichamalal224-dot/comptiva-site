@@ -85,7 +85,9 @@ function validateFinancialRecord(record, kind) {
   if (typeof record.id !== 'string' || !record.id || !Number.isSafeInteger(record.amount) || record.amount <= 0) return { valid: false, reason: 'invalid_financial_record_amount_or_id' };
   const currency = resolveRecordCurrency(record);
   if (!currency) return { valid: false, reason: 'unsupported_currency' };
-  if (typeof record.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.date)) return { valid: false, reason: 'invalid_financial_record_date' };\n  const dateParts = record.date.split('-').map(Number), date = new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]));\n  if (date.getUTCFullYear() !== dateParts[0] || date.getUTCMonth() + 1 !== dateParts[1] || date.getUTCDate() !== dateParts[2]) return { valid: false, reason: 'invalid_financial_record_date' };
+  if (typeof record.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.date)) return { valid: false, reason: 'invalid_financial_record_date' };
+  const dateParts = record.date.split('-').map(Number), date = new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]));
+  if (date.getUTCFullYear() !== dateParts[0] || date.getUTCMonth() + 1 !== dateParts[1] || date.getUTCDate() !== dateParts[2]) return { valid: false, reason: 'invalid_financial_record_date' };
   if (kind === 'purchase' && record.quantity !== undefined && (!Number.isFinite(record.quantity) || record.quantity < 0)) return { valid: false, reason: 'invalid_purchase_quantity' };
   return { valid: true, currency, amount: record.amount };
 }
