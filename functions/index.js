@@ -17,6 +17,7 @@ const snapshotVersion = snapshot => snapshot.updateTime.seconds + ':' + snapshot
 const fail = (code, message) => { throw new HttpsError(code, message); };
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+const resolveCurrency = value => value === undefined || value === null || value === '' ? 'GNF' : normalizeCurrency(value);
 
 const crypto = require('crypto');
 
@@ -724,13 +725,15 @@ exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
     const d = doc.data();
     if (d.organizationId !== orgId || d.storeId !== storeId || d.cancelledAt ||
         !safeId(d.clientId) || !positiveInt(d.amount)) return null;
+    const currency = resolveCurrency(d.currency);
+    if (!currency) return null;
     const paid = d.paidAmount === undefined ? 0 : d.paidAmount;
     const remaining = d.remaining === undefined ? d.amount - paid : d.remaining;
     if (!Number.isSafeInteger(paid) || paid < 0 || paid > d.amount ||
         !Number.isSafeInteger(remaining) || remaining !== d.amount - paid || remaining <= 0 ||
         !['unpaid', 'partial', undefined].includes(d.status)) return null;
     return { debtId: doc.id, clientId: d.clientId, amount: d.amount,
-      currency: normalizeCurrency(d.currency) || 'GNF',
+      currency,
       paidAmount: paid, remaining, status: d.status || (paid ? 'partial' : 'unpaid') };
   }).filter(Boolean);
   return { debts, truncated: snapshot.size === 200 };
@@ -1105,7 +1108,8 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
     ]);
     if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
     const debt=debtSnap.data();
-    const debtCurrency = normalizeCurrency(debt.currency) || 'GNF';
+    const debtCurrency = resolveCurrency(debt.currency);
+    if (!debtCurrency) fail('failed-precondition','Devise de dette invalide. Vérification nécessaire.');
     const paymentCurrency = requestedCurrency === undefined ? debtCurrency : normalizeCurrency(requestedCurrency);
     if (paymentCurrency !== debtCurrency) fail('failed-precondition','La devise du remboursement doit être identique à celle de la dette.');
     // Une réponse réseau perdue après validation doit être rejouable sans doubler le paiement.
@@ -1116,7 +1120,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
         idem.debtStoreId===debtStoreId&&prior.id===paymentId&&prior.idempotencyKey===idempotencyKey&&
         prior.organizationId===orgId&&prior.storeId===storeId&&prior.debtStoreId===debtStoreId&&
         prior.debtId===debtId&&prior.clientId===debt.clientId&&prior.amount===amount&&
-        prior.method===method&&(normalizeCurrency(prior.currency)||'GNF')===paymentCurrency&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
+        prior.method===method&&resolveCurrency(prior.currency)===paymentCurrency&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
       if(same)return;
       fail('already-exists','Cette clé ou référence de remboursement a déjà servi pour une autre opération.');
     }
@@ -1133,7 +1137,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
          !safeId(prior.storeId)||prior.storeId!==priorStoreId||
          !safeId(prior.id)||seenIds.has(prior.id)||
          !safeId(prior.idempotencyKey)||seenKeys.has(prior.idempotencyKey)||
-         !positiveInt(prior.amount)||(normalizeCurrency(prior.currency)||'GNF')!==debtCurrency||!safeId(prior.createdBy)||
+         !positiveInt(prior.amount)||resolveCurrency(prior.currency)!==debtCurrency||!safeId(prior.createdBy)||
          prior.status==='reversed'||prior.reversedAt!==undefined||prior.reversalId!==undefined){
         fail('failed-precondition','Historique des remboursements invalide : vérification nécessaire.');
       }
@@ -1804,16 +1808,17 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
     ]);
     const sum=(rows,key)=>rows.docs.reduce((n,d)=>n+(Number.isSafeInteger(d.data()[key])?d.data()[key]:0),0);
     const sumByCurrency=(rows,key)=>rows.docs.reduce((totals,d)=>{
-      const data=d.data()||{},code=normalizeCurrency(data.currency)||'GNF',amount=Number.isSafeInteger(data[key])?data[key]:0;
-      totals[code]=(totals[code]||0)+amount;return totals;
+      const data=d.data()||{},code=resolveCurrency(data.currency),amount=Number.isSafeInteger(data[key])?data[key]:0;
+      if(code)totals[code]=(totals[code]||0)+amount;return totals;
     },{GNF:0,XOF:0});
     const activeDebts=debts.docs.filter(d=>{const debt=d.data()||{};return !debt.cancelledAt&&debt.status!=='cancelled';});
     const debtRemainingByCurrency=activeDebts.reduce((totals,d)=>{
-      const debt=d.data()||{},code=normalizeCurrency(debt.currency)||'GNF',amount=Number.isSafeInteger(debt.remaining)?debt.remaining:0;
-      totals[code]=(totals[code]||0)+amount;return totals;
+      const debt=d.data()||{},code=resolveCurrency(debt.currency),amount=Number.isSafeInteger(debt.remaining)?debt.remaining:0;
+      if(code)totals[code]=(totals[code]||0)+amount;return totals;
     },{GNF:0,XOF:0});
     const salesTotalsByCurrency=sumByCurrency(sales,'total');
     const repaymentsTotalsByCurrency=sumByCurrency(payments,'amount');
+    const invalidCurrencyCount=[...sales.docs,...activeDebts,...payments.docs].filter(d=>!resolveCurrency((d.data()||{}).currency)).length;
     const lowStock=products.docs.filter(d=>{const p=d.data();return nonNegativeQty(p.quantity)&&nonNegativeQty(p.alertAt)&&p.quantity<=p.alertAt;}).length;
     const storeData=doc.data()||{};
     return {storeId:doc.id,name:storeData.name||'Magasin',
@@ -1822,7 +1827,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       acceptedCurrencies:normalizeStoreCurrencyConfig(storeData).acceptedCurrencies,
       salesCount:sales.size,salesTotal:salesTotalsByCurrency.GNF,salesTotalsByCurrency,
       debtCount:activeDebts.length,debtRemaining:debtRemainingByCurrency.GNF,debtRemainingByCurrency,
-      repaymentsTotal:repaymentsTotalsByCurrency.GNF,repaymentsTotalsByCurrency,
+      repaymentsTotal:repaymentsTotalsByCurrency.GNF,repaymentsTotalsByCurrency,invalidCurrencyCount,
       productCount:products.size,lowStockCount:lowStock,
       metricsTruncated:sales.size===1000||debts.size===1000||payments.size===1000||products.size===1000};
   }));
@@ -1860,12 +1865,12 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
         t.debtRemainingByCurrency[code]+=s.debtRemainingByCurrency?.[code]||0;
         t.repaymentsTotalsByCurrency[code]+=s.repaymentsTotalsByCurrency?.[code]||0;
       }
-      t.salesCount+=s.salesCount;t.debtCount+=s.debtCount;t.productCount+=s.productCount;t.lowStockCount+=s.lowStockCount;
+      t.salesCount+=s.salesCount;t.debtCount+=s.debtCount;t.productCount+=s.productCount;t.lowStockCount+=s.lowStockCount;t.invalidCurrencyCount+=s.invalidCurrencyCount||0;
       t.salesTotal=t.salesTotalsByCurrency.GNF;t.debtRemaining=t.debtRemainingByCurrency.GNF;
       t.repaymentsTotal=t.repaymentsTotalsByCurrency.GNF;return t;
     },{salesCount:0,salesTotal:0,salesTotalsByCurrency:{GNF:0,XOF:0},
       debtCount:0,debtRemaining:0,debtRemainingByCurrency:{GNF:0,XOF:0},
-      repaymentsTotal:0,repaymentsTotalsByCurrency:{GNF:0,XOF:0},productCount:0,lowStockCount:0})};
+      repaymentsTotal:0,repaymentsTotalsByCurrency:{GNF:0,XOF:0},invalidCurrencyCount:0,productCount:0,lowStockCount:0})};
 });
 
 
