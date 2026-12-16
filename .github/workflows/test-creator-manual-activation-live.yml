@@ -37,7 +37,8 @@ jobs:
           set -euo pipefail
           node --input-type=module <<'NODE'
           const r = await fetch(process.env.WORKER_URL + "/health", { headers: { Origin: process.env.TEST_ORIGIN } });
-          const body = await r.json();
+          const body = await r.json().catch(() => ({}));
+          console.log("Worker TEST health diagnostic:", JSON.stringify({ status: r.status, body }));
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
               !Array.isArray(body.enabledOperations) ||
               !body.enabledOperations.includes("manual-subscription-activation")) {
