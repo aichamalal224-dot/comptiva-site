@@ -18,7 +18,7 @@ const required = [
 ];
 
 test("Production health advertises the complete, unique 31-operation contract", () => {
-  assert.equal(enabled.length, 30);
+  assert.equal(enabled.length, 31);
   assert.equal(new Set(enabled).size, enabled.length, "health must not count duplicate operations");
   assert.deepEqual([...enabled].sort(), [...required].sort());
 });
