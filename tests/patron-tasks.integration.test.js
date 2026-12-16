@@ -204,6 +204,93 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     ]);
   });
 
+  it('configures GNF and XOF per store and records XOF sales, debts and repayments without mixing currencies', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const productRef = store.collection('products').doc('multi-currency-product');
+    await productRef.set({
+      organizationId:orgId, storeId:'store-a', productId:'multi-currency-product',
+      name:'Produit double devise', quantity:8, salePrice:5000,
+      salePrices:{GNF:5000,XOF:320}
+    });
+
+    await login(sellerAUid);
+    await assert.rejects(callable('recordStoreSale')({
+      orgId, storeId:'store-a', saleId:'xof-blocked-before-config', idempotencyKey:'xof-blocked-before-config-key',
+      productId:'multi-currency-product', quantity:1, method:'Espèces', currency:'XOF'
+    }), error=>error.code==='functions/failed-precondition');
+
+    await assert.rejects(callable('setStoreCurrencyConfig')({
+      orgId, storeId:'store-a', mode:'GNF_AND_XOF', primaryCurrency:'XOF'
+    }), error=>error.code==='functions/permission-denied');
+
+    await login(ownerUid);
+    const configured = await callable('setStoreCurrencyConfig')({
+      orgId, storeId:'store-a', mode:'GNF_AND_XOF', primaryCurrency:'XOF'
+    });
+    assert.deepEqual(configured.data.acceptedCurrencies,['GNF','XOF']);
+    assert.equal(configured.data.primaryCurrency,'XOF');
+    const storeConfig=(await store.get()).data();
+    assert.equal(storeConfig.currencyMode,'GNF_AND_XOF');
+    assert.equal(storeConfig.primaryCurrency,'XOF');
+    assert.deepEqual(storeConfig.acceptedCurrencies,['GNF','XOF']);
+    assert.equal((await adminDb.collection('organizations').doc(orgId).collection('storeCurrencyConfigAudit').get()).size>0,true);
+
+    await login(sellerAUid);
+    const catalog=await callable('getStoreSaleCatalog')({orgId,storeId:'store-a'});
+    assert.deepEqual(catalog.data.acceptedCurrencies,['GNF','XOF']);
+    const listed=catalog.data.products.find(p=>p.productId==='multi-currency-product');
+    assert.deepEqual(listed.salePrices,{GNF:5000,XOF:320});
+
+    const salePayload={
+      orgId,storeId:'store-a',saleId:'xof-credit-sale-001',idempotencyKey:'xof-credit-sale-key-001',
+      productId:'multi-currency-product',quantity:2,method:'Crédit client',currency:'XOF',
+      cashAmount:0,mobileAmount:0,clientName:'Client FCFA',clientPhone:'+224600000001'
+    };
+    const sale=await callable('recordStoreSale')(salePayload);
+    assert.equal(sale.data.total,640);
+    assert.equal(sale.data.currency,'XOF');
+    const saleDoc=(await store.collection('sales').doc(salePayload.saleId).get()).data();
+    assert.equal(saleDoc.currency,'XOF');
+    assert.equal(saleDoc.unitPrice,320);
+    const debtRef=store.collection('debts').doc(sale.data.debtId);
+    const debt=(await debtRef.get()).data();
+    assert.equal(debt.currency,'XOF');
+    assert.equal(debt.amount,640);
+
+    const openDebts=await callable('getStoreOpenDebts')({orgId,storeId:'store-a'});
+    assert.equal(openDebts.data.debts.find(d=>d.debtId===sale.data.debtId).currency,'XOF');
+    const payment=await callable('recordSharedDebtPayment')({
+      orgId,storeId:'store-a',debtStoreId:'store-a',debtId:sale.data.debtId,
+      paymentId:'xof-repayment-001',idempotencyKey:'xof-repayment-key-001',
+      amount:140,method:'Espèces',currency:'XOF'
+    });
+    assert.equal(payment.data.currency,'XOF');
+    const paymentDoc=(await store.collection('payments').doc('xof-repayment-001').get()).data();
+    assert.equal(paymentDoc.currency,'XOF');
+    assert.equal((await debtRef.get()).data().remaining,500);
+
+    await login(ownerUid);
+    await callable('setStoreCurrencyConfig')({
+      orgId,storeId:'store-a',mode:'GNF_ONLY',primaryCurrency:'GNF'
+    });
+    await login(sellerAUid);
+    await assert.rejects(callable('recordStoreSale')({
+      ...salePayload,saleId:'xof-blocked-after-config',idempotencyKey:'xof-blocked-after-config-key',
+      currency:'XOF',method:'Espèces',clientName:''
+    }), error=>error.code==='functions/failed-precondition');
+
+    await Promise.all([
+      saleDoc && store.collection('sales').doc(salePayload.saleId).delete(),
+      debtRef.delete(),
+      store.collection('payments').doc('xof-repayment-001').delete(),
+      store.collection('clients').doc(saleDoc.clientId).delete(),
+      productRef.delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+salePayload.saleId).delete(),
+      adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+salePayload.idempotencyKey).delete(),
+      adminDb.doc('organizations/'+orgId+'/paymentIdempotency/xof-repayment-key-001').delete()
+    ]);
+  });
+
   it('serializes simultaneous sales so two sellers cannot oversell the last stock units', async () => {
     const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
     const productRef = store.collection('products').doc('sale-race-product');
