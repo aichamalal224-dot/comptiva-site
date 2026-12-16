@@ -17,12 +17,16 @@ function buildSubscriptionReminderEvents(subscription, now = Date.now()) {
   if (!subscription || typeof subscription !== 'object' || !Number.isFinite(now)) return [];
   const isTrial = subscription.status === 'trial';
   const isPaid = subscription.status === 'active' || subscription.status === 'paid';
-  if (!isTrial && !isPaid) return [];
-  const expiryMillis = timestampMillis(isTrial ? subscription.trialEnd : subscription.paidUntil);
+  const isExpired = subscription.status === 'expired';
+  if (!isTrial && !isPaid && !isExpired) return [];
+  const expiryValue = isTrial ? subscription.trialEnd
+    : isPaid ? subscription.paidUntil
+      : (subscription.trialEnd || subscription.paidUntil);
+  const expiryMillis = timestampMillis(expiryValue);
   if (!expiryMillis) return [];
   const daysRemaining = Math.ceil((expiryMillis - now) / DAY_MS);
   const expiryKey = String(expiryMillis);
-  if (expiryMillis <= now) {
+  if (isExpired || expiryMillis <= now) {
     return [{
       id: 'subscription_expired_' + expiryKey,
       type: 'expired',
