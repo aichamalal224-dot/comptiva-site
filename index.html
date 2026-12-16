@@ -512,11 +512,12 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
           <p class="footer">Le patron utilise le même enregistrement sécurisé que les vendeurs : vente, dette éventuelle et sortie de stock dans une transaction Firebase.</p>
           <div class="formgrid">
             <div class="field"><label for="multiStoreOwnerSalesStore">Magasin</label><select id="multiStoreOwnerSalesStore"><option value="">Choisir un magasin</option></select></div>
-            <div class="field"><label for="multiStoreOwnerSalesProduct">Article</label><select id="multiStoreOwnerSalesProduct"><option value="">Choisir d’abord un magasin</option></select></div>
+            <div class="field"><label for="multiStoreOwnerSalesProduct">Article</label><select id="multiStoreOwnerSalesProduct" onchange="comptivaUpdatePatronSaleTotal()"><option value="">Choisir d’abord un magasin</option></select></div>
+            <div class="field"><label for="multiStoreOwnerSalesCurrency">Devise de la vente</label><select id="multiStoreOwnerSalesCurrency" onchange="comptivaUpdatePatronSaleTotal()"><option value="GNF">GNF — Franc guinéen</option><option value="XOF">FCFA — Franc CFA d’Afrique de l’Ouest</option></select></div>
             <div class="field"><label for="multiStoreOwnerSalesQuantity">Quantité</label><input id="multiStoreOwnerSalesQuantity" type="number" min="0.01" step="0.01" value="1"></div>
             <div class="field"><label for="multiStoreOwnerSalesMethod">Mode de paiement</label><select id="multiStoreOwnerSalesMethod"><option>Espèces</option><option>Orange Money</option><option>Mobile Money</option><option>Crédit client</option><option>Mixte</option></select></div>
-            <div class="field"><label for="multiStoreOwnerSalesCash">Part espèces (GNF, si mixte)</label><input id="multiStoreOwnerSalesCash" type="number" min="0" step="1" value="0"></div>
-            <div class="field"><label for="multiStoreOwnerSalesMobile">Part mobile money (GNF, si mixte)</label><input id="multiStoreOwnerSalesMobile" type="number" min="0" step="1" value="0"></div>
+            <div class="field"><label for="multiStoreOwnerSalesCash">Part espèces (si mixte)</label><input id="multiStoreOwnerSalesCash" type="number" min="0" step="1" value="0"></div>
+            <div class="field"><label for="multiStoreOwnerSalesMobile">Part mobile money (si mixte)</label><input id="multiStoreOwnerSalesMobile" type="number" min="0" step="1" value="0"></div>
             <div class="field"><label for="multiStoreOwnerSalesClient">Nom du client (obligatoire si crédit)</label><input id="multiStoreOwnerSalesClient" maxlength="120" type="text"></div>
             <div class="field"><label for="multiStoreOwnerSalesPhone">Téléphone du client (facultatif)</label><input id="multiStoreOwnerSalesPhone" maxlength="30" type="tel"></div>
           </div>
@@ -562,7 +563,8 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
           <p class="footer">La vente, le crédit client éventuel et la sortie de stock sont validés ensemble par le serveur.</p>
           <div class="formgrid">
             <div class="field"><label for="multiStoreSellerSalesStore">Mon magasin</label><select id="multiStoreSellerSalesStore"><option value="">Choisir un magasin</option></select></div>
-            <div class="field"><label for="multiStoreSellerSalesProduct">Article</label><select id="multiStoreSellerSalesProduct"><option value="">Choisir d’abord un magasin</option></select></div>
+            <div class="field"><label for="multiStoreSellerSalesProduct">Article</label><select id="multiStoreSellerSalesProduct" onchange="comptivaUpdateSellerSaleTotal()"><option value="">Choisir d’abord un magasin</option></select></div>
+            <div class="field"><label for="multiStoreSellerSalesCurrency">Devise de la vente</label><select id="multiStoreSellerSalesCurrency" onchange="comptivaUpdateSellerSaleTotal()"><option value="GNF">GNF — Franc guinéen</option><option value="XOF">FCFA — Franc CFA d’Afrique de l’Ouest</option></select></div>
             <div class="field"><label for="multiStoreSellerSalesQuantity">Quantité</label><input id="multiStoreSellerSalesQuantity" type="number" min="0.01" step="0.01" value="1"></div>
             <div class="field"><label for="multiStoreSellerSalesMethod">Mode de paiement</label><select id="multiStoreSellerSalesMethod"><option>Espèces</option><option>Orange Money</option><option>Mobile Money</option><option>Crédit client</option><option>Mixte</option></select></div>
             <div class="field"><label for="multiStoreSellerSalesCash">Part espèces (GNF, si mixte)</label><input id="multiStoreSellerSalesCash" type="number" min="0" step="1" value="0"></div>
