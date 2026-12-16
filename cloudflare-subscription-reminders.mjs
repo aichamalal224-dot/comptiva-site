@@ -73,7 +73,7 @@ export function createComptivaSubscriptionReminderProcessor(deps = {}) {
       const page = await query(env, "merchantSubscriptions", {
         limit: 100, pagination: true, ...(pageToken ? { pageToken } : {})
       });
-      const scopedUids = typeof env.COMPTIVA_REMINDER_UIDS === "string"
+      const scopedUids = validTest && typeof env.COMPTIVA_REMINDER_UIDS === "string"
         ? new Set(env.COMPTIVA_REMINDER_UIDS.split(",").map(value => value.trim()).filter(safeId))
         : null;
       for (const doc of page) {
