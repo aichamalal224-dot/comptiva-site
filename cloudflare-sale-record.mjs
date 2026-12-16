@@ -6,10 +6,11 @@ import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
  */
 import { authenticateFirebaseRequest,beginFirestoreTransaction,commitFirestoreTransaction,getFirestoreDocumentInTransaction,rollbackFirestoreTransaction } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer,decodeFields } from "./cloudflare-authorization.mjs";
-import { normalizeCurrencyCode, resolveRecordCurrency } from "./multi-currency-model.js";
+
 const safeId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const qtyOk=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))&&Math.abs(v*100-Math.round(v*100))<1e-8;
 const positiveInt=v=>Number.isSafeInteger(v)&&v>0,units=v=>Math.round(v*100),fromUnits=v=>v/100;
+const normalizeCurrency=v=>typeof v==="string"&&["GNF","XOF"].includes(v.trim().toUpperCase())?v.trim().toUpperCase():null;
 const encode=v=>{if(v===null)return{nullValue:null};if(typeof v==="string")return{stringValue:v};if(typeof v==="boolean")return{booleanValue:v};if(typeof v==="number")return Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v};if(Array.isArray(v))return{arrayValue:{values:v.map(encode)}};if(v&&typeof v==="object")return{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};return{nullValue:null};};
 const decode=doc=>doc&&doc.fields?decodeFields(doc.fields):null;
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
@@ -48,7 +49,7 @@ export function createComptivaRecordSaleHandler(deps={}) {
     return json({error:"Cette vente ou sa clé d’idempotence est déjà utilisée."},409);
    }
    if(!product)return json({error:"Produit introuvable dans ce magasin."},404);
-   const legacyCurrency=resolveRecordCurrency(product);
+   const legacyCurrency=product.currency===undefined||product.currency===null||product.currency===""?"GNF":normalizeCurrency(product.currency);
    const configuredPrices=product.salePrices&&typeof product.salePrices==="object"&&!Array.isArray(product.salePrices)?product.salePrices:null;
    const unitPrice=configuredPrices&&Object.prototype.hasOwnProperty.call(configuredPrices,currency)?configuredPrices[currency]:(currency==="GNF"&&!configuredPrices?product.salePrice:null);
    if(product.organizationId!==orgId||product.storeId!==storeId||(product.productId&&product.productId!==productId)||!qtyOk(product.quantity)||!positiveInt(unitPrice)||
