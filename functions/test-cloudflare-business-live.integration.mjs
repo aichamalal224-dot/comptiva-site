@@ -662,8 +662,27 @@ try {
     assert(scheduledRun && typeof scheduledRun.then === "function", "Le déclencheur planifié n'a pas démarré le traitement.");
     const result = await scheduledRun;
     const notificationId = "subscription_expiring_7_" + expiry;
-    const notification = await db.doc("users/" + trialUid + "/notifications/" + notificationId).get();
-    assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
+    const notification = await db.doc("userNotifications/" + trialUid + "/items/" + notificationId).get();
+    assert(result.created >= 1 && notification.exists && notification.data().event === "expiring" &&
+      notification.data().type === "subscription" && notification.data().status === "unread",
+      "Rappel 7 jours absent ou champs de notification incorrects.");
+    const read = await call("/api/notifications/read", trialToken, "POST", { notificationId });
+    const readBack = await db.doc("userNotifications/" + trialUid + "/items/" + notificationId).get();
+    assert(read.status === 200 && read.data.ok === true && readBack.data().status === "read",
+      "Marquage comme lu non confirmé par Firestore.");
+    const expiredAt = Date.now() - 1000;
+    await db.doc("merchantSubscriptions/" + trialUid).update({
+      status: "expired", trialEnd: Timestamp.fromMillis(expiredAt)
+    });
+    let expiredRun;
+    await testWorker.scheduled({}, env, { waitUntil(promise) { expiredRun = promise; } });
+    const expiredResult = await expiredRun;
+    const expiredId = "subscription_expired_" + expiredAt;
+    const expiredNotice = await db.doc("userNotifications/" + trialUid + "/items/" + expiredId).get();
+    assert(expiredResult.created >= 1 && expiredNotice.exists &&
+      expiredNotice.data().type === "subscription" && expiredNotice.data().event === "expired" &&
+      expiredNotice.data().status === "unread",
+      "Notification d'expiration absente pour une fiche déjà marquée expired.");
   });
   const passed = report.filter(x => x.result === "PASS").length;
   assert(passed === report.length, "Tous les contrôles d’intégration doivent réussir sans omission.");
