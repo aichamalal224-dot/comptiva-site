@@ -65,7 +65,7 @@ async function createIdentity(label) {
     throw new Error("Création d'identité Firebase TEST impossible (HTTP " + response.status + ", " + errorCode + ").");
   }
   createdAuthTokens.push(result.idToken);
-  return { uid: result.localId, email: identityEmail, idToken: result.idToken };
+  return { uid: result.localId, email: identityEmail, password, idToken: result.idToken };
 }
 async function call(path, token, method = "GET", body) {
   const response = await fetch(WORKER + path, {
@@ -363,6 +363,37 @@ try {
     assert(r.status === 201 && r.data.created === true && r.data.status === "trial", "Essai non créé (HTTP " + r.status + ").");
     const sub = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
     assert(sub.status === "trial" && sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000, "Dates d'essai incorrectes dans Firestore.");
+  });
+
+  await check("synchronisation Firestore réelle — écriture, relecture sur une seconde session et isolation", async () => {
+    const secondLoginResponse = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + encodeURIComponent(apiKey), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: owner.email, password: owner.password, returnSecureToken: true }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const secondLogin = await secondLoginResponse.json().catch(() => ({}));
+    assert(secondLoginResponse.ok && secondLogin.localId === ownerUid && typeof secondLogin.idToken === "string",
+      "Deuxième session Firebase du même commerçant impossible.");
+    createdAuthTokens.push(secondLogin.idToken);
+    const documentUrl = "https://firestore.googleapis.com/v1/projects/" + PROJECT +
+      "/databases/(default)/documents/users/" + ownerUid + "/comptivaData/main";
+    const marker = "sync-" + runId;
+    const write = await fetch(documentUrl + "?updateMask.fieldPaths=syncAuditMarker", {
+      method: "PATCH", headers: headers(ownerToken),
+      body: JSON.stringify({ fields: { syncAuditMarker: { stringValue: marker } } }),
+      signal: AbortSignal.timeout(20000)
+    });
+    assert(write.ok, "Écriture du document métier Firebase refusée (HTTP " + write.status + ").");
+    const secondRead = await fetch(documentUrl, {
+      headers: headers(secondLogin.idToken), signal: AbortSignal.timeout(20000)
+    });
+    const secondDocument = await secondRead.json().catch(() => ({}));
+    assert(secondRead.ok && secondDocument.fields?.syncAuditMarker?.stringValue === marker,
+      "La deuxième session n'a pas relu la donnée confirmée par le serveur.");
+    const isolatedRead = await fetch(documentUrl, {
+      headers: headers(trialToken), signal: AbortSignal.timeout(20000)
+    });
+    assert(isolatedRead.status === 403, "Un autre compte a pu lire les données du commerçant (HTTP " + isolatedRead.status + ").");
   });
 
   await check("blocage serveur après expiration — ventes, achats, remboursements, transferts et vendeurs", async () => {
