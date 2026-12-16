@@ -763,7 +763,7 @@ exports.getStoreSaleCatalog = onCall({ region: REGION }, async function(request)
 
 exports.setStoreCurrencyConfig = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId, mode, primaryCurrency } = request.data || {};
-  const acceptedCurrencies = STORE_CURRENCY_MODES[mode];
+  const acceptedCurrencies = Object.prototype.hasOwnProperty.call(STORE_CURRENCY_MODES, mode) ? STORE_CURRENCY_MODES[mode] : null;
   if (!safeId(orgId) || !safeId(storeId) || !acceptedCurrencies ||
       !normalizeCurrency(primaryCurrency) || !acceptedCurrencies.includes(normalizeCurrency(primaryCurrency))) {
     fail('invalid-argument', 'Configuration de devise invalide.');
