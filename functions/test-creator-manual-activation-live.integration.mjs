@@ -84,7 +84,8 @@ async function cleanup() {
 
 let passed = 0;
 try {
-  await getAuth(app).getUser(CREATOR_UID);
+  // Match the established live TEST flow: mint a custom token for the configured Creator UID
+  // without requiring Firebase Auth user-read permission on the deployment service account.
   const creatorCustomToken = await getAuth(app).createCustomToken(CREATOR_UID);
   const signIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
