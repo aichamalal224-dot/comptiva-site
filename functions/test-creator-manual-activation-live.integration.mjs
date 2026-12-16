@@ -23,13 +23,12 @@ const apiKey = html.match(/apiKey\s*:\s*['"]([^'"]+)['"]/)?.[1];
 if (!apiKey) throw new Error("Clé Web publique Firebase TEST introuvable.");
 const runId = randomUUID().replace(/-/g, "");
 const reference = "TEST-CREATOR-" + runId;
-const merchantA = { uid: "", token: "" };
-const merchantB = { uid: "", token: "" };
+const referencePath = "creatorManualPaymentRefs/" +
+  createHash("sha256").update(reference.toLocaleLowerCase("en-US")).digest("hex");
 const createdTokens = [];
-const headers = token => ({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
+const merchants = [];
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
-const hash = createHash("sha256").update(reference.toLocaleLowerCase("en-US")).digest("hex");
-const referencePath = "creatorManualPaymentRefs/" + hash;
+const headers = token => ({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
 
 async function createMerchant(label) {
   const email = "comptiva-manual-" + runId + "-" + label + "@example.com";
@@ -39,12 +38,15 @@ async function createMerchant(label) {
     body: JSON.stringify({ email, password, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
   });
   const data = await response.json().catch(() => ({}));
-  assert(response.ok && data.localId && data.idToken, "Création identité TEST " + label + " impossible (HTTP " + response.status + ").");
+  assert(response.ok && data.localId && data.idToken,
+    "Création identité TEST " + label + " impossible (HTTP " + response.status + ").");
   createdTokens.push(data.idToken);
-  await db.doc("merchantDirectory/" + data.localId).create({
-    uid: data.localId, email, displayName: "COMPTIVA TEST activation " + label
+  const merchant = { uid: data.localId, token: data.idToken };
+  merchants.push(merchant);
+  await db.doc("merchantDirectory/" + merchant.uid).create({
+    uid: merchant.uid, email, displayName: "COMPTIVA TEST activation " + label
   });
-  return { uid: data.localId, token: data.idToken };
+  return merchant;
 }
 async function call(token, body) {
   const response = await fetch(WORKER + "/api/admin/subscriptions/activate-manual", {
@@ -53,12 +55,12 @@ async function call(token, body) {
   return { status: response.status, data: await response.json().catch(() => ({})) };
 }
 async function cleanup() {
-  for (const uid of [merchantA.uid, merchantB.uid].filter(Boolean)) {
-    const audits = await db.collection("creatorAuditLog").where("merchantUid", "==", uid).get();
+  for (const merchant of merchants) {
+    const audits = await db.collection("creatorAuditLog").where("merchantUid", "==", merchant.uid).get();
     for (const audit of audits.docs) await audit.ref.delete();
-    await db.recursiveDelete(db.doc("userNotifications/" + uid)).catch(() => {});
-    await db.doc("merchantSubscriptions/" + uid).delete().catch(() => {});
-    await db.doc("merchantDirectory/" + uid).delete().catch(() => {});
+    await db.recursiveDelete(db.doc("userNotifications/" + merchant.uid)).catch(() => {});
+    await db.doc("merchantSubscriptions/" + merchant.uid).delete().catch(() => {});
+    await db.doc("merchantDirectory/" + merchant.uid).delete().catch(() => {});
   }
   await db.doc(referencePath).delete().catch(() => {});
   for (const token of createdTokens) {
@@ -68,11 +70,11 @@ async function cleanup() {
     });
     if (!response.ok) throw new Error("Nettoyage identité Firebase TEST impossible (HTTP " + response.status + ").");
   }
-  for (const uid of [merchantA.uid, merchantB.uid].filter(Boolean)) {
+  for (const merchant of merchants) {
     const [directory, subscription, notices] = await Promise.all([
-      db.doc("merchantDirectory/" + uid).get(),
-      db.doc("merchantSubscriptions/" + uid).get(),
-      db.collection("userNotifications/" + uid + "/items").get()
+      db.doc("merchantDirectory/" + merchant.uid).get(),
+      db.doc("merchantSubscriptions/" + merchant.uid).get(),
+      db.collection("userNotifications/" + merchant.uid + "/items").get()
     ]);
     assert(!directory.exists && !subscription.exists && notices.empty,
       "Nettoyage Firestore incomplet pour une identité temporaire TEST.");
@@ -80,21 +82,85 @@ async function cleanup() {
   assert(!(await db.doc(referencePath).get()).exists, "Référence temporaire de paiement non supprimée.");
 }
 
-let creatorToken = "";
+let passed = 0;
 try {
-  merchantA.uid = (await createMerchant("primary")).uid;
-  // Recover the token from the just-created disposable identity.
-  const primaryEmail = "comptiva-manual-" + runId + "-primary@example.com";
-  const primaryPassword = null;
-  const primarySignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + encodeURIComponent(apiKey), {
+  const creatorCustomToken = await getAuth(app).createCustomToken(CREATOR_UID);
+  const signIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: primaryEmail, password: primaryPassword, returnSecureToken: true }),
-    signal: AbortSignal.timeout(15000)
+    body: JSON.stringify({ token: creatorCustomToken, returnSecureToken: true }), signal: AbortSignal.timeout(20000)
   });
-  // The account creation token is retained separately below; password sign-in is not needed.
-  assert(!primarySignIn.ok, "Unexpected password sign-in state.");
-} catch (error) {
-  throw error;
+  const creatorAuth = await signIn.json().catch(() => ({}));
+  assert(signIn.ok && typeof creatorAuth.idToken === "string", "Jeton ID Firebase Créateur TEST impossible.");
+  const verified = await getAuth(app).verifyIdToken(creatorAuth.idToken);
+  assert(verified.uid === CREATOR_UID, "UID Créateur TEST non vérifié cryptographiquement.");
+  const creatorToken = creatorAuth.idToken;
+  console.log("PASS — identité Créateur TEST vérifiée par Firebase Admin.");
+
+  const primary = await createMerchant("primary");
+  const duplicateTarget = await createMerchant("duplicate");
+  await db.doc("merchantSubscriptions/" + primary.uid).create({
+    uid: primary.uid, status: "trial",
+    trialStart: Timestamp.now(),
+    trialEnd: Timestamp.fromMillis(Date.now() + 14 * 86400000)
+  });
+
+  const payload = {
+    merchantUid: primary.uid, method: "Orange Money", reference,
+    note: "Référence synthétique réservée au test automatisé TEST ; aucun paiement réel."
+  };
+  const denied = await call(primary.token, payload);
+  assert(denied.status === 403, "Un compte commerçant a pu appeler l'activation manuelle (HTTP " + denied.status + ").");
+  assert(!(await db.doc(referencePath).get()).exists &&
+    (await db.doc("merchantSubscriptions/" + primary.uid).get()).data().status === "trial",
+    "La tentative commerçant refusée a modifié Firestore.");
+  passed++;
+  console.log("PASS — compte commerçant refusé sans écriture Firestore.");
+
+  const activated = await call(creatorToken, payload);
+  assert(activated.status === 200 && activated.data.ok === true &&
+    activated.data.status === "paid" && activated.data.subscriptionActivated === true &&
+    activated.data.merchantConnectionActivated === true && activated.data.durationDays === 30,
+    "Activation directe Créateur refusée (HTTP " + activated.status + "): " + JSON.stringify(activated.data));
+  const [subscription, refDoc, audits, notification] = await Promise.all([
+    db.doc("merchantSubscriptions/" + primary.uid).get(),
+    db.doc(referencePath).get(),
+    db.collection("creatorAuditLog").where("merchantUid", "==", primary.uid).get(),
+    db.doc("userNotifications/" + primary.uid + "/items").get()
+  ]);
+  assert(subscription.exists && subscription.data().status === "paid" &&
+    subscription.data().activationMode === "manual_creator" &&
+    subscription.data().lastPaymentReference === reference &&
+    subscription.data().lastPaymentAmount === 75000 &&
+    subscription.data().lastPaymentCurrency === "GNF" &&
+    subscription.data().lastPaymentConfirmedBy === CREATOR_UID &&
+    subscription.data().paidUntil.toMillis() >= Date.now() + 29 * 86400000,
+    "Abonnement activé incorrect ou non confirmé dans Firestore.");
+  assert(refDoc.exists && refDoc.data().merchantUid === primary.uid &&
+    refDoc.data().reference === reference && refDoc.data().actorUid === CREATOR_UID,
+    "Registre anti-doublon de référence absent ou incohérent.");
+  assert(audits.docs.some(doc => doc.data().action === "merchant_subscription_manually_activated" &&
+    doc.data().actorUid === CREATOR_UID && doc.data().paymentReference === reference &&
+    doc.data().verificationNote === payload.note),
+    "Journal d'audit Créateur absent ou incomplet.");
+  const notices = await db.collection("userNotifications/" + primary.uid + "/items").get();
+  assert(notices.docs.some(doc => doc.data().event === "subscription_activated" &&
+    doc.data().status === "unread" && doc.data().merchantUid === primary.uid),
+    "Notification d'activation absente.");
+  passed++;
+  console.log("PASS — activation directe, abonnement 30 jours, référence, audit et notification vérifiés dans Firestore.");
+
+  const duplicate = await call(creatorToken, {
+    ...payload, merchantUid: duplicateTarget.uid,
+    note: "Test anti-doublon : même référence réutilisée sur un autre commerçant."
+  });
+  assert(duplicate.status === 409, "Une référence déjà utilisée a été acceptée (HTTP " + duplicate.status + ").");
+  const duplicateSubscription = await db.doc("merchantSubscriptions/" + duplicateTarget.uid).get();
+  assert(!duplicateSubscription.exists, "La tentative avec référence dupliquée a créé un abonnement.");
+  passed++;
+  console.log("PASS — référence de paiement réutilisée refusée, sans création d'abonnement.");
+
+  console.log("BILAN ACTIVATION MANUELLE TEST : " + passed + "/3 contrôles d'intégration réussis.");
 } finally {
-  // Identity setup is completed in the main test block below.
+  await cleanup();
+  console.log("NETTOYAGE TEST : comptes Auth, répertoire, abonnements, notifications, audits et référence temporaires supprimés.");
 }
