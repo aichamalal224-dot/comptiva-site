@@ -33,6 +33,22 @@ function resolveRecordCurrency(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record) || record.currency === undefined || record.currency === null || record.currency === '') return 'GNF';
   return normalizeCurrencyCode(record.currency);
 }
+/** Validate an operation against the store's authoritative accepted-currency configuration. */
+function validateTransactionCurrency(storeConfig, record, amountField = 'amount', options = {}) {
+  const config = normalizeStoreCurrencyConfig(storeConfig);
+  if (!config.valid) return { valid: false, reason: 'invalid_store_currency_config' };
+  if (!record || typeof record !== 'object' || Array.isArray(record) ||
+      typeof amountField !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(amountField)) {
+    return { valid: false, reason: 'invalid_transaction_record' };
+  }
+  const currency = resolveRecordCurrency(record);
+  if (!currency) return { valid: false, reason: 'unsupported_currency' };
+  if (!config.acceptedCurrencies.includes(currency)) return { valid: false, reason: 'currency_not_accepted_by_store' };
+  const amountCheck = validateCurrencyAmount(record[amountField], currency, options);
+  if (!amountCheck.valid) return amountCheck;
+  return { valid: true, currency, amount: amountCheck.amount, storeMode: config.mode };
+}
+
 function validateCurrencyAmount(amount, currency, options = {}) {
   const code = normalizeCurrencyCode(currency), allowZero = options.allowZero !== false;
   if (!code) return { valid: false, reason: 'unsupported_currency' };
@@ -122,7 +138,7 @@ function validateRefundCurrency(original, refund, alreadyRefunded = 0) {
 
 const api = Object.freeze({ CURRENCIES, STORE_CURRENCY_MODES, normalizeCurrencyCode,
   normalizeStoreCurrencyConfig, isCurrencyAccepted, resolveRecordCurrency,
-  validateCurrencyAmount, formatCurrencyAmount, sumByCurrency, calculateDebtBalance, validateFinancialRecord, summarizeFinancialRecords, validateRefundCurrency });
+  validateCurrencyAmount, validateTransactionCurrency, formatCurrencyAmount, sumByCurrency, calculateDebtBalance, validateFinancialRecord, summarizeFinancialRecords, validateRefundCurrency });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') Object.defineProperty(window, 'ComptivaCurrencyModel', {
   value: api, configurable: false, enumerable: false, writable: false
