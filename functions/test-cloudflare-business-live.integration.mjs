@@ -364,6 +364,50 @@ try {
     const sub = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
     assert(sub.status === "trial" && sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000, "Dates d'essai incorrectes dans Firestore.");
   });
+
+  await check("blocage serveur après expiration — ventes, achats, remboursements, transferts et vendeurs", async () => {
+    const subscriptionRef = db.doc("merchantSubscriptions/" + ownerUid);
+    const original = (await subscriptionRef.get()).data();
+    assert(original && original.status === "paid", "Abonnement de référence TEST absent.");
+    await subscriptionRef.update({ paidUntil: Timestamp.fromMillis(Date.now() - 1000) });
+    try {
+      const checks = [
+        ["vente", "/api/sales/record?orgId=" + orgId + "&storeId=" + storeId, ownerToken, {
+          saleId: "expired_sale_" + runId.slice(0, 10), idempotencyKey: "expired_sale_key_" + runId.slice(0, 8),
+          productId, quantity: 1, method: "Espèces"
+        }],
+        ["achat fournisseur", "/api/orders/supplier?orgId=" + orgId + "&storeId=" + storeId, ownerToken, {
+          orderId: "expired_order_" + runId.slice(0, 10), idempotencyKey: "expired_order_key_" + runId.slice(0, 8),
+          supplierName: "Fournisseur TEST", lines: [{ productId, quantity: 1, unitCost: 1000 }]
+        }],
+        ["transfert de stock", "/api/transfers/create?orgId=" + orgId + "&fromStoreId=" + storeId, ownerToken, {
+          transferId: "expired_transfer_" + runId.slice(0, 10), idempotencyKey: "expired_transfer_key_" + runId.slice(0, 8),
+          toStoreId: secondStoreId, productId, quantity: 1
+        }],
+        ["remboursement de dette", "/api/debts/shared-payment", ownerToken, {
+          orgId, storeId, debtStoreId: storeId, debtId,
+          paymentId: "expired_payment_" + runId.slice(0, 10),
+          idempotencyKey: "expired_payment_key_" + runId.slice(0, 8),
+          amount: 100, method: "Espèces"
+        }],
+        ["écriture vendeur", "/api/stores/" + orgId + "/" + storeId + "/seller-presence", sellerToken, { online: false }]
+      ];
+      for (const [label, path, token, body] of checks) {
+        const response = await call(path, token, "POST", body);
+        assert(response.status === 403, label + " non bloqué côté Worker après expiration (HTTP " + response.status + ").");
+      }
+      const [sale, order, transfer, payment] = await Promise.all([
+        db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/expired_sale_" + runId.slice(0, 10)).get(),
+        db.doc("organizations/" + orgId + "/orders/expired_order_" + runId.slice(0, 10)).get(),
+        db.doc("organizations/" + orgId + "/transfers/expired_transfer_" + runId.slice(0, 10)).get(),
+        db.doc("organizations/" + orgId + "/stores/" + storeId + "/payments/expired_payment_" + runId.slice(0, 10)).get()
+      ]);
+      assert(!sale.exists && !order.exists && !transfer.exists && !payment.exists,
+        "Une opération a modifié Firestore malgré l'abonnement expiré.");
+    } finally {
+      await subscriptionRef.update({ paidUntil: original.paidUntil });
+    }
+  });
   let patronTaskId = "";
   await check("tâche patron-vendeur — création atomique par le patron", async () => {
     const r = await call("/api/orders/patron-task?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
