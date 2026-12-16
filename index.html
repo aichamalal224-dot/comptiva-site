@@ -817,9 +817,10 @@ paymentIds.add(payment.id);
 }
 const total=Number(d.amount);
 if(!Number.isSafeInteger(total)||total<=0)return{valid:false,paid:NaN,remaining:NaN};
+const debtCurrency=d.currency===undefined||d.currency===null||d.currency===''?'GNF':String(d.currency).trim().toUpperCase();if(!['GNF','XOF'].includes(debtCurrency))return{valid:false,paid:NaN,remaining:NaN};
 const history=db.payments.filter(p=>p.debtId===d.id),seen=new Set();let paid=0;
 for(const p of history){
-const amount=Number(p.amount),date=String(p.date||'');if(!sameLocalCurrency(d,p))return{valid:false,paid:NaN,remaining:NaN};
+const amount=Number(p.amount),date=String(p.date||''),paymentCurrency=p.currency===undefined||p.currency===null||p.currency===''?'GNF':String(p.currency).trim().toUpperCase();if(paymentCurrency!==debtCurrency||!['GNF','XOF'].includes(paymentCurrency))return{valid:false,paid:NaN,remaining:NaN};
 if(typeof p.id!=='string'||!p.id||seen.has(p.id)||db.payments.filter(x=>x&&x.id===p.id).length!==1||(p.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Virement','Autre','Avoir client'].includes(p.method))||!Number.isSafeInteger(amount)||amount<=0||!isValidDateKey(date)||!isValidDateKey(d.date)||date<d.date||date>dayKey(new Date()))return{valid:false,paid:NaN,remaining:NaN};
 seen.add(p.id);paid+=amount;if(!Number.isSafeInteger(paid)||paid>total)return{valid:false,paid:NaN,remaining:NaN};
 }
