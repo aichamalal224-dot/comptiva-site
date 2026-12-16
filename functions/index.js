@@ -667,7 +667,7 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
           line.quantity === requestedLines[index].quantity);
       if (receiptSnap.exists && idemSnap.exists && priorReceipt.organizationId === orgId &&
           priorReceipt.storeId === storeId && priorReceipt.orderId === orderId &&
-          resolveCurrency(priorReceipt.currency) === orderCurrency && priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
+          resolveCurrency(priorReceipt.currency) === orderCurrency && resolveCurrency(priorIdem.currency) === orderCurrency && priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
         resultingStatus = orderSnap.data().status;
         alreadyApplied = true;
         return;
