@@ -43,6 +43,21 @@ function getProductPrice(product, currency) {
     ? product.salePrice : null;
 }
 
+function getProductPurchasePrice(product, currency) {
+  const code = normalizeCurrency(currency);
+  if (!code || !product || typeof product !== 'object' || Array.isArray(product)) return null;
+  const prices = product.purchasePrices;
+  if (prices !== undefined && prices !== null) {
+    if (typeof prices !== 'object' || Array.isArray(prices)) return null;
+    const value = prices[code];
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  const legacyCurrency = product.currency === undefined || product.currency === null || product.currency === ''
+    ? 'GNF' : normalizeCurrency(product.currency);
+  return legacyCurrency === code && Number.isSafeInteger(product.purchasePrice) && product.purchasePrice > 0
+    ? product.purchasePrice : null;
+}
+
 function listProductSalePrices(product) {
   const result = {};
   for (const code of ['GNF','XOF']) {
@@ -52,5 +67,14 @@ function listProductSalePrices(product) {
   return result;
 }
 
+function listProductPurchasePrices(product) {
+  const result = {};
+  for (const code of ['GNF','XOF']) {
+    const price = getProductPurchasePrice(product, code);
+    if (price !== null) result[code] = price;
+  }
+  return result;
+}
+
 module.exports = { STORE_CURRENCY_MODES, normalizeCurrency, normalizeStoreCurrencyConfig,
-  getProductPrice, listProductSalePrices };
+  getProductPrice, listProductSalePrices, getProductPurchasePrice, listProductPurchasePrices };
