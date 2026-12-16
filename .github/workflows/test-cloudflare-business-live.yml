@@ -2,6 +2,15 @@ name: COMPTIVA live business integration TEST
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'cloudflare-business-worker-test.mjs'
+      - 'cloudflare-subscription-reminders.mjs'
+      - 'functions/test-cloudflare-business-live.integration.mjs'
+      - 'tests/cloudflare-subscription-reminders.test.mjs'
+      - '.github/workflows/test-cloudflare-business-live.yml'
 
 permissions:
   contents: read
@@ -9,7 +18,7 @@ permissions:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/cloudflare-firebase-foundation') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
@@ -30,9 +39,15 @@ jobs:
           node --input-type=module <<'NODE'
           const r = await fetch(process.env.WORKER_URL + "/health", { headers: { Origin: process.env.TEST_ORIGIN } });
           const body = await r.json();
+          const operations = body.enabledOperations;
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              body.enabledOperations?.length !== 30) throw new Error("Worker TEST health check failed");
-          console.log("Worker TEST health OK — 30 opérations déclarées.");
+              !Array.isArray(operations) || operations.length !== 31 ||
+              new Set(operations).size !== 31 || !operations.includes("process-subscription-reminders")) {
+            console.error("Worker TEST health invalid:", { status: r.status, ok: body.ok, environment: body.environment,
+              operationCount: Array.isArray(operations) ? operations.length : null, error: body.error || null });
+            throw new Error("Worker TEST health check failed");
+          }
+          console.log("Worker TEST health OK — 31 opérations uniques, rappels planifiés disponibles.");
           NODE
       - name: Test real Firebase identities and disposable business data against Worker TEST
         working-directory: functions

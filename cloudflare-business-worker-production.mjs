@@ -36,6 +36,7 @@ import { handleComptivaGetPatronDashboard } from "./cloudflare-patron-dashboard.
 import { handleComptivaCreateOrganizationStore } from "./cloudflare-organization-store-create.mjs";
 import { handleComptivaRecordSharedDebtPayment } from "./cloudflare-shared-debt-payment.mjs";
 import { handleComptivaMarkNotificationRead } from "./cloudflare-notifications.mjs";
+import { processComptivaSubscriptionReminders } from "./cloudflare-subscription-reminders.mjs";
 
 const PRODUCTION_ORIGIN = "https://aichamalal224-dot.github.io";
 
@@ -80,6 +81,32 @@ function isolatedProductionConfig(env) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    if (!isolatedProductionConfig(env)) {
+      throw new Error("Worker métier Production non configuré pour les rappels.");
+    }
+    const cron = typeof event?.cron === "string" ? event.cron : "unknown";
+    ctx.waitUntil(processComptivaSubscriptionReminders(env).then(result => {
+      // Operational evidence contains counts only, never merchant identifiers or notification text.
+      console.log("COMPTIVA_PRODUCTION_CRON_EXECUTED", JSON.stringify({
+        environment: "production",
+        project: "comptiva-6c3cb",
+        cron,
+        scanned: result.scanned,
+        created: result.created,
+        completedAt: new Date().toISOString()
+      }));
+      return result;
+    }).catch(error => {
+      console.error("COMPTIVA_PRODUCTION_CRON_FAILED", JSON.stringify({
+        environment: "production",
+        project: "comptiva-6c3cb",
+        cron,
+        errorName: error?.name || "Error"
+      }));
+      throw error;
+    }));
+  },
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     const allowedOrigin = env && env.COMPTIVA_ALLOWED_ORIGIN || "";

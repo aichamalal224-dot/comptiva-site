@@ -91,3 +91,18 @@ test("Production Worker keeps CORS readable on a controlled Assistance authentic
   assert.ok((response.headers.get("Content-Type") || "").includes("application/json"));
   assert.match((await response.json()).error, /Authentification requise/);
 });
+
+test("Production Worker déclenche les rappels quotidiens uniquement avec les secrets du projet Production", async () => {
+  assert.equal(typeof worker.scheduled, "function");
+  await assert.rejects(
+    () => worker.scheduled({}, { ...env, FIREBASE_PROJECT_ID: "comptiva-test", COMPTIVA_ENVIRONMENT: "test" }, { waitUntil() {} }),
+    /Worker métier Production non configuré/
+  );
+  const config = await (await import("node:fs/promises")).readFile(
+    new URL("../wrangler.business-production.toml", import.meta.url), "utf8"
+  );
+  assert.match(config, /\[triggers\][\s\S]*?crons\s*=\s*\["0 9 \* \* \*"\]/,
+    "Le Worker Production doit programmer les rappels quotidiens à 09:00 UTC.");
+  assert.match(config, /COMPTIVA_ENVIRONMENT\s*=\s*"production"/);
+  assert.match(config, /FIREBASE_PROJECT_ID\s*=\s*"comptiva-6c3cb"/);
+});

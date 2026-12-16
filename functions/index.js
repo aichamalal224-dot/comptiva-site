@@ -4,7 +4,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
-const { buildSubscriptionReminderEvents } = require('./subscription-reminders');
+const { buildSubscriptionReminderEvents, subscriptionNotificationPath } = require('./subscription-reminders');
 const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
 const { isPaymentProviderConfigured } = require('./payment-provider-config');
 
@@ -1812,8 +1812,7 @@ exports.processSubscriptionReminders = onSchedule({
       if (!safeId(uid) || uid === LEGACY_CREATOR_UID) continue;
       const events = buildSubscriptionReminderEvents(subscriptionDoc.data() || {}, Date.now());
       for (const event of events) {
-        const notificationRef = db.collection('users').doc(uid)
-          .collection('notifications').doc(event.id);
+        const notificationRef = db.doc(subscriptionNotificationPath(uid, event.id));
         const result = await db.runTransaction(async tx => {
           const existing = await tx.get(notificationRef);
           if (existing.exists) return false;

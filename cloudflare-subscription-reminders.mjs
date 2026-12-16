@@ -1,5 +1,5 @@
 /**
- * Daily subscription reminders for the isolated COMPTIVA TEST Worker.
+ * Daily subscription reminders for isolated COMPTIVA TEST and PRODUCTION Workers.
  * Mirrors Firebase's 7/3/1-day and expired notification rules.
  * Uses deterministic notification IDs and Firestore transactions for idempotency.
  */
@@ -26,11 +26,15 @@ export function buildComptivaSubscriptionReminderEvents(subscription, now = Date
   if (!subscription || typeof subscription !== "object" || !Number.isFinite(now)) return [];
   const trial = subscription.status === "trial";
   const paid = subscription.status === "active" || subscription.status === "paid";
-  if (!trial && !paid) return [];
-  const expiryMillis = timestampMillis(trial ? subscription.trialEnd : subscription.paidUntil);
+  const expired = subscription.status === "expired";
+  if (!trial && !paid && !expired) return [];
+  const expiryValue = trial ? subscription.trialEnd
+    : paid ? subscription.paidUntil
+      : (subscription.trialEnd || subscription.paidUntil);
+  const expiryMillis = timestampMillis(expiryValue);
   if (!expiryMillis) return [];
   const daysRemaining = Math.ceil((expiryMillis - now) / DAY_MS);
-  if (expiryMillis <= now) return [{
+  if (expired || expiryMillis <= now) return [{
     id: "subscription_expired_" + expiryMillis,
     type: "expired",
     expiryMillis,
@@ -57,8 +61,10 @@ export function createComptivaSubscriptionReminderProcessor(deps = {}) {
   const now = deps.now || (() => Date.now());
 
   return async function process(env) {
-    if (env?.COMPTIVA_ENVIRONMENT !== "test" || env?.FIREBASE_PROJECT_ID !== "comptiva-test") {
-      throw new Error("Rappels disponibles uniquement dans Firebase TEST.");
+    const validTest = env?.COMPTIVA_ENVIRONMENT === "test" && env?.FIREBASE_PROJECT_ID === "comptiva-test";
+    const validProduction = env?.COMPTIVA_ENVIRONMENT === "production" && env?.FIREBASE_PROJECT_ID === "comptiva-6c3cb";
+    if (!validTest && !validProduction) {
+      throw new Error("Configuration de rappels COMPTIVA invalide ou environnement non pris en charge.");
     }
     let pageToken;
     let scanned = 0;
@@ -67,7 +73,7 @@ export function createComptivaSubscriptionReminderProcessor(deps = {}) {
       const page = await query(env, "merchantSubscriptions", {
         limit: 100, pagination: true, ...(pageToken ? { pageToken } : {})
       });
-      const scopedUids = typeof env.COMPTIVA_REMINDER_UIDS === "string"
+      const scopedUids = validTest && typeof env.COMPTIVA_REMINDER_UIDS === "string"
         ? new Set(env.COMPTIVA_REMINDER_UIDS.split(",").map(value => value.trim()).filter(safeId))
         : null;
       for (const doc of page) {

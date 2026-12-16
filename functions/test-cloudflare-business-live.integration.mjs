@@ -24,7 +24,7 @@ const testWorkerEnv = {
   FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET
 };
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
-const apiKey = html.match(/apiKey:\s*"([^"]+)"/)?.[1];
+const apiKey = html.match(/apiKey\s*:\s*[\'"]([^\'"]+)[\'"]/)?.[1];
 if (!apiKey) throw new Error("Clé Web publique Firebase TEST introuvable dans index.html.");
 
 const runId = randomUUID().replace(/-/g, "");
@@ -65,7 +65,7 @@ async function createIdentity(label) {
     throw new Error("Création d'identité Firebase TEST impossible (HTTP " + response.status + ", " + errorCode + ").");
   }
   createdAuthTokens.push(result.idToken);
-  return { uid: result.localId, email: identityEmail, idToken: result.idToken };
+  return { uid: result.localId, email: identityEmail, password, idToken: result.idToken };
 }
 async function call(path, token, method = "GET", body) {
   const response = await fetch(WORKER + path, {
@@ -364,6 +364,80 @@ try {
     const sub = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
     assert(sub.status === "trial" && sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000, "Dates d'essai incorrectes dans Firestore.");
   });
+
+  await check("synchronisation Firestore réelle — écriture, relecture sur une seconde session et isolation", async () => {
+    const secondLoginResponse = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + encodeURIComponent(apiKey), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: owner.email, password: owner.password, returnSecureToken: true }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const secondLogin = await secondLoginResponse.json().catch(() => ({}));
+    assert(secondLoginResponse.ok && secondLogin.localId === ownerUid && typeof secondLogin.idToken === "string",
+      "Deuxième session Firebase du même commerçant impossible.");
+    const documentUrl = "https://firestore.googleapis.com/v1/projects/" + PROJECT +
+      "/databases/(default)/documents/users/" + ownerUid + "/comptivaData/main";
+    const marker = "sync-" + runId;
+    const write = await fetch(documentUrl + "?updateMask.fieldPaths=syncAuditMarker", {
+      method: "PATCH", headers: headers(ownerToken),
+      body: JSON.stringify({ fields: { syncAuditMarker: { stringValue: marker } } }),
+      signal: AbortSignal.timeout(20000)
+    });
+    assert(write.ok, "Écriture du document métier Firebase refusée (HTTP " + write.status + ").");
+    const secondRead = await fetch(documentUrl, {
+      headers: headers(secondLogin.idToken), signal: AbortSignal.timeout(20000)
+    });
+    const secondDocument = await secondRead.json().catch(() => ({}));
+    assert(secondRead.ok && secondDocument.fields?.syncAuditMarker?.stringValue === marker,
+      "La deuxième session n'a pas relu la donnée confirmée par le serveur.");
+    const isolatedRead = await fetch(documentUrl, {
+      headers: headers(trialToken), signal: AbortSignal.timeout(20000)
+    });
+    assert(isolatedRead.status === 403, "Un autre compte a pu lire les données du commerçant (HTTP " + isolatedRead.status + ").");
+  });
+
+  await check("blocage serveur après expiration — ventes, achats, remboursements, transferts et vendeurs", async () => {
+    const subscriptionRef = db.doc("merchantSubscriptions/" + ownerUid);
+    const original = (await subscriptionRef.get()).data();
+    assert(original && original.status === "paid", "Abonnement de référence TEST absent.");
+    await subscriptionRef.update({ paidUntil: Timestamp.fromMillis(Date.now() - 1000) });
+    try {
+      const checks = [
+        ["vente", "/api/sales/record?orgId=" + orgId + "&storeId=" + storeId, ownerToken, {
+          saleId: "expired_sale_" + runId.slice(0, 10), idempotencyKey: "expired_sale_key_" + runId.slice(0, 8),
+          productId, quantity: 1, method: "Espèces"
+        }],
+        ["achat fournisseur", "/api/orders/supplier?orgId=" + orgId + "&storeId=" + storeId, ownerToken, {
+          orderId: "expired_order_" + runId.slice(0, 10), idempotencyKey: "expired_order_key_" + runId.slice(0, 8),
+          supplierName: "Fournisseur TEST", lines: [{ productId, quantity: 1, unitCost: 1000 }]
+        }],
+        ["transfert de stock", "/api/transfers/create?orgId=" + orgId + "&fromStoreId=" + storeId, ownerToken, {
+          transferId: "expired_transfer_" + runId.slice(0, 10), idempotencyKey: "expired_transfer_key_" + runId.slice(0, 8),
+          toStoreId: secondStoreId, productId, quantity: 1
+        }],
+        ["remboursement de dette", "/api/debts/shared-payment", ownerToken, {
+          orgId, storeId, debtStoreId: storeId, debtId,
+          paymentId: "expired_payment_" + runId.slice(0, 10),
+          idempotencyKey: "expired_payment_key_" + runId.slice(0, 8),
+          amount: 100, method: "Espèces"
+        }],
+        ["écriture vendeur", "/api/stores/" + orgId + "/" + storeId + "/seller-presence", sellerToken, { online: false }]
+      ];
+      for (const [label, path, token, body] of checks) {
+        const response = await call(path, token, "POST", body);
+        assert(response.status === 403, label + " non bloqué côté Worker après expiration (HTTP " + response.status + ").");
+      }
+      const [sale, order, transfer, payment] = await Promise.all([
+        db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/expired_sale_" + runId.slice(0, 10)).get(),
+        db.doc("organizations/" + orgId + "/orders/expired_order_" + runId.slice(0, 10)).get(),
+        db.doc("organizations/" + orgId + "/transfers/expired_transfer_" + runId.slice(0, 10)).get(),
+        db.doc("organizations/" + orgId + "/stores/" + storeId + "/payments/expired_payment_" + runId.slice(0, 10)).get()
+      ]);
+      assert(!sale.exists && !order.exists && !transfer.exists && !payment.exists,
+        "Une opération a modifié Firestore malgré l'abonnement expiré.");
+    } finally {
+      await subscriptionRef.update({ paidUntil: original.paidUntil });
+    }
+  });
   let patronTaskId = "";
   await check("tâche patron-vendeur — création atomique par le patron", async () => {
     const r = await call("/api/orders/patron-task?orgId=" + orgId + "&storeId=" + storeId, ownerToken, "POST", {
@@ -618,8 +692,27 @@ try {
     assert(scheduledRun && typeof scheduledRun.then === "function", "Le déclencheur planifié n'a pas démarré le traitement.");
     const result = await scheduledRun;
     const notificationId = "subscription_expiring_7_" + expiry;
-    const notification = await db.doc("users/" + trialUid + "/notifications/" + notificationId).get();
-    assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
+    const notification = await db.doc("userNotifications/" + trialUid + "/items/" + notificationId).get();
+    assert(result.created >= 1 && notification.exists && notification.data().event === "expiring" &&
+      notification.data().type === "subscription" && notification.data().status === "unread",
+      "Rappel 7 jours absent ou champs de notification incorrects.");
+    const read = await call("/api/notifications/read", trialToken, "POST", { notificationId });
+    const readBack = await db.doc("userNotifications/" + trialUid + "/items/" + notificationId).get();
+    assert(read.status === 200 && read.data.ok === true && readBack.data().status === "read",
+      "Marquage comme lu non confirmé par Firestore.");
+    const expiredAt = Date.now() - 1000;
+    await db.doc("merchantSubscriptions/" + trialUid).update({
+      status: "expired", trialEnd: Timestamp.fromMillis(expiredAt)
+    });
+    let expiredRun;
+    await testWorker.scheduled({}, env, { waitUntil(promise) { expiredRun = promise; } });
+    const expiredResult = await expiredRun;
+    const expiredId = "subscription_expired_" + expiredAt;
+    const expiredNotice = await db.doc("userNotifications/" + trialUid + "/items/" + expiredId).get();
+    assert(expiredResult.created >= 1 && expiredNotice.exists &&
+      expiredNotice.data().type === "subscription" && expiredNotice.data().event === "expired" &&
+      expiredNotice.data().status === "unread",
+      "Notification d'expiration absente pour une fiche déjà marquée expired.");
   });
   const passed = report.filter(x => x.result === "PASS").length;
   assert(passed === report.length, "Tous les contrôles d’intégration doivent réussir sans omission.");
