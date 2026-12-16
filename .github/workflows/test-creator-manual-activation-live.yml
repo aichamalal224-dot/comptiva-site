@@ -32,10 +32,11 @@ jobs:
       - name: Verify isolated TEST Worker health
         env:
           WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+          TEST_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          const r = await fetch(process.env.WORKER_URL + "/health");
+          const r = await fetch(process.env.WORKER_URL + "/health", { headers: { Origin: process.env.TEST_ORIGIN } });
           const body = await r.json();
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
               !Array.isArray(body.enabledOperations) ||
