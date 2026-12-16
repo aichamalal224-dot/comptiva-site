@@ -378,7 +378,7 @@
       const supplierNode=$('multiStoreSupplierOrders');
       if(supplierNode)supplierNode.innerHTML=supplierOrders.length?'<table><thead><tr><th>Commande / fournisseur</th><th>Magasin</th><th>Articles reçus</th><th>Statut</th><th>Actions</th></tr></thead><tbody>'+supplierOrders.map(o=>{
         const lines=Array.isArray(o.lines)?o.lines:[];
-        const lineText=lines.map(line=>esc(line.productName)+' · '+esc(line.receivedQuantity)+' / '+esc(line.quantity)).join('<br>');
+        const lineText=lines.map(line=>esc(line.productName)+' · '+esc(line.receivedQuantity)+' / '+esc(line.quantity)+' · '+esc(formatMoney(line.unitCost,o.currency||'GNF'))+' / unité').join('<br>');
         let actions='';
         if(o.status==='submitted')actions='<button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\''+esc(o.id)+'\',\''+esc(o.storeId)+'\',\'supplier_accepted\')">Acceptée</button> <button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\''+esc(o.id)+'\',\''+esc(o.storeId)+'\',\'supplier_refused\')">Refusée</button>';
         else if(o.status==='supplier_refused')actions='<button class="soft" type="button" onclick="comptivaTransitionSupplierOrder(\''+esc(o.id)+'\',\''+esc(o.storeId)+'\',\'submitted\')">Renvoyer</button>';
@@ -391,6 +391,15 @@
 
 
   let supplierProducts=[];
+  window.comptivaUpdateSupplierCurrency=function(){
+    const code=$('multiStoreSupplierCurrency')?.value||'GNF';
+    document.querySelectorAll('#multiStoreSupplierLines [data-supplier-line]').forEach(row=>{
+      const productId=row.querySelector('[data-product]')?.value,product=supplierProducts.find(p=>p.productId===productId);
+      const label=row.querySelector('[data-cost-label]'),input=row.querySelector('[data-cost]');
+      if(label)label.textContent='Coût unitaire ('+currencyLabel(code)+')';
+      if(input)input.value=product&&Number.isSafeInteger(product.purchasePrices?.[code])?product.purchasePrices[code]:'';
+    });
+  };
   window.comptivaLoadSupplierProducts=async function(){
     const storeId=$('multiStoreSupplierStore')?.value, node=$('multiStoreSupplierLines');
     if(!node)return;
@@ -400,8 +409,10 @@
     try{
       const result=await callComptivaTaskFunction('getStoreTransferProducts',{orgId:organization.id,storeId});
       supplierProducts=Array.isArray(result.products)?result.products:[];
+      updateSaleCurrencyOptions('multiStoreSupplierCurrency',result.acceptedCurrencies,result.primaryCurrency);
       node.innerHTML='';
       window.comptivaAddSupplierLine();
+      window.comptivaUpdateSupplierCurrency();
       if(!supplierProducts.length)node.innerHTML='<div class="empty">Aucun produit disponible dans ce magasin.</div>';
     }catch(error){node.textContent='Catalogue indisponible : '+(error.message||error);}
   };
@@ -410,25 +421,27 @@
     if(node.querySelectorAll('[data-supplier-line]').length>=50)return status('Maximum de 50 lignes par commande.',true);
     const row=document.createElement('div');row.dataset.supplierLine='1';row.className='formgrid';
     const options='<option value="">Choisir un produit</option>'+supplierProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · stock '+esc(p.quantity)+'</option>').join('');
-    row.innerHTML='<div class="field"><label>Produit</label><select data-product>'+options+'</select></div><div class="field"><label>Quantité commandée</label><input data-quantity type="number" min="0.01" step="0.01" value="1"></div><div class="field"><label>Coût unitaire (GNF)</label><input data-cost type="number" min="1" step="1"></div><div class="field"><button class="soft" type="button" data-remove>Retirer</button></div>';
+    const code=$('multiStoreSupplierCurrency')?.value||'GNF';
+    row.innerHTML='<div class="field"><label>Produit</label><select data-product>'+options+'</select></div><div class="field"><label>Quantité commandée</label><input data-quantity type="number" min="0.01" step="0.01" value="1"></div><div class="field"><label data-cost-label>Coût unitaire ('+currencyLabel(code)+')</label><input data-cost type="number" min="1" step="1"></div><div class="field"><button class="soft" type="button" data-remove>Retirer</button></div>';
     row.querySelector('[data-remove]').addEventListener('click',()=>row.remove());
+    row.querySelector('[data-product]').addEventListener('change',()=>window.comptivaUpdateSupplierCurrency());
     node.appendChild(row);
   };
   window.comptivaCreateSupplierOrder=async function(){
     if(!ready()||!owner())return status('Seul le patron connecté peut créer une commande fournisseur.',true);
-    const storeId=$('multiStoreSupplierStore')?.value,supplierName=$('multiStoreSupplierName')?.value.trim();
+    const storeId=$('multiStoreSupplierStore')?.value,supplierName=$('multiStoreSupplierName')?.value.trim(),currency=$('multiStoreSupplierCurrency')?.value||'GNF';
     const supplierPhone=$('multiStoreSupplierPhone')?.value.trim()||'',notes=$('multiStoreSupplierNotes')?.value.trim()||'';
     const rows=Array.from($('multiStoreSupplierLines')?.querySelectorAll('[data-supplier-line]')||[]);
     const lines=rows.map(row=>({productId:row.querySelector('[data-product]')?.value,
       quantity:Number(row.querySelector('[data-quantity]')?.value),unitCost:Number(row.querySelector('[data-cost]')?.value)}));
     if(!storeId||!supplierName||!lines.length||lines.some(x=>!x.productId||!Number.isFinite(x.quantity)||x.quantity<=0||Math.round(x.quantity*100)!==x.quantity*100||!Number.isSafeInteger(x.unitCost)||x.unitCost<=0))
-      return status('Renseignez le magasin, le fournisseur et chaque produit, quantité et coût unitaire.',true);
+      return status('Renseignez le magasin, le fournisseur et chaque produit, quantité et coût unitaire dans la devise choisie.',true);
     const ids=lines.map(x=>x.productId);if(new Set(ids).size!==ids.length)return status('Chaque produit doit apparaître une seule fois dans la commande.',true);
     const orderId='supplier_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
     const idempotencyKey='supplier_create_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
     const button=$('multiStoreSupplierCreateButton');if(button)button.disabled=true;
     try{
-      await callComptivaTaskFunction('createSupplierOrder',{orgId:organization.id,storeId,orderId,idempotencyKey,supplierName,supplierPhone,notes,lines});
+      await callComptivaTaskFunction('createSupplierOrder',{orgId:organization.id,storeId,orderId,idempotencyKey,supplierName,supplierPhone,notes,lines,currency});
       $('multiStoreSupplierName').value='';$('multiStoreSupplierPhone').value='';$('multiStoreSupplierNotes').value='';
       if($('multiStoreSupplierLines'))$('multiStoreSupplierLines').innerHTML='';
       window.comptivaAddSupplierLine();
