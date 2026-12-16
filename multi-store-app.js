@@ -144,8 +144,8 @@
   async function callComptivaMigrationEndpoint(path,data){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
-      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\\/+$/,''):'';
-    if(!/^https:\\/\\//.test(api)||!['/api/migration/preview','/api/migration/run'].includes(path))
+      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
+    if(!/^https:\/\//.test(api)||!['/api/migration/preview','/api/migration/run'].includes(path))
       throw new Error('Service sécurisé de migration TEST indisponible.');
     const token=await krediUser.getIdToken();
     const response=await fetch(api+path,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
