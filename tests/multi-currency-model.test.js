@@ -59,3 +59,31 @@ test('debt repayments must match the debt currency and cannot overpay', () => {
     { id: 'P1', debtId: 'D-GNF', amount: 2500 }
   ]).remaining, 7500);
 });
+
+
+test('purchases and expenses keep GNF and XOF totals separate', () => {
+  const purchases = [
+    { id: 'A1', amount: 80000, date: '2026-12-01', currency: 'GNF', quantity: 2 },
+    { id: 'A2', amount: 6000, date: '2026-12-02', currency: 'XOF', quantity: 1 },
+    { id: 'A3', amount: 20000, date: '2026-11-30', quantity: 1 }
+  ];
+  assert.deepEqual(currency.summarizeFinancialRecords(purchases, 'purchase', '2026-12'), {
+    valid: true, totals: { GNF: 80000, XOF: 6000 }, counts: { GNF: 1, XOF: 1 }
+  });
+  const expenses = [
+    { id: 'D1', amount: 25000, date: '2026-12-03' },
+    { id: 'D2', amount: 1500, date: '2026-12-03', currency: 'XOF' }
+  ];
+  assert.deepEqual(currency.summarizeFinancialRecords(expenses, 'expense').totals, { GNF: 25000, XOF: 1500 });
+  assert.equal(currency.summarizeFinancialRecords([{ ...expenses[0], currency: 'XAF' }], 'expense').valid, false);
+  assert.equal(currency.summarizeFinancialRecords([expenses[0], expenses[0]], 'expense').reason, 'duplicate_record_id');
+});
+test('refunds must match the source currency and remain within the original amount', () => {
+  const source = { id: 'S1', amount: 10000, currency: 'XOF' };
+  assert.deepEqual(currency.validateRefundCurrency(source, { amount: 2500, currency: 'XOF' }, 1000), {
+    valid: true, currency: 'XOF', totalRefunded: 3500, remaining: 6500
+  });
+  assert.equal(currency.validateRefundCurrency(source, { amount: 500, currency: 'GNF' }).reason, 'currency_mismatch');
+  assert.equal(currency.validateRefundCurrency(source, { amount: 9500, currency: 'XOF' }, 1000).reason, 'refund_exceeds_original_amount');
+  assert.equal(currency.validateRefundCurrency({ id: 'legacy', amount: 3000 }, { amount: 500 }).currency, 'GNF');
+});
