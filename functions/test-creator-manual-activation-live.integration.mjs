@@ -84,6 +84,7 @@ async function cleanup() {
 
 let passed = 0;
 try {
+  await getAuth(app).getUser(CREATOR_UID);
   const creatorCustomToken = await getAuth(app).createCustomToken(CREATOR_UID);
   const signIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "Content-Type": "application/json" },
