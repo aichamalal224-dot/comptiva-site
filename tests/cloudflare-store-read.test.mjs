@@ -66,7 +66,7 @@ test("sale catalog returns explicit multi-currency product prices and filters in
   const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
   assert.deepEqual(result.products, [{
     productId: "multi-price", name: "Produit mixte", sku: "", quantity: 4,
-    currency: null, salePrice: 45000, salePrices: { GNF: 45000, XOF: 2800 }
+    currency: "GNF", salePrice: 45000, salePrices: { GNF: 45000, XOF: 2800 }
   }]);
 });
 
