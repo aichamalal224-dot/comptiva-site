@@ -24,7 +24,7 @@ const testWorkerEnv = {
   FIREBASE_CURSOR_SECRET: process.env.FIREBASE_CURSOR_SECRET
 };
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
-const apiKey = html.match(/apiKey:\s*"([^"]+)"/)?.[1];
+const apiKey = html.match(/apiKey\s*:\s*[\'"]([^\'"]+)[\'"]/)?.[1];
 if (!apiKey) throw new Error("Clé Web publique Firebase TEST introuvable dans index.html.");
 
 const runId = randomUUID().replace(/-/g, "");
