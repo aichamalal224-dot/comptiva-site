@@ -192,7 +192,8 @@ describe('COMPTIVA manual Creator subscription activation safeguards', function 
     assert.match(handler, /creatorAuditLog/);
     assert.match(handler, /orderBy\('createdAt', 'desc'\)\.limit\(100\)/);
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-    assert.match(html, /getCreatorAuditLog/);
+    assert.match(html, /\/api\/admin\/audit-log/);
+    assert.doesNotMatch(html, /httpsCallable\(['"]getCreatorAuditLog['"]\)/);
     assert.match(html, /creatorAuditList/);
   });
 
