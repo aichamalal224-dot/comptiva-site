@@ -112,3 +112,22 @@ test("Creator account is identified consistently, including verified email alias
  assert.equal(isComptivaCreatorPrincipal({uid:"creator-alias",claims:{sub:"creator-alias",email:" MAMADOUMALALD214@GMAIL.COM ",email_verified:true}}),true);
  assert.equal(isComptivaCreatorPrincipal({uid:"merchant-1",claims:{sub:"merchant-1",email:"merchant@example.com",email_verified:true}}),false);
 });
+
+test("expired and explicitly expired trial states block owner and seller writes", async () => {
+  const { auth, docs } = fixture();
+  docs["merchantSubscriptions/owner-1"] = {
+    uid: "owner-1", status: "trial", trialEnd: now - 1
+  };
+  for (const uid of ["owner-1", "seller-1"]) {
+    await assert.rejects(auth.requireOrganizationStore({
+      principal: principal(uid), orgId: "org-1", storeId: "store-a", action: "sales:create"
+    }), /Abonnement/);
+  }
+  docs["merchantSubscriptions/owner-1"] = {
+    uid: "owner-1", status: "expired", trialEnd: now - 1
+  };
+  await assert.rejects(auth.requireMerchant(principal("owner-1")), /inactif/);
+  await assert.rejects(auth.requireOrganizationStore({
+    principal: principal("owner-1"), orgId: "org-1", storeId: "store-a", action: "stock:read"
+  }), /Abonnement/);
+});
