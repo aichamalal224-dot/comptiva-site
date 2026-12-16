@@ -99,7 +99,7 @@ export function createComptivaSupportHandlers(deps={}) {
             firestoreStatus: Number.isInteger(error && error.status) ? error.status : null,
             firestoreCode: typeof (error && error.code) === "string" ? error.code : "UNKNOWN",
             firestoreReason: typeof (error && error.reason) === "string"
-              ? error.reason.replace(/[\\r\\n\\t]/g, " ").slice(0, 200) : null
+              ? error.reason.replace(/[\r\n\t]/g, " ").slice(0, 200) : null
           }));
           return json({error:"Vérification du compte commerçant temporairement indisponible."},503);
         }
