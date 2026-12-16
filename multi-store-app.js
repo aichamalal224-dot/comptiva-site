@@ -178,6 +178,12 @@
       status('Impossible de charger les produits : '+(error.message||error),true);
     }
   };
+  window.comptivaUpdateSharedRepaymentCurrency=function(prefix){
+    const p=prefix==='multiStoreSeller'?'multiStoreSeller':'multiStore';
+    const select=$(p+'RepaymentDebtId'),option=select&&select.options[select.selectedIndex],code=option?.dataset?.currency||'GNF';
+    const label=document.querySelector('label[for="'+p+'RepaymentAmount"]');
+    if(label)label.textContent='Montant ('+currencyLabel(code)+')';
+  };
   window.comptivaLoadOpenDebts=async function(prefix){
     const p=prefix==='multiStoreSeller'?'multiStoreSeller':'multiStore';
     const select=$(p+'RepaymentDebtId');
@@ -189,7 +195,7 @@
       const result=await callComptivaTaskFunction('getStoreOpenDebts',{orgId:organization.id,storeId:debtStoreId});
       const debts=result.debts||[];
       select.innerHTML='<option value="">Choisir une dette</option>'+debts.map(debt=>
-        '<option value="'+esc(debt.debtId)+'">'+esc(debt.clientId)+' · Reste : '+esc(Number(debt.remaining).toLocaleString('fr-FR'))+' GNF</option>'
+        '<option value="'+esc(debt.debtId)+'" data-currency="'+esc(debt.currency||'GNF')+'">'+esc(debt.clientId)+' · Reste : '+esc(formatMoney(Number(debt.remaining),debt.currency||'GNF'))+'</option>'
       ).join('');
       if(result.truncated)status('Liste limitée aux 200 premières dettes de ce magasin.',true);
       else if(!debts.length)status('Aucune dette ouverte dans ce magasin.',true);
@@ -237,10 +243,10 @@
   };
   window.comptivaRecordSharedRepayment=async function(){
     if(!ready()||!organization)return status('Connexion requise.',true);
-    const p=owner()?'multiStore':'multiStoreSeller',storeId=$(p+'RepaymentStore')?.value,debtStoreId=$(p+'RepaymentDebtStore')?.value,debtId=$(p+'RepaymentDebtId')?.value.trim(),amount=Number($(p+'RepaymentAmount')?.value),method=$(p+'RepaymentMethod')?.value;
-    if(!storeId||!debtStoreId||!debtId||!Number.isSafeInteger(amount)||amount<=0)return status('Vérifiez les magasins, la dette et le montant entier en GNF.',true);
-    const buttonId=owner()?'multiStoreRepaymentButton':'multiStoreSellerRepaymentButton',pending=pendingOperation(buttonId,'payment',{storeId,debtStoreId,debtId,amount,method});if(pending.error)return status(pending.error,true);if(pending.button)pending.button.disabled=true;let success=false;
-    try{await callComptivaTaskFunction('recordSharedDebtPayment',{orgId:organization.id,storeId,debtStoreId,debtId,paymentId:pending.id,idempotencyKey:pending.id+'_key',amount,method});$(p+'RepaymentDebtId').value='';$(p+'RepaymentAmount').value='';status('Remboursement enregistré et dette d’origine mise à jour.');if(owner())await window.comptivaLoadPatronDashboard();success=true;}
+    const p=owner()?'multiStore':'multiStoreSeller',storeId=$(p+'RepaymentStore')?.value,debtStoreId=$(p+'RepaymentDebtStore')?.value,debtSelect=$(p+'RepaymentDebtId'),debtId=debtSelect?.value.trim(),currency=debtSelect?.options[debtSelect.selectedIndex]?.dataset?.currency||'GNF',amount=Number($(p+'RepaymentAmount')?.value),method=$(p+'RepaymentMethod')?.value;
+    if(!storeId||!debtStoreId||!debtId||!Number.isSafeInteger(amount)||amount<=0)return status('Vérifiez les magasins, la dette et le montant entier dans la devise de cette dette.',true);
+    const buttonId=owner()?'multiStoreRepaymentButton':'multiStoreSellerRepaymentButton',pending=pendingOperation(buttonId,'payment',{storeId,debtStoreId,debtId,amount,method,currency});if(pending.error)return status(pending.error,true);if(pending.button)pending.button.disabled=true;let success=false;
+    try{await callComptivaTaskFunction('recordSharedDebtPayment',{orgId:organization.id,storeId,debtStoreId,debtId,paymentId:pending.id,idempotencyKey:pending.id+'_key',amount,method,currency});$(p+'RepaymentDebtId').value='';$(p+'RepaymentAmount').value='';status('Remboursement de '+formatMoney(amount,currency)+' enregistré. Dette d’origine mise à jour.');if(owner())await window.comptivaLoadPatronDashboard();success=true;}
     catch(e){status('Remboursement refusé : '+(e.message||e),true);}finally{finishOperation(pending.button,success);}
   };
   window.comptivaCreatePatronTask=async function(){
