@@ -18,7 +18,7 @@ export function createComptivaStoreCurrencyConfigHandler(deps={}) {
   const authorize=deps.authorize||((env,principal,orgId,storeId)=>createComptivaAuthorizer(env).requireOrganizationStore({principal,orgId,storeId,action:"store:write"}));
   const patch=deps.patch||firestoreDocumentRequest;
   return async function handle(request,env) {
-    if(request.method!=="POST"||!isSupportedComptivaEnvironment(env))return json({error:"Service TEST indisponible."},503);
+    if(request.method!=="POST"||!isComptivaFirebaseEnvironment(env))return json({error:"Service TEST indisponible."},503);
     let body;
     try{const raw=await request.text();if(raw.length>2048)return json({error:"Demande trop volumineuse."},413);body=JSON.parse(raw);}
     catch(_){return json({error:"Format de demande invalide."},400);}
