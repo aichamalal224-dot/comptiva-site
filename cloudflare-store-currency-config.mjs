@@ -1,12 +1,14 @@
 import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
-import { authenticateFirebaseRequest, firestoreDocumentRequest } from "./cloudflare-firebase.mjs";
+import {
+  authenticateFirebaseRequest, beginFirestoreTransaction,
+  commitFirestoreTransaction, rollbackFirestoreTransaction
+} from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, isComptivaCreatorPrincipal } from "./cloudflare-authorization.mjs";
 
 const safeId=value=>typeof value==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const str=value=>({stringValue:value});
 const arr=values=>({arrayValue:{values:values.map(str)}});
-
 const MODES=Object.freeze({
   GNF_ONLY:Object.freeze(["GNF"]),
   XOF_ONLY:Object.freeze(["XOF"]),
@@ -16,7 +18,10 @@ const MODES=Object.freeze({
 export function createComptivaStoreCurrencyConfigHandler(deps={}) {
   const auth=deps.authenticate||authenticateFirebaseRequest;
   const authorize=deps.authorize||((env,principal,orgId,storeId)=>createComptivaAuthorizer(env).requireOrganizationStore({principal,orgId,storeId,action:"store:write"}));
-  const patch=deps.patch||firestoreDocumentRequest;
+  const begin=deps.begin||beginFirestoreTransaction;
+  const commit=deps.commit||commitFirestoreTransaction;
+  const rollback=deps.rollback||rollbackFirestoreTransaction;
+  const makeId=deps.makeId||(()=>crypto.randomUUID().replace(/-/g,""));
   return async function handle(request,env) {
     if(request.method!=="POST"||!isComptivaFirebaseEnvironment(env))return json({error:"Service TEST indisponible."},503);
     let body;
@@ -35,19 +40,42 @@ export function createComptivaStoreCurrencyConfigHandler(deps={}) {
     try{access=await authorize(env,principal,body.orgId,body.storeId);}catch(_){return json({error:"Accès au magasin refusé."},403);}
     if(!access||access.uid!==principal.uid||access.role!=="owner"||access.orgId!==body.orgId||access.storeId!==body.storeId)
       return json({error:"Seul le patron peut modifier la devise du magasin."},403);
+
     const acceptedCurrencies=MODES[body.mode];
+    const previousMode=access.store?.currencyMode||"GNF_ONLY";
+    const previousPrimary=access.store?.primaryCurrency||"GNF";
+    const previousAccepted=Array.isArray(access.store?.acceptedCurrencies)
+      ?access.store.acceptedCurrencies:["GNF"];
+    const auditId=makeId();
+    if(!safeId(auditId))return json({error:"Identifiant d’audit invalide."},500);
+    const storePath="organizations/"+body.orgId+"/stores/"+body.storeId;
+    const auditPath="organizations/"+body.orgId+"/auditLogs/"+auditId;
+    let tx=null,done=false;
     try{
-      await patch(env,"organizations/"+body.orgId+"/stores/"+body.storeId,{
-        method:"PATCH",
-        updateMask:["currencyMode","primaryCurrency","acceptedCurrencies"],
-        body:{fields:{
+      tx=await begin(env);
+      await commit(env,tx,[
+        {type:"update",path:storePath,fields:{
           currencyMode:str(body.mode),
           primaryCurrency:str(body.primaryCurrency),
           acceptedCurrencies:arr(acceptedCurrencies)
-        }}
-      });
-      return json({ok:true,storeId:body.storeId,mode:body.mode,primaryCurrency:body.primaryCurrency,acceptedCurrencies},200);
-    }catch(_){return json({error:"Enregistrement de la devise impossible pour le moment."},503);}
+        },updateMask:["currencyMode","primaryCurrency","acceptedCurrencies"]},
+        {type:"create",path:auditPath,fields:{
+          action:str("store_currency_config_updated"),
+          organizationId:str(body.orgId),
+          storeId:str(body.storeId),
+          actorUid:str(principal.uid),
+          previousCurrencyMode:str(previousMode),
+          previousPrimaryCurrency:str(previousPrimary),
+          previousAcceptedCurrencies:arr(previousAccepted),
+          currencyMode:str(body.mode),
+          primaryCurrency:str(body.primaryCurrency),
+          acceptedCurrencies:arr(acceptedCurrencies)
+        },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
+      ]);
+      done=true;
+      return json({ok:true,storeId:body.storeId,mode:body.mode,primaryCurrency:body.primaryCurrency,acceptedCurrencies,auditId},200);
+    }catch(_){return json({error:"Enregistrement de la devise et de son audit impossible pour le moment."},503);}
+    finally{if(tx&&!done)try{await rollback(env,tx);}catch(_){}}
   };
 }
 
