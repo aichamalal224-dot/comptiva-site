@@ -884,7 +884,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
     const debts = await callable('getStoreOpenDebts')({ orgId, storeId: 'store-a' });
     assert.deepEqual(debts.data.debts.find(item => item.debtId === 'list-debt'), {
-      debtId: 'list-debt', clientId: 'client-list-1', amount: 9000,
+      debtId: 'list-debt', clientId: 'client-list-1', amount: 9000, currency: 'GNF',
       paidAmount: 2000, remaining: 7000, status: 'partial'
     });
     await login(sellerBUid);
