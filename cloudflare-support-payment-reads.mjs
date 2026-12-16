@@ -24,6 +24,10 @@ const isCreator = p => !!p && !!p.claims && p.claims.sub === p.uid &&
   (p.uid === CREATOR_UID || (p.claims.email_verified === true &&
    String(p.claims.email || "").trim().toLowerCase() === CREATOR_EMAIL));
 const envOk = isSupportedComptivaEnvironment;
+const firestoreDiagnosticReason = error => {
+  const reason = error && (error.reason || error.details || error.message);
+  return typeof reason === "string" ? reason.replace(/[\r\n\t]/g, " ").slice(0, 200) : null;
+};
 
 function supportNotificationWrite({recipientUid, messageId, ticketId, event, title, message}) {
   const notificationId = "support_" + messageId;
