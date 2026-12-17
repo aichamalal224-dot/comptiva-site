@@ -42,7 +42,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal((app.match(/callComptivaBusinessEndpoint\('\/api\/sales\/record'/g) || []).length, 2,
       'les ventes patron et vendeur doivent utiliser le Worker sécurisé');
     assert.match(app, /currency:'GNF'/, 'aucune vente FCFA ne doit être activée avant le catalogue multi-devise');
-    assert.match(app, /callComptivaTaskFunction\('getStoreSaleCatalog'/);
+    assert.equal((app.match(/callComptivaStoreReadOperation\(organization\.id,storeId,'sale-catalog'\)/g) || []).length, 2,
+      'les catalogues patron et vendeur doivent utiliser la lecture Worker paginée');
+    assert.doesNotMatch(app, /callComptivaTaskFunction\('getStoreSaleCatalog'/,
+      'l’ancien catalogue Cloud Function ne doit plus servir aux ventes multi-magasins');
     assert.match(app, /window\.comptivaOwnerStoreMode=!!organization/);
     assert.match(html, /id="multiStoreSupplierOrders"/);
     assert.match(app, /callComptivaTaskFunction\('createSupplierOrder'/);
