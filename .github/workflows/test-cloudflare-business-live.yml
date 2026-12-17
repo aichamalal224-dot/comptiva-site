@@ -62,7 +62,7 @@ jobs:
             "dispatch-stock-transfer", "receive-stock-transfer", "record-sale",
             "transition-patron-task", "patron-dashboard", "create-organization-store",
             "record-shared-debt-payment", "process-subscription-reminders",
-            "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data", "creator-audit-log", "supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales"
+            "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data", "supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales"
           ];
           const actualOperations = Array.isArray(body.enabledOperations)
             ? [...body.enabledOperations].sort()
