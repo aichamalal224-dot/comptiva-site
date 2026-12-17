@@ -589,6 +589,12 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           <p id="multiStoreOwnerSalesTotal" class="footer">Sélectionnez un article pour voir son prix et le stock disponible.</p>
           <button class="primary" type="button" id="multiStoreOwnerSaleButton" onclick="comptivaRecordPatronSale()">Enregistrer la vente</button>
           <p id="multiStoreOwnerSalesStatus" role="status" aria-live="polite"></p>
+          <div class="divider"></div>
+          <h4>Annuler une vente à crédit impayée</h4>
+          <p class="footer">L’annulation est autorisée uniquement si aucun remboursement n’existe. Le serveur vérifie la dette et restaure le stock une seule fois.</p>
+          <div class="field"><label for="multiStoreOwnerCancellableSale">Vente éligible</label><select id="multiStoreOwnerCancellableSale"><option value="">Choisir un magasin pour charger les ventes éligibles</option></select></div>
+          <button class="soft" type="button" id="multiStoreOwnerCancelSaleButton" onclick="comptivaCancelStoreCreditSale()">Annuler la vente sélectionnée</button>
+          <p id="multiStoreOwnerCancelSaleStatus" role="status" aria-live="polite"></p>
         </div>
          <div class="card" style="margin-top:14px" id="multiStoreOwnerExpenseCard">
            <h3>Enregistrer une dépense du magasin</h3>
