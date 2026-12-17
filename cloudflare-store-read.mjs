@@ -56,7 +56,7 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
       sku: typeof p.sku === "string" ? p.sku : "",
       quantity: p.quantity,
       currency,
-      salePrice: salePrices.GNF || salePrices[currency],
+      salePrice: salePrices.GNF || salePrices[currency] || null,
       salePrices
     };
   }).filter(Boolean);
