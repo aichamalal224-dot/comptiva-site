@@ -176,13 +176,14 @@ test("direct submission is refused server-side when both providers are unconfigu
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: { profile: { currency: "GNF" } } }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { writes++; }
   });
   for (const method of ["Orange Money", "MTN MoMo"]) {
     const response = await handler(request({ business: "Boutique", reference: "REF-" + method, method }), env);
     assert.equal(response.status, 409);
-    assert.match((await response.json()).error, /non configuré côté serveur/);
+    assert.match((await response.json()).error, /non configuré pour la devise GNF/);
   }
   assert.equal(writes, 0);
 });
@@ -191,6 +192,7 @@ test("direct submission rejects invalid server configuration and legacy payment 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: { profile: { currency: "GNF" } } }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {}
   });
