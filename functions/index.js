@@ -628,6 +628,26 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
  * le reçu de retour, le mouvement et le journal financier.
  * Aucun avoir fournisseur n'est accepté.
  */
+exports.getStoreSupplierReturnablePurchases = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut consulter les achats à retourner.');
+  const snapshot = await actor.storeRef.collection('purchases').limit(200).get();
+  const purchases = snapshot.docs.map(doc => {
+    const p = doc.data() || {};
+    const returned = p.returnedQuantity === undefined ? 0 : p.returnedQuantity;
+    if (p.organizationId !== orgId || p.storeId !== storeId || p.id !== doc.id ||
+        !safeId(p.productId) || !nonNegativeQty(p.quantity) || p.quantity <= 0 ||
+        !nonNegativeQty(returned) || returned > p.quantity || !positiveInt(p.unitPrice) ||
+        !positiveInt(p.amount) || quantity(returned) >= quantity(p.quantity)) return null;
+    return { purchaseId: doc.id, productId: p.productId, item: p.item || p.productId,
+      supplier: p.supplier || '', quantity: p.quantity, returnedQuantity: returned,
+      remainingQuantity: fromUnits(quantity(p.quantity) - quantity(returned)),
+      unitPrice: p.unitPrice, currency: p.currency || 'GNF' };
+  }).filter(Boolean);
+  return { purchases, truncated: snapshot.size === 200 };
+});
+
 exports.recordSupplierReturn = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId, purchaseId, returnId, idempotencyKey, quantity: returnQty,
     method, reason } = request.data || {};
