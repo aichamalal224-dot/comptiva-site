@@ -47,8 +47,10 @@ export function createComptivaPaymentConfigHandler() {
     return new Response(JSON.stringify({
       ok: true,
       environment: env.COMPTIVA_ENVIRONMENT,
-      currency: "GNF",
-      amount: 75000,
+      prices: [
+        { currency: "GNF", amount: 75000 },
+        { currency: "XOF", amount: 5200 }
+      ],
       durationDays: 30,
       manualVerificationRequired: true,
       automaticActivation: false,
