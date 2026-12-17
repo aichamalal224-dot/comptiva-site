@@ -161,7 +161,7 @@ test("retour fournisseur: réduit le stock et conserve le montant calculé",asyn
  const result=await response.json();assert.equal(result.amount,7500);assert.equal(result.stockReduced,true);
  assert.equal(h.writes.length,2);
  const updated=h.writes[0].fields.db.mapValue.fields;
- assert.equal(updated.products.arrayValue.values[0].mapValue.fields.quantity.integerValue,"350");
+ assert.equal(updated.products.arrayValue.values[0].mapValue.fields.quantity.doubleValue,3.5);
  assert.equal(updated.supplierReturns.arrayValue.values[0].mapValue.fields.amount.integerValue,"7500");
 });
 
