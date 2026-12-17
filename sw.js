@@ -1,4 +1,4 @@
-const CACHE_NAME = 'comptiva-shell-v5';
+const CACHE_NAME = 'comptiva-shell-v6';
 const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebase/10.14.1/';
 const FIREBASE_SDK_FILES = [
   'firebase-app-compat.js',
