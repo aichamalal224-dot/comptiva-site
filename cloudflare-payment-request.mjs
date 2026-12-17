@@ -6,7 +6,9 @@
 import {
   authenticateFirebaseRequest,
   beginFirestoreTransaction,
+  getFirestoreDocumentInTransaction,
   commitFirestoreTransaction,
+  rollbackFirestoreTransaction,
   firestoreDocumentRequest,
   firestoreCollectionQuery
 } from "./cloudflare-firebase.mjs";
@@ -54,8 +56,9 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     createComptivaAuthorizer(env).requireMerchant(principal, { allowExpired: true }));
   const beginTransaction = dependencies.beginTransaction || beginFirestoreTransaction;
   const commitTransaction = dependencies.commitTransaction || commitFirestoreTransaction;
+  const rollbackTransaction = dependencies.rollbackTransaction || rollbackFirestoreTransaction;
+  const getDocument = dependencies.getDocument || getFirestoreDocumentInTransaction;
   const readDocument = dependencies.readDocument || defaultReadDocument;
-  const queryRequests = dependencies.queryRequests || firestoreCollectionQuery;
   const hash = dependencies.sha256 || sha256;
 
   return async function handle(request, env) {
@@ -104,38 +107,14 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       return json({ error: "Moyen de paiement non configuré côté serveur." }, 409);
     }
 
-    // A billing currency cannot be changed while a paid period is active or
-    // while another request is awaiting manual verification.
-    try {
-      const [subscription, priorRequests] = await Promise.all([
-        readDocument(env, "merchantSubscriptions/" + merchant.uid),
-        queryRequests(env, "merchantPaymentRequests", {
-          where: { fieldPath: "merchantUid", op: "EQUAL", value: { stringValue: merchant.uid } },
-          limit: 100
-        })
-      ]);
-      const activeCurrency = subscription && (subscription.billingCurrency || subscription.lastPaymentCurrency);
-      const activePaid = subscription && subscription.status === "paid" &&
-        (!Number.isFinite(subscription.paidUntil) || subscription.paidUntil > Date.now());
-      if (activePaid && activeCurrency && activeCurrency !== currency) {
-        return json({ error: "La devise de facturation ne peut pas être modifiée pendant un abonnement actif." }, 409);
-      }
-      for (const document of Array.isArray(priorRequests) ? priorRequests : []) {
-        const prior = document && document.fields ? decodeFields(document.fields) : null;
-        if (prior && ["pending_manual_verification", "awaiting_provider_confirmation"].includes(prior.status) &&
-            prior.currency && prior.currency !== currency) {
-          return json({ error: "Une demande de paiement est déjà en attente dans une autre devise. Attends sa vérification avant de changer." }, 409);
-        }
-      }
-    } catch (_) {
-      return json({ error: "Vérification de la devise de facturation temporairement indisponible." }, 503);
-    }
-
+    // The per-merchant lock below serializes all pending billing requests atomically.
     const normalizedReference = reference.toLocaleLowerCase("en-US");
     const referenceHash = await hash(normalizedReference);
     const requestId = await hash(merchant.uid + ":" + referenceHash);
     const dedupePath = "merchantPaymentRequestRefs/" + merchant.uid + "/references/" + referenceHash;
     const requestPath = "merchantPaymentRequests/" + requestId;
+    const billingLockPath = "merchantBillingLocks/" + merchant.uid;
+    const subscriptionPath = "merchantSubscriptions/" + merchant.uid;
     const amount = currency === "XOF" ? 5000 : 75000;
     const fields = {
       merchantUid: { stringValue: merchant.uid },
@@ -152,8 +131,24 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       paymentConfirmed: { booleanValue: false }
     };
 
+    let transaction = null;
+    let committed = false;
     try {
-      const transaction = await beginTransaction(env);
+      const prior = await readDocument(env, dedupePath);
+      if (prior && typeof prior.requestId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(prior.requestId)) {
+        return json({ ok: true, requestId: prior.requestId, duplicate: true,
+          status: "pending_manual_verification", paymentConfirmed: false }, 200);
+      }
+      transaction = await beginTransaction(env);
+      const lockDocument = await getDocument(env, billingLockPath, transaction);
+      if (lockDocument) return json({ error: "Une demande d'abonnement est déjà en attente de vérification. Le Créateur doit la traiter avant tout changement de devise." }, 409);
+      const subscriptionDocument = await getDocument(env, subscriptionPath, transaction);
+      const subscription = subscriptionDocument && subscriptionDocument.fields ? decodeFields(subscriptionDocument.fields) : null;
+      const paidUntil = subscription && (typeof subscription.paidUntil === "number" ? subscription.paidUntil : Date.parse(subscription.paidUntil));
+      if (subscription && subscription.status === "paid" && Number.isFinite(paidUntil) && paidUntil > Date.now() &&
+          subscription.billingCurrency && subscription.billingCurrency !== currency) {
+        return json({ error: "La devise de facturation ne peut pas changer pendant un abonnement actif." }, 409);
+      }
       await commitTransaction(env, transaction, [
         {
           type: "create",
@@ -171,6 +166,13 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
           transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
         },
         {
+          type: "create", path: billingLockPath,
+          fields: { merchantUid: { stringValue: merchant.uid }, requestId: { stringValue: requestId },
+            currency: { stringValue: currency }, status: { stringValue: "pending_manual_verification" } },
+          transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+            { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }]
+        },
+        {
           type: "create",
           path: "userNotifications/" + CREATOR_UID + "/items/payment_request_" + requestId,
           fields: {
@@ -185,6 +187,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
           transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
         }
       ]);
+      committed = true;
       return json({
         ok: true, requestId, duplicate: false,
         status: "pending_manual_verification", paymentConfirmed: false
@@ -203,6 +206,10 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
         }
       } catch (_) { /* Return a generic failure below; never leak Firestore details. */ }
       return json({ error: "Demande de paiement impossible pour le moment." }, 500);
+    } finally {
+      if (transaction && !committed) {
+        try { await rollbackTransaction(env, transaction); } catch (_) { /* Transaction expires server-side if rollback is unavailable. */ }
+      }
     }
   };
 }
