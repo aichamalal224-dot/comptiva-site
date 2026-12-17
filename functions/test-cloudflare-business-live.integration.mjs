@@ -358,11 +358,27 @@ try {
     assert(conversation.status === 200 && conversation.data.messages?.some(m => m.body.includes(runId)), "Conversation absente.");
   });
 
-  await check("essai 14 jours — création côté serveur", async () => {
-    const r = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
-    assert(r.status === 201 && r.data.created === true && r.data.status === "trial", "Essai non créé (HTTP " + r.status + ").");
-    const sub = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
-    assert(sub.status === "trial" && sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000, "Dates d'essai incorrectes dans Firestore.");
+  await check("essai 14 jours — déclenchement automatique à la création Auth", async () => {
+    const authUser = await getAuth(app).getUser(trialUid);
+    const expectedStart = Date.parse(authUser.metadata.creationTime);
+    assert(Number.isFinite(expectedStart), "Date réelle de création Firebase Auth indisponible.");
+    const directoryRef = db.doc("merchantDirectory/" + trialUid);
+    const subscriptionRef = db.doc("merchantSubscriptions/" + trialUid);
+    let directory = await directoryRef.get();
+    let subscription = await subscriptionRef.get();
+    for (let attempt = 0; attempt < 20 && (!directory.exists || !subscription.exists); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      [directory, subscription] = await Promise.all([directoryRef.get(), subscriptionRef.get()]);
+    }
+    assert(directory.exists && directory.data().uid === trialUid,
+      "Le déclencheur Auth n'a pas créé le répertoire commerçant.");
+    assert(subscription.exists, "Le déclencheur Auth n'a pas créé l'abonnement sans clic manuel.");
+    const sub = subscription.data();
+    assert(sub.status === "trial" &&
+      Math.abs(sub.trialStart.toMillis() - expectedStart) < 1000 &&
+      sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000,
+      "L'essai doit commencer à la création Auth et durer exactement 14 jours.");
+    return { trialStart: sub.trialStart.toDate().toISOString(), trialEnd: sub.trialEnd.toDate().toISOString() };
   });
 
   await check("synchronisation Firestore réelle — écriture, relecture sur une seconde session et isolation", async () => {
