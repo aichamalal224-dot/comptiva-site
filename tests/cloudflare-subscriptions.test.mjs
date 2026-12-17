@@ -35,6 +35,22 @@ test("merchant trial is created atomically for 14 days", async () => {
   assert.equal(write.fields.trialEnd.timestampValue, "2026-12-21T10:00:00.000Z");
 });
 
+test("unverified merchant email cannot start the free trial", async () => {
+  let transactionStarts = 0;
+  const unverifiedMerchant = {
+    uid: "merchant-unverified",
+    claims: { sub: "merchant-unverified", email: "pending@example.com", email_verified: false }
+  };
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => unverifiedMerchant,
+    beginTransaction: async () => { transactionStarts++; return "tx"; }
+  });
+  const response = await handlers.startTrial(req({ displayName: "Boutique Test" }), env);
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /Vérifie ton adresse e-mail/);
+  assert.equal(transactionStarts, 0);
+});
+
 test("existing subscription prevents a second trial", async () => {
   let commits = 0, rollbacks = 0;
   const handlers = createComptivaSubscriptionHandlers({
