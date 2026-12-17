@@ -28,6 +28,9 @@ const encode = value => {
   throw new Error("Valeur financière non prise en charge.");
 };
 const decode = document => document?.fields ? decodeFields(document.fields) : null;
+const stable = value => Array.isArray(value) ? "["+value.map(stable).join(",")+"]" :
+  value && typeof value === "object" ? "{"+Object.keys(value).sort().map(key=>JSON.stringify(key)+":"+stable(value[key])).join(",")+"}" :
+  JSON.stringify(value);
 const validDate = (value, today) => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(value + "T00:00:00.000Z");
@@ -49,6 +52,8 @@ function applyToSnapshot(type, record, current) {
     const matches = next.products.filter(item => item && item.id === record.productId);
     if (matches.length !== 1) return { error:"product-missing-or-ambiguous" };
     const product = matches[0];
+    if (String(product.name||"").trim().toLowerCase() !== record.item.trim().toLowerCase())
+      return { error:"product-name-mismatch" };
     if (!qtyOk(product.quantity)) return { error:"stock-invalid" };
     const nextUnits = Math.round(product.quantity * 100) + Math.round(record.quantity * 100);
     if (!Number.isSafeInteger(nextUnits) || nextUnits > Number.MAX_SAFE_INTEGER)
@@ -76,7 +81,7 @@ function validateEntry(type, record, today) {
   if (type === "expense") {
     const allowed = ["id","category","description","amount","date","method","note"];
     return Object.keys(record).every(key => allowed.includes(key)) &&
-      typeof record.category === "string" && record.category.length <= 100 &&
+      typeof record.category === "string" && record.category.trim().length > 0 && record.category.length <= 100 &&
       typeof record.description === "string" && record.description.trim().length > 0 &&
       record.description.trim().length <= 500 &&
       ["Espèces","Orange Money","Mobile Money","Autre"].includes(record.method);
@@ -141,10 +146,11 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
       if (!activeSubscription(subscription, nowMs))
         return json({error:"Abonnement expiré ou inactif. Opération bloquée."},403);
       if (!main || !main.db) return json({error:"Le registre cloud doit être initialisé avant cette opération."},409);
-      const signature = JSON.stringify({type:body.type,record:body.record});
+      const signature = stable({type:body.type,record:body.record});
       if (existing) {
         const list = body.type === "purchase" ? main.db.purchases : main.db.expenses;
-        const present = Array.isArray(list) && list.some(item => item && item.id === body.operationId);
+        const present = Array.isArray(list) && list.some(item => item && item.id === body.operationId &&
+          stable(item) === stable(body.record));
         if (existing.signature === signature && present)
           return json({ok:true,operationId:body.operationId,alreadyApplied:true},200);
         return json({error:"Écriture déjà utilisée ou registre incohérent. Vérification requise."},409);
