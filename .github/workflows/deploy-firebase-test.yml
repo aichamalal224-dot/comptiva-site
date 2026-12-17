@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   deploy-test:
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le code
