@@ -68,6 +68,27 @@ test("Creator manual confirmation atomically activates subscription and audits p
   assert.match(notification.fields.message.stringValue, /vérifié manuellement/);
 });
 
+test("Creator can manually activate a verified 5,200 FCFA subscription payment", async () => {
+  const { handler, getCommitted } = fixture({
+    request: { amount: 5200, currency: "XOF" },
+    subscription: { uid: "merchant-1", status: "trial", trialEnd: 1 }
+  });
+  const response = await handler(req({
+    requestId: "request-1", decision: "confirm_manual", note: "Paiement FCFA vérifié sur le compte bénéficiaire."
+  }), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true, status: "paid", paymentConfirmed: true, subscriptionActivated: true
+  });
+  const writes = getCommitted().writes;
+  const subscription = writes.find(write => write.path === "merchantSubscriptions/merchant-1");
+  assert.equal(subscription.fields.lastPaymentAmount.integerValue, "5200");
+  assert.equal(subscription.fields.lastPaymentCurrency.stringValue, "XOF");
+  const paymentRequest = writes.find(write => write.path === "merchantPaymentRequests/request-1");
+  assert.equal(paymentRequest.fields.amount.integerValue, "5200");
+  assert.equal(paymentRequest.fields.currency.stringValue, "XOF");
+});
+
 test("Creator rejection does not activate a subscription", async () => {
   const { handler, getCommitted } = fixture();
   const response = await handler(req({ requestId: "request-1", decision: "reject", note: "Référence invalide." }), env);
