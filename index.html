@@ -1301,50 +1301,34 @@ function showTrialSuccess(message){
 async function startTrial(){
  const button=document.getElementById('startTrialButton');
  if(!krediUser||krediIsCreator()){flash('Connecte-toi avec un compte commerçant pour démarrer l’essai.');return}
- if(!krediStore||!navigator.onLine){flash('Connexion Firebase nécessaire pour démarrer et enregistrer les 14 jours. Aucun essai local ne sera créé.');return}
- if(!window.firebase||typeof firebase.functions!=='function'){flash('Le service sécurisé des essais est indisponible. Recharge la page et réessaie.');return}
+ if(!krediUser.emailVerified){flash('Vérifie ton adresse e-mail avant de démarrer l’essai gratuit.');return}
+ if(!krediStore||!navigator.onLine){flash('Connexion sécurisée nécessaire. Aucun essai local ne sera créé.');return}
  const requestedUid=krediUser.uid,requestedStore=krediStore;
- const isSameSession=()=>!!(krediUser&&krediUser.uid===requestedUid&&krediStore===requestedStore&&!krediIsCreator());
- if(button){button.disabled=true;button.textContent='Enregistrement dans Firebase…'}
+ const sameSession=()=>!!(krediUser&&krediUser.uid===requestedUid&&krediStore===requestedStore&&!krediIsCreator());
+ if(button){button.disabled=true;button.textContent='Enregistrement sécurisé…'}
  try{
-  const start= firebase.functions('europe-west9').httpsCallable('startMerchantTrial');
-  const result=await start({});
-  if(!isSameSession())return;
-  const payload=result&&result.data?result.data:{};
-  if(!payload.created&&payload.created!==false){throw new Error('Réponse serveur d’essai invalide.')}
-  if(payload.uid!==undefined&&payload.uid!==requestedUid){throw new Error('Réponse serveur d’essai associée à un autre compte.')}
-  if(payload.created&&payload.status!=='trial'){throw new Error('Statut d’essai serveur invalide.')}
-  if(!payload.created){
-   const existing=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
-   if(!isSameSession())return;
-   if(!existing.exists)throw new Error('La fiche d’abonnement existante n’a pas été confirmée par Firebase.');
-   const data=existing.data()||{};
-   const localSaved=krediApplyCloudTrial(data);
-   renderSubscription();
-   if(localSaved===null)flash('La fiche Firebase est incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000);
-   else if(localSaved===false)flash('La fiche existe dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000);
-   else if(data.status==='trial'&&data.trialEnd)showTrialSuccess('Ton essai gratuit est déjà enregistré dans Firebase. Les dates d’origine sont conservées.');
-   else flash('Une fiche d’abonnement existe déjà. La période d’essai ne peut pas être redémarrée.',6000);
-   return;
-  }
+  await krediUser.reload();
+  if(!sameSession())return;
+  if(krediUser.emailVerified!==true){flash('Vérifie ton adresse e-mail avant de démarrer l’essai.');return}
+  await krediUser.getIdToken(true);
+  const name=krediUser.displayName||(krediUser.email?krediUser.email.split('@')[0]:'Commerçant');
+  const response=await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{displayName:name}});
+  if(!sameSession())return;
+  if(!response||response.ok!==true)throw new Error('Réponse serveur d’essai invalide.');
   const saved=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
-  if(!isSameSession())return;
-  if(!saved.exists)throw new Error('La fiche d’essai n’a pas été confirmée par Firebase.');
+  if(!sameSession())return;
+  if(!saved.exists)throw new Error('La fiche d’essai n’a pas été confirmée par le serveur.');
   const localSaved=krediApplyCloudTrial(saved.data());
   renderSubscription();
   if(localSaved===true)showTrialSuccess('Essai gratuit de 14 jours enregistré par le serveur COMPTIVA.');
-  else if(localSaved===null)flash('Firebase a renvoyé une fiche d’essai incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000);
-  else flash('Essai confirmé dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000);
+  else if(localSaved===false)flash('Essai confirmé sur le serveur, mais stockage local impossible. Vérifie cet appareil.');
+  else throw new Error('La fiche d’essai reçue du serveur est incohérente.');
  }catch(error){
-  if(!isSameSession())return;
-  console.error('[COMPTIVA] Création de l’essai serveur refusée ou impossible',error);
-  flash('Impossible d’enregistrer l’essai dans Firebase ('+(error.code||error.message||'erreur')+'). Vérifie la connexion et réessaie.');
+  if(sameSession())flash('Essai non confirmé : '+(error&&error.message?error.message:'erreur serveur')+'. Aucun essai local n’a été créé.',7000);
  }finally{
-  if(isSameSession()&&button){button.disabled=false;button.textContent='Démarrer les 14 jours gratuits'}
+  if(button){button.disabled=false;button.textContent='Démarrer mon essai gratuit'}
  }
 }
-let comptivaPaymentConfig=null;
-let comptivaPaymentConfigLoading=false;
 function comptivaIsTestPreview(){
  const host=String(location.hostname||'').toLowerCase();
  return host==='localhost'||host==='127.0.0.1'||host==='comptiva-frontend-test.pages.dev'||/^[a-f0-9]{8}\.comptiva-frontend-test\.pages\.dev$/.test(host);
