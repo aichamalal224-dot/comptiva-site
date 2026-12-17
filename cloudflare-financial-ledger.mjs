@@ -1,7 +1,7 @@
 /**
- * TEST-only append-only financial ledger intake for legacy merchants.
- * It records validated purchase/expense entries server-side; it does not
- * mutate the legacy local-first snapshot or claim UI integration.
+ * TEST-only atomic financial ledger intake for legacy merchants.
+ * Validated purchase/expense entries, canonical snapshot changes, purchase
+ * stock increments and immutable audit records commit in one transaction.
  */
 import {
   authenticateFirebaseRequest,
