@@ -457,12 +457,6 @@ exports.transitionSupplierOrder = onCall({ region: REGION }, async function(requ
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
     if (idemSnap.exists || eventSnap.exists) fail('already-exists', 'Cette transition a déjà été enregistrée.');
     const order = orderSnap.data() || {};
-    const store = storeSnap.data() || {};
-    const orderCurrency = order.currency || 'GNF';
-    const acceptedCurrencies = store.currencyMode === 'XOF_ONLY' ? ['XOF'] :
-      store.currencyMode === 'GNF_AND_XOF' ? ['GNF','XOF'] : ['GNF'];
-    if (!storeSnap.exists || store.status !== 'active' || !acceptedCurrencies.includes(orderCurrency))
-      fail('failed-precondition', 'Devise de commande non autorisée ou magasin inactif.');
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId) {
       fail('permission-denied', 'Commande hors de cette organisation ou de ce magasin.');
     }
@@ -557,6 +551,12 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       fail('already-exists', 'Cette référence ou cette clé de réception a déjà servi pour une autre opération.');
     }
     const order = orderSnap.data() || {};
+    const store = storeSnap.data() || {};
+    const orderCurrency = order.currency || 'GNF';
+    const acceptedCurrencies = store.currencyMode === 'XOF_ONLY' ? ['XOF'] :
+      store.currencyMode === 'GNF_AND_XOF' ? ['GNF','XOF'] : ['GNF'];
+    if (!storeSnap.exists || store.status !== 'active' || !acceptedCurrencies.includes(orderCurrency))
+      fail('failed-precondition', 'Devise de commande non autorisée ou magasin inactif.');
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId ||
         !['supplier_accepted','partially_received'].includes(order.status) || !Array.isArray(order.lines)) {
       fail('failed-precondition', 'La commande doit être acceptée avant toute réception.');
