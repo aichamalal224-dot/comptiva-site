@@ -41,11 +41,41 @@ const activeSubscription = (subscription, now) =>
   (["active","paid"].includes(subscription?.status) && Number.isFinite(subscription.paidUntil) && subscription.paidUntil > now);
 const qtyOk = value => typeof value === "number" && Number.isFinite(value) && value >= 0 &&
   Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
-function applyToSnapshot(type, record, current) {
+function applyToSnapshot(type, record, current, nowIso) {
   if (!current || typeof current !== "object" || Array.isArray(current) ||
       !Array.isArray(current.products) || !Array.isArray(current.purchases) ||
-      !Array.isArray(current.expenses)) return { error:"snapshot-invalid" };
+      !Array.isArray(current.expenses) || !Array.isArray(current.sales) ||
+      !Array.isArray(current.debts) || !Array.isArray(current.payments)) return { error:"snapshot-invalid" };
   const next = structuredClone(current);
+  if (type === "saleCancellation") {
+    const sales = next.sales.filter(item => item && item.id === record.saleId);
+    if (sales.length !== 1) return { error:"sale-not-unique" };
+    const sale = sales[0];
+    if (sale.cancelledAt) return { error:"already-cancelled" };
+    if (sale.saleType !== "credit" || Number(sale.paidAmount) !== 0 ||
+        Number(sale.creditAmount) !== Number(sale.total) || !Number.isSafeInteger(Number(sale.total)) ||
+        Number(sale.total) <= 0) return { error:"refund-required" };
+    const debts = next.debts.filter(item => item && item.saleId === record.saleId);
+    if (debts.length !== 1) return { error:"linked-debt-not-unique" };
+    const debt = debts[0];
+    if (next.payments.some(item => item && item.debtId === debt.id))
+      return { error:"repayments-exist" };
+    let stockRestored = false;
+    if (sale.stockProductId) {
+      const products = next.products.filter(item => item && item.id === sale.stockProductId);
+      if (products.length !== 1 || !qtyOk(products[0].quantity) ||
+          !qtyOk(sale.quantity) || sale.quantity <= 0) return { error:"stock-not-verifiable" };
+      const restored = Math.round(products[0].quantity * 100) + Math.round(sale.quantity * 100);
+      if (!Number.isSafeInteger(restored) || !qtyOk(restored / 100)) return { error:"stock-overflow" };
+      products[0].quantity = restored / 100;
+      stockRestored = true;
+    }
+    sale.cancelledAt = nowIso;
+    sale.cancellationReason = "Annulation de vente à crédit sans remboursement reçu";
+    sale.stockRestoredAt = stockRestored ? nowIso : null;
+    debt.cancelledAt = nowIso;
+    return { db:next, result:{cancelledAt:nowIso,stockRestored} };
+  }
   const target = type === "purchase" ? next.purchases : next.expenses;
   if (target.some(item => item && item.id === record.id)) return { error:"snapshot-duplicate" };
   if (type === "purchase" && record.productId) {
@@ -109,14 +139,19 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
     } catch (_) { return json({error:"Format invalide."},400); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some(key => !["operationId","type","record"].includes(key)) ||
-        !safeId(body.operationId) || !["purchase","expense"].includes(body.type) ||
+        !safeId(body.operationId) || !["purchase","expense","saleCancellation"].includes(body.type) ||
         !body.record || body.record.id !== body.operationId)
       return json({error:"Identifiant ou type d’opération invalide."},400);
 
     const nowMs = now();
     if (!Number.isFinite(nowMs)) return json({error:"Horloge serveur indisponible."},503);
     const today = new Date(nowMs).toISOString().slice(0,10);
-    if (!validateEntry(body.type, body.record, today))
+    if (body.type === "saleCancellation") {
+      const allowed = body.record && typeof body.record === "object" && !Array.isArray(body.record) &&
+        Object.keys(body.record).every(key => ["id","saleId"].includes(key)) &&
+        safeId(body.record.id) && safeId(body.record.saleId) && body.record.id === body.operationId;
+      if (!allowed) return json({error:"Demande d’annulation invalide."},400);
+    } else if (!validateEntry(body.type, body.record, today))
       return json({error:"Écriture financière invalide. Aucun mouvement n’a été enregistré."},400);
 
     let principal;
@@ -148,14 +183,17 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
       if (!main || !main.db) return json({error:"Le registre cloud doit être initialisé avant cette opération."},409);
       const signature = stable({type:body.type,record:body.record});
       if (existing) {
-        const list = body.type === "purchase" ? main.db.purchases : main.db.expenses;
-        const present = Array.isArray(list) && list.some(item => item && item.id === body.operationId &&
-          stable(item) === stable(body.record));
-        if (existing.signature === signature && present)
-          return json({ok:true,operationId:body.operationId,alreadyApplied:true},200);
+        const list = body.type === "purchase" ? main.db.purchases :
+          body.type === "expense" ? main.db.expenses : main.db.sales;
+        const present = Array.isArray(list) && list.some(item => item && item.id === (body.type === "saleCancellation" ? body.record.saleId : body.operationId) &&
+          (body.type === "saleCancellation" ? !!item.cancelledAt : stable(item) === stable(body.record)));
+        if (existing.signature === signature && present) {
+          const priorResult = existing.result || {};
+          return json({ok:true,operationId:body.operationId,alreadyApplied:true,...priorResult},200);
+        }
         return json({error:"Écriture déjà utilisée ou registre incohérent. Vérification requise."},409);
       }
-      const applied = applyToSnapshot(body.type,body.record,main.db);
+      const applied = applyToSnapshot(body.type,body.record,main.db,new Date(nowMs).toISOString());
       if (applied.error)
         return json({error:"Registre ou stock incohérent ("+applied.error+"). Aucune écriture n’a été effectuée."},409);
       const fields = {
@@ -164,7 +202,8 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
         type: encode(body.type),
         record: encode(body.record),
         signature: encode(signature),
-        createdBy: encode(uid)
+        createdBy: encode(uid),
+        result: encode(applied.result || {})
       };
       await commit(env,tx,[
         {type:"update",path:mainPath,fields:{db:encode(applied.db)},updateMask:["db"],
@@ -173,7 +212,7 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
           transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
       ]);
       committed = true;
-      return json({ok:true,operationId:body.operationId,alreadyApplied:false},201);
+      return json({ok:true,operationId:body.operationId,alreadyApplied:false,...(applied.result||{})},201);
     } catch (_) {
       return json({error:"Enregistrement financier impossible pour le moment."},500);
     } finally {
