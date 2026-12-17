@@ -9,8 +9,7 @@ import {
   getFirestoreDocumentInTransaction,
   commitFirestoreTransaction,
   rollbackFirestoreTransaction,
-  firestoreDocumentRequest,
-  firestoreCollectionQuery
+  firestoreDocumentRequest
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
 
