@@ -598,7 +598,8 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       tx.create(purchaseRefs[i], { id: purchaseRefs[i].id, organizationId: orgId, storeId,
         item: item.line.productName || item.product.name || item.productId, supplier: order.supplierName,
         productId: item.productId, quantity: item.receivedQty, unitPrice: item.line.unitCost,
-        amount: item.amount, currency: orderCurrency, method, date: new Date().toISOString().slice(0,10),
+        amount: item.amount, paidAmount: ['Espèces', 'Orange Money', 'Mobile Money'].includes(method) ? item.amount : 0,
+        currency: orderCurrency, method, date: new Date().toISOString().slice(0,10),
         supplierOrderId: orderId, supplierReceiptId: receiptId, createdBy: actor.uid,
         createdAt: FieldValue.serverTimestamp() });
       tx.create(ledgerRefs[i], { id: ledgerRefs[i].id, organizationId: orgId, storeId,
@@ -636,14 +637,20 @@ exports.getStoreSupplierReturnablePurchases = onCall({ region: REGION }, async f
   const purchases = snapshot.docs.map(doc => {
     const p = doc.data() || {};
     const returned = p.returnedQuantity === undefined ? 0 : p.returnedQuantity;
+    const paidAmount = p.paidAmount === undefined
+      ? (['Espèces', 'Orange Money', 'Mobile Money'].includes(p.method) ? p.amount : 0)
+      : p.paidAmount;
+    const returnedAmount = p.returnedAmount === undefined ? 0 : p.returnedAmount;
     if (p.organizationId !== orgId || p.storeId !== storeId || p.id !== doc.id ||
         !safeId(p.productId) || !nonNegativeQty(p.quantity) || p.quantity <= 0 ||
         !nonNegativeQty(returned) || returned > p.quantity || !positiveInt(p.unitPrice) ||
-        !positiveInt(p.amount) || quantity(returned) >= quantity(p.quantity)) return null;
+        !positiveInt(p.amount) || !Number.isSafeInteger(paidAmount) || paidAmount <= 0 ||
+        paidAmount > p.amount || !Number.isSafeInteger(returnedAmount) || returnedAmount < 0 ||
+        returnedAmount >= paidAmount || quantity(returned) >= quantity(p.quantity)) return null;
     return { purchaseId: doc.id, productId: p.productId, item: p.item || p.productId,
       supplier: p.supplier || '', quantity: p.quantity, returnedQuantity: returned,
       remainingQuantity: fromUnits(quantity(p.quantity) - quantity(returned)),
-      unitPrice: p.unitPrice, currency: p.currency || 'GNF' };
+      unitPrice: p.unitPrice, paidAmount, currency: p.currency || 'GNF' };
   }).filter(Boolean);
   return { purchases, truncated: snapshot.size === 200 };
 });
@@ -679,6 +686,12 @@ exports.recordSupplierReturn = onCall({ region: REGION }, async function(request
         (purchase.currency !== undefined && !['GNF', 'XOF'].includes(purchase.currency))) {
       fail('failed-precondition', 'Pièce d’achat incohérente : quantité, devise ou montant total non concordant.');
     }
+    const paidAmount = purchase.paidAmount === undefined
+      ? (['Espèces', 'Orange Money', 'Mobile Money'].includes(purchase.method) ? purchase.amount : 0)
+      : purchase.paidAmount;
+    if (!Number.isSafeInteger(paidAmount) || paidAmount <= 0 || paidAmount > purchase.amount) {
+      fail('failed-precondition', 'Retour fournisseur refusé : aucun montant payé vérifiable sur cette pièce d’achat.');
+    }
     const actualProductRef = actor.storeRef.collection('products').doc(purchase.productId);
     const movementRef = actor.orgRef.collection('stockMovements').doc('supplier_return_' + returnId);
     const ledgerRef = actor.orgRef.collection('financialLedger').doc('supplier_return_' + returnId);
@@ -697,6 +710,7 @@ exports.recordSupplierReturn = onCall({ region: REGION }, async function(request
           movement.movementType === 'supplier_return' && movement.operationId === returnId &&
           movement.productId === purchase.productId && movement.quantityDelta === -returnQty &&
           ledger.operationType === 'supplier_return' && ledger.operationId === returnId &&
+          positiveInt(prior.refundAmount) && prior.refundAmount <= paidAmount &&
           ledger.direction === 'inflow' && ledger.amount === prior.refundAmount &&
           ledger.currency === (purchase.currency || 'GNF')) {
         response = { ok: true, returnId, refundAmount: prior.refundAmount, currency: purchase.currency || 'GNF', alreadyApplied: true };
@@ -735,7 +749,7 @@ exports.recordSupplierReturn = onCall({ region: REGION }, async function(request
         !Number.isSafeInteger(recordedReturnedAmount) || recordedReturnedAmount < 0 ||
         historyQty !== quantity(alreadyReturned) || historyAmount !== recordedReturnedAmount ||
         historyQty > quantity(purchase.quantity) ||
-        historyAmount > purchase.amount ||
+        historyAmount > paidAmount ||
         historyQty + quantity(returnQty) > quantity(purchase.quantity)) {
       fail('failed-precondition', 'Le cumul des retours ne correspond pas aux pièces justificatives ou dépasse la quantité reçue.');
     }
@@ -743,7 +757,7 @@ exports.recordSupplierReturn = onCall({ region: REGION }, async function(request
       fail('failed-precondition', 'Stock insuffisant : les articles retournés ne sont plus disponibles.');
     }
     const refundAmount = Math.round(returnQty * purchase.unitPrice);
-    if (!positiveInt(refundAmount) || historyAmount + refundAmount > purchase.amount) {
+    if (!positiveInt(refundAmount) || historyAmount + refundAmount > paidAmount) {
       fail('failed-precondition', 'Le remboursement cumulé dépasserait le montant réellement payé au fournisseur.');
     }
     const nextReturned = fromUnits(quantity(alreadyReturned) + quantity(returnQty));
