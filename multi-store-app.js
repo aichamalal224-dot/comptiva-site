@@ -192,7 +192,7 @@
       const result=await callComptivaTaskFunction('getStoreOpenDebts',{orgId:organization.id,storeId:debtStoreId});
       const debts=result.debts||[];
       select.innerHTML='<option value="">Choisir une dette</option>'+debts.map(debt=>
-        '<option value="'+esc(debt.debtId)+'">'+esc(debt.clientId)+' · Reste : '+esc(Number(debt.remaining).toLocaleString('fr-FR'))+' '+currencyUnit()</option>'
+        '<option value="'+esc(debt.debtId)+'">'+esc(debt.clientId)+' · Reste : '+esc(Number(debt.remaining).toLocaleString('fr-FR'))+' '+currencyUnit()+'</option>'
       ).join('');
       if(result.truncated)status('Liste limitée aux 200 premières dettes de ce magasin.',true);
       else if(!debts.length)status('Aucune dette ouverte dans ce magasin.',true);
@@ -351,9 +351,9 @@
       if(!totals)throw new Error('Réponse du tableau de bord incomplète.');
       const cards=[
         ['Ventes',String(totals.salesCount),'Opérations enregistrées'],
-        ['Chiffre des ventes',Number(totals.salesTotal||0).toLocaleString('fr-FR')+' '+currencyUnit()','Tous les magasins'],
-        ['Dettes restantes',Number(totals.debtRemaining||0).toLocaleString('fr-FR')+' '+currencyUnit()',String(totals.debtCount)+' dettes'],
-        ['Remboursements',Number(totals.repaymentsTotal||0).toLocaleString('fr-FR')+' '+currencyUnit()','Paiements enregistrés'],
+        ['Chiffre des ventes',Number(totals.salesTotal||0).toLocaleString('fr-FR')+' '+currencyUnit(),'Tous les magasins'],
+        ['Dettes restantes',Number(totals.debtRemaining||0).toLocaleString('fr-FR')+' '+currencyUnit(),String(totals.debtCount)+' dettes'],
+        ['Remboursements',Number(totals.repaymentsTotal||0).toLocaleString('fr-FR')+' '+currencyUnit(),'Paiements enregistrés'],
         ['Produits',String(totals.productCount),'Tous les magasins'],
         ['Alertes stock',String(totals.lowStockCount),'Stocks faibles ou épuisés'],
         ['Vendeurs en ligne',String(payload.result?.sellerTotals?.online||0),
@@ -365,7 +365,7 @@
         ? 'ATTENTION — données historiques non migrées : les totaux affichés ne couvrent que les magasins déjà raccordés. '+(migration.message||'')
         : 'Données du serveur reçues. ')+(payload.result?.metricsTruncated?' ATTENTION — indicateurs partiels : une rubrique contient au moins 1 000 enregistrements. ':'')+(payload.result?.sellersTruncated?' ATTENTION — au moins 500 vendeurs/invitations : la liste peut être incomplète. ':'')+(payload.result?.ordersTruncated?' ATTENTION — au moins 100 commandes : la liste peut être incomplète. ':'')+ 'Dernière actualisation : '+new Date(payload.result.generatedAt).toLocaleString('fr-FR');
       const list=$('multiStoreDashboardStores');
-      if(list)list.innerHTML=rows.length?rows.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+Number(s.salesTotal||0).toLocaleString('fr-FR')+' '+currencyUnit()</td><td>'+Number(s.debtRemaining||0).toLocaleString('fr-FR')+' '+currencyUnit()</td><td>'+Number(s.repaymentsTotal||0).toLocaleString('fr-FR')+' '+currencyUnit()</td><td>'+esc(s.lowStockCount)+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">Aucune donnée de magasin migrée pour le moment.</td></tr>';
+      if(list)list.innerHTML=rows.length?rows.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+Number(s.salesTotal||0).toLocaleString('fr-FR')+' '+currencyUnit()+'</td><td>'+Number(s.debtRemaining||0).toLocaleString('fr-FR')+' '+currencyUnit()+'</td><td>'+Number(s.repaymentsTotal||0).toLocaleString('fr-FR')+' '+currencyUnit()+'</td><td>'+esc(s.lowStockCount)+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">Aucune donnée de magasin migrée pour le moment.</td></tr>';
       const taskNode=$('multiStorePatronTasks');
       const tasks=payload.result?.orders||[];
       const sellerNames=new Map((payload.result?.sellers||[]).map(v=>[v.uid,[v.firstName,v.lastName].filter(Boolean).join(' ')]));
@@ -490,7 +490,7 @@
     try{
       const result=await callComptivaTaskFunction('getStoreSaleCatalog',{orgId:organization.id,storeId});
       sellerSaleProducts=Array.isArray(result.products)?result.products:[];
-      select.innerHTML='<option value="">Choisir un article</option>'+sellerSaleProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · '+Number(p.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · stock '+esc(p.quantity)+'</option>').join('');
+      select.innerHTML='<option value="">Choisir un article</option>'+sellerSaleProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · '+Number(p.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · stock '+esc(p.quantity)+'</option>').join('');
       if(!sellerSaleProducts.length)select.innerHTML='<option value="">Aucun article vendable dans ce magasin</option>';
       window.comptivaUpdateSellerSaleTotal();
       if(statusNode)statusNode.textContent=result.truncated?'Catalogue limité aux 200 premiers articles.':'';
@@ -502,7 +502,7 @@
     const node=$('multiStoreSellerSalesTotal');
     if(!node)return;
     if(!product||!Number.isFinite(qty)||qty<=0){node.textContent='Sélectionnez un article et une quantité valide.';return;}
-    node.textContent='Prix unitaire : '+Number(product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · Total : '+Math.round(qty*product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
+    node.textContent='Prix unitaire : '+Number(product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · Total : '+Math.round(qty*product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
   };
   window.comptivaRecordStoreSale = async function(){
     const button=$('multiStoreSellerSaleButton'),statusNode=$('multiStoreSellerSalesStatus');
@@ -527,7 +527,7 @@
     try{
       const result=await callComptivaTaskFunction('recordStoreSale',{orgId:organization.id,storeId,saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone});
       finishOperation(button,true);
-      statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' '+currencyUnit()'+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
+      statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' '+currencyUnit()+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
       $('multiStoreSellerSalesQuantity').value='1';$('multiStoreSellerSalesClient').value='';$('multiStoreSellerSalesPhone').value='';
       await window.comptivaLoadSellerSaleCatalog();
     }catch(error){button.disabled=false;statusNode.textContent='Vente non confirmée. Réessayez avec exactement les mêmes informations pour éviter un doublon : '+(error.message||error);}
@@ -541,7 +541,7 @@
     try{
       const result=await callComptivaTaskFunction('getStoreSaleCatalog',{orgId:organization.id,storeId});
       patronSaleProducts=Array.isArray(result.products)?result.products:[];
-      select.innerHTML='<option value="">Choisir un article</option>'+patronSaleProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · '+Number(p.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · stock '+esc(p.quantity)+'</option>').join('');
+      select.innerHTML='<option value="">Choisir un article</option>'+patronSaleProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · '+Number(p.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · stock '+esc(p.quantity)+'</option>').join('');
       if(!patronSaleProducts.length)select.innerHTML='<option value="">Aucun article vendable dans ce magasin</option>';
       window.comptivaUpdatePatronSaleTotal();
       if(statusNode)statusNode.textContent=result.truncated?'Catalogue limité aux 200 premiers articles.':'';
@@ -552,7 +552,7 @@
     const qty=Number($('multiStoreOwnerSalesQuantity')?.value||0),node=$('multiStoreOwnerSalesTotal');
     if(!node)return;
     if(!product||!Number.isFinite(qty)||qty<=0){node.textContent='Sélectionnez un article et une quantité valide.';return;}
-    node.textContent='Prix unitaire : '+Number(product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · Total : '+Math.round(qty*product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
+    node.textContent='Prix unitaire : '+Number(product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · Total : '+Math.round(qty*product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
   };
   window.comptivaRecordPatronSale=async function(){
     const button=$('multiStoreOwnerSaleButton'),statusNode=$('multiStoreOwnerSalesStatus');
@@ -575,7 +575,7 @@
     try{
       const result=await callComptivaTaskFunction('recordStoreSale',{orgId:organization.id,storeId,saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone});
       finishOperation(button,true);
-      statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' '+currencyUnit()'+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
+      statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' '+currencyUnit()+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
       $('multiStoreOwnerSalesQuantity').value='1';$('multiStoreOwnerSalesClient').value='';$('multiStoreOwnerSalesPhone').value='';
       await window.comptivaLoadPatronSaleCatalog();
       if(window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
