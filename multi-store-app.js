@@ -737,6 +737,48 @@
     if(!product||price===null||!Number.isFinite(qty)||qty<=0){node.textContent='Sélectionnez un article, une devise autorisée et une quantité valide.';return;}
     node.textContent='Prix unitaire : '+price.toLocaleString('fr-FR')+' '+saleCurrencyLabel(currency)+' · Total : '+Math.round(qty*price).toLocaleString('fr-FR')+' '+saleCurrencyLabel(currency)+' · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
   };
+  window.comptivaRecordStoreExpense=async function(){
+    const button=$('multiStoreOwnerExpenseButton'),statusNode=$('multiStoreOwnerExpenseStatus');
+    if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
+    const storeId=$('multiStoreOwnerSalesStore')?.value;
+    const store=stores.find(item=>item.id===storeId&&item.status==='active');
+    const category=$('multiStoreOwnerExpenseCategory')?.value?.trim()||'';
+    const description=$('multiStoreOwnerExpenseDescription')?.value?.trim()||'';
+    const amount=Number($('multiStoreOwnerExpenseAmount')?.value);
+    const currency=$('multiStoreOwnerExpenseCurrency')?.value;
+    const date=$('multiStoreOwnerExpenseDate')?.value;
+    const method=$('multiStoreOwnerExpenseMethod')?.value;
+    const note=$('multiStoreOwnerExpenseNote')?.value||'';
+    const allowed=store?.currencyMode==='XOF_ONLY'?['XOF']:store?.currencyMode==='GNF_AND_XOF'?['GNF','XOF']:['GNF'];
+    if(!storeId||!store||!category||category.length>80||!description||description.length>240||
+       !Number.isSafeInteger(amount)||amount<=0||!allowed.includes(currency)||
+       !date||!['Espèces','Orange Money','Mobile Money','Autre'].includes(method)||note.length>500){
+      if(statusNode)statusNode.textContent='Vérifiez le magasin, la catégorie, la description, le montant entier, la devise autorisée, la date et le mode de paiement.';
+      return;
+    }
+    const payload={storeId,category,description,amount,currency,date,method,note};
+    const pending=pendingOperation('multiStoreOwnerExpenseButton','expense',payload);
+    if(pending.error){statusNode.textContent=pending.error;return;}
+    button.disabled=true;
+    statusNode.textContent='Validation serveur et écriture transactionnelle du registre financier…';
+    let success=false;
+    try{
+      const result=await callComptivaTaskFunction('recordStoreExpense',{
+        orgId:organization.id,storeId,expenseId:'expense_'+pending.id,idempotencyKey:pending.id,
+        category,description,amount,currency,date,method,note
+      });
+      statusNode.textContent=result.alreadyApplied?'Cette dépense avait déjà été enregistrée. Aucun doublon créé.':'Dépense enregistrée côté serveur et inscrite au registre financier.';
+      $('multiStoreOwnerExpenseCategory').value='';
+      $('multiStoreOwnerExpenseDescription').value='';
+      $('multiStoreOwnerExpenseAmount').value='';
+      $('multiStoreOwnerExpenseNote').value='';
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+      success=true;
+    }catch(error){
+      statusNode.textContent='Dépense non confirmée : '+(error.message||error)+'. Réessayez avec les mêmes valeurs pour éviter un doublon.';
+    }finally{finishOperation(button,success);}
+  };
+
   window.comptivaRecordPatronSale=async function(){
     const button=$('multiStoreOwnerSaleButton'),statusNode=$('multiStoreOwnerSalesStatus');
     if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
