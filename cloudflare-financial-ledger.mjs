@@ -71,6 +71,46 @@ function applyToSnapshot(type, record, current, nowIso) {
     const sale = {...record}; next.sales.push(sale);
     return {db:next,result:{stockDeducted:!!record.stockProductId}};
   }
+  if (type === "debtPayment" || type === "creditApply") {
+    const debts = next.debts.filter(item => item && item.id === record.debtId);
+    if (debts.length !== 1) return { error:"debt-not-unique" };
+    const debt = debts[0];
+    if (debt.cancelledAt || !Number.isSafeInteger(Number(debt.amount)) || debt.amount <= 0 ||
+        !safeId(debt.clientId) || record.date < debt.date) return { error:"debt-invalid" };
+    const history = next.payments.filter(item => item && item.debtId === debt.id);
+    let paid = 0, latestDate = debt.date;
+    for (const payment of history) {
+      if (!safeId(payment.id) || !Number.isSafeInteger(payment.amount) || payment.amount <= 0 ||
+          !validDate(payment.date, today) || payment.date < debt.date) return { error:"payment-history-invalid" };
+      paid += payment.amount;
+      if (!Number.isSafeInteger(paid) || paid > debt.amount) return { error:"payment-history-overpaid" };
+      if (payment.date > latestDate) latestDate = payment.date;
+    }
+    if (record.date < latestDate) return { error:"payment-date-order-invalid" };
+    const remaining = debt.amount - paid;
+    if (remaining <= 0) return { error:"debt-already-settled" };
+    if (type === "debtPayment") {
+      const appliedAmount = Math.min(record.amount, remaining);
+      const surplus = record.amount - appliedAmount;
+      next.payments.push({id:record.id,debtId:debt.id,amount:appliedAmount,
+        receivedAmount:record.amount,creditAmount:surplus,date:record.date,method:record.method});
+      if (surplus > 0) next.customerCredits.push({id:record.id+"_credit",clientId:debt.clientId,
+        type:"issued",amount:surplus,date:record.date,sourcePaymentId:record.id,sourceDebtId:debt.id});
+      return {db:next,result:{appliedAmount,surplus,remainingAfter:remaining-appliedAmount}};
+    }
+    const credits = next.customerCredits.filter(item => item && item.id === record.creditId && item.type === "issued");
+    if (credits.length !== 1 || credits[0].clientId !== debt.clientId) return { error:"credit-client-mismatch" };
+    const credit = credits[0];
+    const used = next.customerCredits.filter(item => item && item.type === "applied" && item.sourceCreditId === credit.id)
+      .reduce((sum,item) => sum + (Number.isSafeInteger(item.amount) && item.amount > 0 ? item.amount : NaN),0);
+    const available = credit.amount - used;
+    if (!Number.isSafeInteger(available) || available <= 0 || record.amount > available || record.amount > remaining)
+      return { error:"credit-or-debt-balance-exceeded" };
+    next.payments.push({id:record.id,debtId:debt.id,amount:record.amount,date:record.date,method:"Avoir client"});
+    next.customerCredits.push({id:record.id+"_applied",clientId:debt.clientId,type:"applied",
+      amount:record.amount,date:record.date,sourceCreditId:credit.id,debtId:debt.id,paymentId:record.id});
+    return {db:next,result:{appliedAmount:record.amount,remainingAfter:remaining-record.amount,creditRemaining:available-record.amount}};
+  }
   if (type === "saleReturn") {
     const matches = next.sales.filter(item => item && item.id === record.saleId);
     if (matches.length !== 1) return { error:"sale-not-unique" };
@@ -253,7 +293,7 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
     } catch (_) { return json({error:"Format invalide."},400); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some(key => !["operationId","type","record"].includes(key)) ||
-        !safeId(body.operationId) || !["purchase","expense","sale","saleCancellation","saleReturn","supplierReturn"].includes(body.type) ||
+        !safeId(body.operationId) || !["purchase","expense","sale","saleCancellation","saleReturn","supplierReturn","debtPayment","creditApply"].includes(body.type) ||
         !body.record || body.record.id !== body.operationId)
       return json({error:"Identifiant ou type d’opération invalide."},400);
 
@@ -279,7 +319,13 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
         safeId(body.record.purchaseId) && qtyOk(body.record.quantity) && body.record.quantity > 0 &&
         ["Remboursement fournisseur","Avoir fournisseur"].includes(body.record.settlement);
       if (!allowed) return json({error:"Demande de retour ou d’annulation invalide."},400);
-    } else if (body.type === "sale" ? !validateSale(body.record, today) : !validateEntry(body.type, body.record, today))
+    } else if (["debtPayment","creditApply"].includes(body.type) ? (() => {
+      const r=body.record, allowed=body.type==="debtPayment"
+        ? ["id","debtId","amount","date","method"] : ["id","debtId","creditId","amount","date"];
+      return !r || typeof r!=="object" || Array.isArray(r) || !Object.keys(r).every(k=>allowed.includes(k)) ||
+        !safeId(r.id) || !safeId(r.debtId) || !Number.isSafeInteger(r.amount) || r.amount<=0 ||
+        !validDate(r.date,today) || (body.type==="debtPayment" ? !["Espèces","Orange Money","Mobile Money","Virement","Autre"].includes(r.method) : !safeId(r.creditId));
+    })() : body.type === "sale" ? !validateSale(body.record, today) : !validateEntry(body.type, body.record, today))
       return json({error:"Écriture financière invalide. Aucun mouvement n’a été enregistré."},400);
 
     let principal;
@@ -311,14 +357,14 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
       if (!main || !main.db) return json({error:"Le registre cloud doit être initialisé avant cette opération."},409);
       const signature = stable({type:body.type,record:body.record});
       if (existing) {
-        const list = body.type === "sale" ? main.db.sales : body.type === "purchase" ? main.db.purchases :
+        const list = body.type === "sale" ? main.db.sales : body.type === "debtPayment" || body.type === "creditApply" ? main.db.payments : body.type === "purchase" ? main.db.purchases :
           body.type === "expense" ? main.db.expenses :
           body.type === "saleCancellation" ? main.db.sales :
           body.type === "saleReturn" ? (main.db.saleReturns||[]) : (main.db.supplierReturns||[]);
         const present = Array.isArray(list) && list.some(item => item &&
           (body.type === "saleCancellation" ? item.id === body.record.saleId && !!item.cancelledAt :
            (body.type === "saleReturn" || body.type === "supplierReturn") ? item.id === body.operationId && item.amount > 0 :
-           item.id === body.operationId && stable(item) === stable(body.record)));
+           (body.type === "debtPayment" || body.type === "creditApply") ? item.id === body.operationId : item.id === body.operationId && stable(item) === stable(body.record)));
         if (existing.signature === signature && present) {
           const priorResult = existing.result || {};
           return json({ok:true,operationId:body.operationId,alreadyApplied:true,...priorResult},200);
