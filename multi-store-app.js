@@ -164,7 +164,7 @@
 if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
     if(!/^https:\\/\\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
     const token=await krediUser.getIdToken(),products=[];
-    let pageToken='',pages=0;
+    let pageToken='',pages=0,storeCurrencyPolicy=null;
     do{
       const headers={'Content-Type':'application/json',Authorization:'Bearer '+token};
       if(pageToken)headers['X-COMPTIVA-PAGE-TOKEN']=pageToken;
@@ -174,13 +174,18 @@ if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST ind
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.error||('Lecture refusée (HTTP '+response.status+').'));
       const data=payload.data||{};
-      if(!Array.isArray(data.products))throw new Error('Réponse catalogue invalide.');
+      if(!Array.isArray(data.products)||!Array.isArray(data.acceptedCurrencies)||!data.acceptedCurrencies.length)
+        throw new Error('Réponse catalogue ou configuration des devises invalide.');
+      const currentPolicy={currencyMode:data.currencyMode,primaryCurrency:data.primaryCurrency,acceptedCurrencies:data.acceptedCurrencies};
+      if(!storeCurrencyPolicy)storeCurrencyPolicy=currentPolicy;
+      else if(JSON.stringify(storeCurrencyPolicy)!==JSON.stringify(currentPolicy))
+        throw new Error('La configuration du magasin a changé pendant la lecture du catalogue. Rechargez avant de vendre.');
       products.push(...data.products);
       pageToken=typeof data.nextPageToken==='string'?data.nextPageToken:'';
       pages++;
       if(pageToken&&pages>=100)throw new Error('Catalogue trop volumineux : lecture interrompue sans masquer les produits restants.');
     }while(pageToken);
-    return {products,truncated:false};
+    return {...storeCurrencyPolicy,products,truncated:false};
   }
   async function callComptivaTaskFunction(name,data){
     const token=await krediUser.getIdToken();
