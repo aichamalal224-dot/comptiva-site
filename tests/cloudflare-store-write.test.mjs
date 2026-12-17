@@ -182,3 +182,24 @@ test("product price update rolls back if the product is absent", async () => {
   assert.equal(committed, false);
   assert.equal(rolledBack, true);
 });
+
+test("replaying an identical product price update creates no duplicate audit entry", async () => {
+  let commits = 0, rollbacks = 0;
+  const operations = createComptivaStoreWriteOperations(undefined, undefined, {
+    begin: async () => "tx-5",
+    getInTransaction: async () => firestoreProduct({
+      salePrices: { mapValue: { fields: { GNF: { integerValue: "5000" }, XOF: { integerValue: "2500" } } } }
+    }),
+    commit: async () => { commits++; },
+    rollback: async () => { rollbacks++; },
+    makeId: () => "audit-price-5"
+  });
+  const result = await operations["product-prices-update"].execute({
+    request: priceUpdateRequest({ productId: "product-1", currency: "XOF", amount: 2500 }),
+    env: {}, orgId: "org-1", storeId: "store-1", access: ownerAccess
+  });
+  assert.equal(result.alreadyApplied, true);
+  assert.equal(result.auditId, null);
+  assert.equal(commits, 0);
+  assert.equal(rollbacks, 1);
+});
