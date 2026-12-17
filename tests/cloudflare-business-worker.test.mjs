@@ -173,7 +173,8 @@ test("all remaining mounted business routes are wired and fail closed on malform
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(url.includes("/api/orders/supplier/receive") ? { orderId: "order-1", receiptId: "receipt-1", idempotencyKey: "idem-receipt-1", receivedLines: [{ productId: "product-1", quantity: 1 }] } : { online: true })
     }), env);
-    assert.ok([400, 401, 403].includes(response.status), `${url} must fail closed, got ${response.status}`);
+    const allowedStatuses = url.endsWith('/api/subscriptions/start-trial') ? [410] : [400, 401, 403];
+    assert.ok(allowedStatuses.includes(response.status), `${url} must fail closed, got ${response.status}`);
   }
 });
 
