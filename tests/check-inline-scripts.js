@@ -54,6 +54,16 @@ if (!trialTracking.includes('await user.reload()') ||
     !trialTracking.includes("comptivaBusinessRequest('/api/subscriptions/start-trial'")) {
   throw new Error('Automatic trial must refresh the verified Firebase identity and call the server Worker on every merchant sign-in.');
 }
+if (html.includes('comptiva_trial_pending_email')) {
+  throw new Error('Trial eligibility must never depend on a browser-local registration marker.');
+}
+const functionsSource = fs.readFileSync('functions/index.js', 'utf8');
+const legacyTrialStart = functionsSource.indexOf("exports.startMerchantTrial = onCall");
+const legacyTrialEnd = functionsSource.indexOf("\nconst nonNegativeQty", legacyTrialStart);
+if (legacyTrialStart < 0 || legacyTrialEnd < 0 ||
+    !functionsSource.slice(legacyTrialStart, legacyTrialEnd).includes("fail('failed-precondition'")) {
+  throw new Error('Legacy Firebase callable must remain fail-closed and cannot create a trial.');
+}
 if (!html.includes('sendEmailVerification()') || !html.includes('krediResendVerificationEmail()')) {
   throw new Error('New merchants must be able to receive or resend their email verification link.');
 }
