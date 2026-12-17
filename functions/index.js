@@ -622,6 +622,156 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
   return { ok: true, status: resultingStatus, receiptId, alreadyApplied };
 });
 
+
+/**
+ * Retour fournisseur : transaction unique sur le stock, la pièce d'achat,
+ * le reçu de retour, le mouvement et le journal financier.
+ * Aucun avoir fournisseur n'est accepté.
+ */
+exports.getStoreSupplierReturnablePurchases = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut consulter les achats à retourner.');
+  const snapshot = await actor.storeRef.collection('purchases').limit(200).get();
+  const purchases = snapshot.docs.map(doc => {
+    const p = doc.data() || {};
+    const returned = p.returnedQuantity === undefined ? 0 : p.returnedQuantity;
+    if (p.organizationId !== orgId || p.storeId !== storeId || p.id !== doc.id ||
+        !safeId(p.productId) || !nonNegativeQty(p.quantity) || p.quantity <= 0 ||
+        !nonNegativeQty(returned) || returned > p.quantity || !positiveInt(p.unitPrice) ||
+        !positiveInt(p.amount) || quantity(returned) >= quantity(p.quantity)) return null;
+    return { purchaseId: doc.id, productId: p.productId, item: p.item || p.productId,
+      supplier: p.supplier || '', quantity: p.quantity, returnedQuantity: returned,
+      remainingQuantity: fromUnits(quantity(p.quantity) - quantity(returned)),
+      unitPrice: p.unitPrice, currency: p.currency || 'GNF' };
+  }).filter(Boolean);
+  return { purchases, truncated: snapshot.size === 200 };
+});
+
+exports.recordSupplierReturn = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, purchaseId, returnId, idempotencyKey, quantity: returnQty,
+    method, reason } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(purchaseId) ||
+      !safeId(returnId) || !safeId(idempotencyKey) ||
+      !nonNegativeQty(returnQty) || returnQty <= 0 ||
+      !['Espèces', 'Orange Money', 'Mobile Money'].includes(method) ||
+      typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 500) {
+    fail('invalid-argument', 'Retour fournisseur invalide : quantité, mode de remboursement ou motif incorrect.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut enregistrer un retour fournisseur.');
+  const purchaseRef = actor.storeRef.collection('purchases').doc(purchaseId);
+  const returnRef = actor.storeRef.collection('supplierReturns').doc(returnId);
+  const idemRef = actor.orgRef.collection('supplierReturnIdempotency').doc(idempotencyKey);
+  const returnHistoryQuery = actor.storeRef.collection('supplierReturns').where('purchaseId', '==', purchaseId);
+  let response = null;
+  await db.runTransaction(async tx => {
+    const [purchaseSnap, returnSnap, idemSnap, returnHistorySnap] = await Promise.all([
+      tx.get(purchaseRef), tx.get(returnRef), tx.get(idemRef), tx.get(returnHistoryQuery)
+    ]);
+    if (!purchaseSnap.exists) fail('not-found', 'Pièce d’achat fournisseur introuvable.');
+    const purchase = purchaseSnap.data() || {};
+    if (purchase.organizationId !== orgId || purchase.storeId !== storeId ||
+        purchase.id !== purchaseId || !safeId(purchase.productId) ||
+        !nonNegativeQty(purchase.quantity) || purchase.quantity <= 0 ||
+        !positiveInt(purchase.unitPrice) || !positiveInt(purchase.amount) ||
+        purchase.amount !== Math.round(purchase.quantity * purchase.unitPrice) ||
+        (purchase.currency !== undefined && !['GNF', 'XOF'].includes(purchase.currency))) {
+      fail('failed-precondition', 'Pièce d’achat incohérente : quantité, devise ou montant total non concordant.');
+    }
+    const actualProductRef = actor.storeRef.collection('products').doc(purchase.productId);
+    const movementRef = actor.orgRef.collection('stockMovements').doc('supplier_return_' + returnId);
+    const ledgerRef = actor.orgRef.collection('financialLedger').doc('supplier_return_' + returnId);
+    const [productSnap, movementSnap, ledgerSnap] = await Promise.all([
+      tx.get(actualProductRef), tx.get(movementRef), tx.get(ledgerRef)
+    ]);
+    const signature = JSON.stringify({ orgId, storeId, purchaseId, returnId, returnQty, method, reason: reason.trim() });
+    if (returnSnap.exists || idemSnap.exists || movementSnap.exists || ledgerSnap.exists) {
+      const prior = returnSnap.exists ? returnSnap.data() || {} : {};
+      const idem = idemSnap.exists ? idemSnap.data() || {} : {};
+      const movement = movementSnap.exists ? movementSnap.data() || {} : {};
+      const ledger = ledgerSnap.exists ? ledgerSnap.data() || {} : {};
+      if (returnSnap.exists && idemSnap.exists && movementSnap.exists && ledgerSnap.exists &&
+          idem.signature === signature && prior.purchaseId === purchaseId &&
+          prior.quantity === returnQty && prior.method === method &&
+          movement.movementType === 'supplier_return' && movement.operationId === returnId &&
+          movement.productId === purchase.productId && movement.quantityDelta === -returnQty &&
+          ledger.operationType === 'supplier_return' && ledger.operationId === returnId &&
+          ledger.direction === 'inflow' && ledger.amount === prior.refundAmount &&
+          ledger.currency === (purchase.currency || 'GNF')) {
+        response = { ok: true, returnId, refundAmount: prior.refundAmount, currency: purchase.currency || 'GNF', alreadyApplied: true };
+        return;
+      }
+      fail('data-loss', 'Retour déjà référencé mais historique de stock ou financier incomplet/incohérent.');
+    }
+    if (!productSnap.exists) fail('not-found', 'Produit du retour introuvable dans ce magasin.');
+    const product = productSnap.data() || {};
+    if (product.organizationId !== orgId || product.storeId !== storeId ||
+        (product.productId && product.productId !== purchase.productId) ||
+        !nonNegativeQty(product.quantity)) {
+      fail('failed-precondition', 'Fiche produit ou stock invalide.');
+    }
+    const alreadyReturned = purchase.returnedQuantity === undefined ? 0 : purchase.returnedQuantity;
+    const recordedReturnedAmount = purchase.returnedAmount === undefined ? 0 : purchase.returnedAmount;
+    let historyQty = 0, historyAmount = 0;
+    const seenReturnIds = new Set();
+    for (const returnDoc of returnHistorySnap.docs) {
+      const row = returnDoc.data() || {};
+      if (row.id !== returnDoc.id || row.organizationId !== orgId || row.storeId !== storeId ||
+          row.purchaseId !== purchaseId || row.productId !== purchase.productId ||
+          !nonNegativeQty(row.quantity) || row.quantity <= 0 || !positiveInt(row.refundAmount) ||
+          row.refundAmount !== Math.round(row.quantity * purchase.unitPrice) ||
+          row.currency !== (purchase.currency || 'GNF') || seenReturnIds.has(row.id)) {
+        fail('failed-precondition', 'Historique des retours fournisseur incohérent : vérification nécessaire.');
+      }
+      seenReturnIds.add(row.id);
+      historyQty += quantity(row.quantity);
+      historyAmount += row.refundAmount;
+      if (!Number.isSafeInteger(historyQty) || !Number.isSafeInteger(historyAmount)) {
+        fail('failed-precondition', 'Cumul des retours fournisseur invalide.');
+      }
+    }
+    if (!nonNegativeQty(alreadyReturned) || alreadyReturned > purchase.quantity ||
+        !Number.isSafeInteger(recordedReturnedAmount) || recordedReturnedAmount < 0 ||
+        historyQty !== quantity(alreadyReturned) || historyAmount !== recordedReturnedAmount ||
+        historyQty > quantity(purchase.quantity) ||
+        historyAmount > purchase.amount ||
+        historyQty + quantity(returnQty) > quantity(purchase.quantity)) {
+      fail('failed-precondition', 'Le cumul des retours ne correspond pas aux pièces justificatives ou dépasse la quantité reçue.');
+    }
+    if (quantity(product.quantity) < quantity(returnQty)) {
+      fail('failed-precondition', 'Stock insuffisant : les articles retournés ne sont plus disponibles.');
+    }
+    const refundAmount = Math.round(returnQty * purchase.unitPrice);
+    if (!positiveInt(refundAmount) || historyAmount + refundAmount > purchase.amount) {
+      fail('failed-precondition', 'Le remboursement cumulé dépasserait le montant réellement payé au fournisseur.');
+    }
+    const nextReturned = fromUnits(quantity(alreadyReturned) + quantity(returnQty));
+    tx.update(actualProductRef, { quantity: fromUnits(quantity(product.quantity) - quantity(returnQty)),
+      updatedAt: FieldValue.serverTimestamp() });
+    tx.update(purchaseRef, { returnedQuantity: nextReturned,
+      returnedAmount: (purchase.returnedAmount || 0) + refundAmount,
+      updatedAt: FieldValue.serverTimestamp() });
+    tx.create(returnRef, { id: returnId, organizationId: orgId, storeId, purchaseId,
+      productId: purchase.productId, supplierName: purchase.supplier || '',
+      quantity: returnQty, refundAmount, currency: purchase.currency || 'GNF',
+      method, reason: reason.trim(), createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(movementRef, { id: movementRef.id, organizationId: orgId, storeId,
+      productId: purchase.productId, movementType: 'supplier_return', operationId: returnId,
+      quantityDelta: -returnQty, idempotencyKey: 'supplier_return_' + idempotencyKey,
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(ledgerRef, { id: ledgerRef.id, organizationId: orgId, storeId,
+      operationType: 'supplier_return', operationId: returnId, direction: 'inflow',
+      amount: refundAmount, currency: purchase.currency || 'GNF', method,
+      purchaseId, supplierName: purchase.supplier || '',
+      idempotencyKey, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { returnId, signature, purchaseId, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp() });
+    response = { ok: true, returnId, refundAmount, currency: purchase.currency || 'GNF', alreadyApplied: false };
+  });
+  return response;
+});
+
 exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId } = request.data || {};
   const actor = await actorFor.call(request, orgId, storeId, 'debts:read');
@@ -1496,7 +1646,7 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
      Object.keys(source.profile).some(key => !['name', 'phone', 'address', 'updatedAt'].includes(key)) ||
      ['name', 'phone', 'address', 'updatedAt'].some(key =>
        source.profile[key] !== undefined && typeof source.profile[key] !== 'string'));
-  const tableNames = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
+  const tableNames = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
   const blockers = [], tables = {};
   if (profileInvalid) blockers.push('profile:invalid_shape');
   const requiredTables = new Set(['clients', 'sales', 'debts']);
@@ -1633,6 +1783,36 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
     if (!Number.isSafeInteger(totalPaid) || totalPaid > Number(debts.get(debtId).amount))
       blockers.push('financial:payments_exceed_debt');
   }
+  const customerCreditRows = rows('customerCredits');
+  const customerCreditsById = new Map(customerCreditRows.filter(row => row && safeId(row.id)).map(row => [row.id, row]));
+  const appliedByCredit = new Map();
+  for (const credit of customerCreditRows) {
+    if (!credit || typeof credit !== 'object' || Array.isArray(credit)) continue;
+    const currency = credit.currency === undefined || credit.currency === '' ? 'GNF' : credit.currency;
+    if (!clients.has(credit.clientId)) blockers.push('financial:customer_credit_client_reference_invalid');
+    if (!positiveInt(credit.amount) || !['GNF', 'XOF'].includes(currency) ||
+        !['issued', 'applied'].includes(credit.type)) {
+      blockers.push('financial:customer_credit_amount_or_type_invalid');
+      continue;
+    }
+    if (credit.type === 'applied') {
+      const issued = customerCreditsById.get(credit.sourceCreditId);
+      const debt = debts.get(credit.debtId);
+      const payment = rows('payments').find(row => row && row.id === credit.paymentId);
+      if (!issued || issued.type !== 'issued' || issued.clientId !== credit.clientId ||
+          (issued.currency || 'GNF') !== currency || !debt || debt.clientId !== credit.clientId ||
+          !payment || payment.debtId !== credit.debtId) {
+        blockers.push('financial:customer_credit_application_reference_invalid');
+        continue;
+      }
+      appliedByCredit.set(issued.id, (appliedByCredit.get(issued.id) || 0) + credit.amount);
+    }
+  }
+  for (const [creditId, usedAmount] of appliedByCredit) {
+    const issued = customerCreditsById.get(creditId);
+    if (!Number.isSafeInteger(usedAmount) || !issued || usedAmount > issued.amount)
+      blockers.push('financial:customer_credit_applications_exceed_issued');
+  }
   for (const purchase of rows('purchases')) {
     if (!purchase || !validDate(purchase.date) || purchase.date > today ||
         !finite(purchase.amount, Number.MIN_VALUE) || !Number.isSafeInteger(purchase.amount) ||
@@ -1717,10 +1897,10 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
   if (validatedSourceVersion && validatedSourceVersion !== sourceVersion)
     fail('aborted', 'Les données ont changé après la prévisualisation. Relancez la vérification avant la copie.');
   const sourceDb = sourceSnap.data().db;
-  const tables = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
+  const tables = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
   const records = [];
   for (const table of tables) {
-    const rows = sourceDb[table] === undefined && ['payments','purchases','expenses','products'].includes(table)
+    const rows = sourceDb[table] === undefined && ['payments','customerCredits','purchases','expenses','products'].includes(table)
       ? [] : sourceDb[table];
     if (!Array.isArray(rows)) fail('failed-precondition', 'Le tableau historique ' + table + ' est invalide.');
     for (const row of rows) records.push({ table, id: row.id, data: row });
@@ -1824,7 +2004,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   // affichées sur le tableau de bord : les clients, achats et dépenses doivent
   // aussi être migrés avant de considérer le compte comme raccordé.
   const legacyDataDetected=!!(legacyDb&&typeof legacyDb==='object'&&
-    ['clients','sales','debts','payments','products','purchases','expenses']
+    ['clients','sales','debts','payments','customerCredits','products','purchases','expenses']
       .some(key=>Array.isArray(legacyDb[key])&&legacyDb[key].length>0));
   const sellers=membersSnap.docs.map(doc=>{
     const member=doc.data()||{};
