@@ -51,10 +51,14 @@ test("repeated payment reference returns the existing request without a second c
     readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
     queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
-    getDocument: async () => null,
+    getDocument: async (_env, path) => path.includes("merchantPaymentRequestRefs/")
+      ? { fields: { requestId: { stringValue: "existing-request-1" } } }
+      : path === "merchantPaymentRequests/existing-request-1"
+        ? { fields: { status: { stringValue: "pending_manual_verification" }, paymentConfirmed: { booleanValue: false } } }
+        : null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { commits++; throw new Error("already exists"); },
-    readDocument: async (_env, path) => path.includes("merchantPaymentRequestRefs/") ? ({ requestId: "existing-request-1" }) : null,
+    readDocument: async () => null,
     sha256: async () => "c".repeat(64)
   });
   const response = await handler(request({
@@ -246,7 +250,9 @@ test("a concurrent retry resolves from the transaction-scoped idempotency record
     requireMerchant: async () => ({ uid: "merchant-1" }),
     getDocument: async (_env, path) => path.includes("/references/")
       ? { fields: { requestId: { stringValue: "existing-request-2" } } }
-      : null,
+      : path === "merchantPaymentRequests/existing-request-2"
+        ? { fields: { status: { stringValue: "paid" }, paymentConfirmed: { booleanValue: true } } }
+        : null,
     beginTransaction: async () => "tx-dedupe",
     commitTransaction: async () => { commits++; },
     rollbackTransaction: async () => {},
@@ -258,4 +264,29 @@ test("a concurrent retry resolves from the transaction-scoped idempotency record
   assert.equal(response.status, 200);
   assert.equal((await response.json()).requestId, "existing-request-2");
   assert.equal(commits, 0);
+});
+
+
+test("reused reference returns the actual paid status after Creator confirmation", async () => {
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => null,
+    getDocument: async (_env, path) => path.includes("/references/")
+      ? { fields: { requestId: { stringValue: "paid-request-1" } } }
+      : path === "merchantPaymentRequests/paid-request-1"
+        ? { fields: { status: { stringValue: "paid" }, paymentConfirmed: { booleanValue: true } } }
+        : null,
+    beginTransaction: async () => "tx-paid-duplicate",
+    rollbackTransaction: async () => {},
+    sha256: async () => "7".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Boutique", reference: "REF-PAID", method: "Orange Money"
+  }), configuredEnv);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true, requestId: "paid-request-1", duplicate: true,
+    status: "paid", paymentConfirmed: true
+  });
 });
