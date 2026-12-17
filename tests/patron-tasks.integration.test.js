@@ -1584,6 +1584,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
   it('creates supplier orders, records server-side decisions and applies partial receipts atomically to stock', async () => {
     const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    await store.set({ name: 'Boutique A', status: 'active', currencyMode: 'GNF_AND_XOF' }, { merge: true });
     const productRef = store.collection('products').doc('supplier-rice');
     const oilRef = store.collection('products').doc('supplier-oil');
     await productRef.set({
@@ -1809,8 +1810,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   });
 
   it('records multi-store expenses through a server transaction with currency checks and idempotency', async () => {
-    await login(sellerAUid);
     const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    await store.set({ name: 'Boutique A', status: 'active', currencyMode: 'GNF_AND_XOF' }, { merge: true });
+    await login(ownerUid);
     const payload = {
       orgId, storeId: 'store-a', expenseId: 'expense-it-001', idempotencyKey: 'expense-key-it-001',
       category: 'Transport', description: 'Livraison fournisseur', amount: 12500,
@@ -1846,10 +1848,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
   it('cancels only unpaid credit sales atomically and refuses cancellation after a repayment', async () => {
     const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    await store.set({ name: 'Boutique A', status: 'active', currencyMode: 'GNF_AND_XOF' }, { merge: true });
     const productRef = store.collection('products').doc('cancel-product');
     await productRef.set({ organizationId: orgId, storeId: 'store-a', productId: 'cancel-product',
       name: 'Produit retour stock', quantity: 4, salePrice: 1000 });
-    await login(sellerAUid);
+    await login(ownerUid);
     const salePayload = {
       orgId, storeId: 'store-a', saleId: 'sale-cancel-it-001', idempotencyKey: 'sale-cancel-it-key-001',
       productId: 'cancel-product', quantity: 2, method: 'Crédit client',
