@@ -66,3 +66,23 @@ test("rejects forged recipient IDs, client-selected status and production enviro
   COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva-test"
  })).status,503);
 });
+
+test("Creator identified by verified email marks notification under canonical Creator UID",async()=>{
+ const creator={uid:"creator-email-uid",claims:{
+  sub:"creator-email-uid",email:"mamadoumalald214@gmail.com",email_verified:true
+ }};
+ let readPath,writtenPath;
+ const handler=createComptivaMarkNotificationReadHandler({
+  authenticate:async()=>creator,
+  begin:async()=> "tx-creator",
+  get:async(_env,path)=>{readPath=path;return encoded("unread");},
+  commit:async(_env,_tx,operations)=>{writtenPath=operations[0].path;},
+  rollback:async()=>{}
+ });
+ const response=await handler(request({notificationId:"support_event"}),env);
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{ok:true,alreadyRead:false});
+ const expected="userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/support_event";
+ assert.equal(readPath,expected);
+ assert.equal(writtenPath,expected);
+});
