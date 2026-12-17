@@ -187,6 +187,23 @@
     }while(pageToken);
     return {...storeCurrencyPolicy,products,truncated:false};
   }
+  async function callComptivaStoreWriteOperation(orgId,storeId,operation,data){
+    if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||operation!=='product-prices-update')
+      throw new Error('Modification du magasin invalide.');
+    const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
+      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
+    if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
+    const token=await krediUser.getIdToken();
+    const response=await fetch(api+'/api/stores/'+encodeURIComponent(orgId)+'/'+encodeURIComponent(storeId)+'/'+operation,{
+      method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)
+    });
+    const payload=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(payload.error||('Modification refusée (HTTP '+response.status+').'));
+    if(!payload.data||payload.data.ok!==true)throw new Error('Confirmation de modification invalide.');
+    return payload.data;
+  }
   async function callComptivaTaskFunction(name,data){
     const token=await krediUser.getIdToken();
     const firebaseApp=window.firebase&&firebase.apps&&firebase.apps[0];
