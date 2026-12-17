@@ -424,3 +424,13 @@ if (!cancellationSource.includes("comptivaWorkerRequest('/api/financial/entry'")
     !cancellationSource.includes('comptivaCancelUnpaidCreditSale(db,saleId,serverResult.cancelledAt)')) {
   throw new Error('TEST sale cancellation must be confirmed by the Worker before local state is saved.');
 }
+
+
+/* TEST return forms must submit both return types through the financial Worker outbox. */
+if (!html.includes("openForm('saleReturn')") || !html.includes("openForm('supplierReturn')") ||
+    !html.includes("type:'saleReturn'") || !html.includes("type:'supplierReturn'") ||
+    !html.includes("db.saleReturns.push") || !html.includes("db.supplierReturns.push") ||
+    !html.includes("financialOperationForOutbox={operationId:returnId,type:'saleReturn',record}") ||
+    !html.includes("financialOperationForOutbox={operationId:returnId,type:'supplierReturn',record}")) {
+  throw new Error('Both customer and supplier returns must use the durable server-confirmed financial outbox in TEST.');
+}
