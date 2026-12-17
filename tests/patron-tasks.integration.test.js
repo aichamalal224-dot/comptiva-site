@@ -1436,7 +1436,12 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const clients = Array.from({ length: 205 }, (_, i) => ({
       id: 'migration-client-' + String(i).padStart(3, '0'), name: 'Client ' + i
     }));
-    await legacyRef.set({ db: { clients, sales: [], debts: [], profile: { name: 'Boutique historique', phone: '+224620000000', address: 'Conakry', updatedAt: '2026-12-01T10:00:00.000Z' } } });
+    await legacyRef.set({ db: {
+      clients, sales: [], debts: [],
+      customerCredits: [{ id: 'migration-credit-issued', clientId: 'migration-client-001',
+        type: 'issued', amount: 500, currency: 'GNF' }],
+      profile: { name: 'Boutique historique', phone: '+224620000000', address: 'Conakry', updatedAt: '2026-12-01T10:00:00.000Z' }
+    } });
     await login(ownerUid);
     const migrate = callable('migrateLegacyData');
     await assert.rejects(
@@ -1445,7 +1450,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     );    const first = await migrate({ orgId, storeId: 'migration-store', confirm: true });
     assert.equal(first.data.status, 'in_progress');
     assert.equal(first.data.migrated, 200);
-    assert.equal(first.data.remaining, 6);
+    assert.equal(first.data.remaining, 7);
     const target = org.collection('stores').doc('migration-store');
     assert.equal((await target.collection('clients').get()).size, 200);
     assert.equal((await target.collection('migrationJobs').doc('legacy-main-v1').get()).data().cursor, 200);
@@ -1453,8 +1458,12 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
 
     const second = await migrate({ orgId, storeId: 'migration-store', confirm: true });
     assert.equal(second.data.status, 'completed');
-    assert.equal(second.data.migrated, 206);
+    assert.equal(second.data.migrated, 207);
     assert.equal((await target.collection('clients').get()).size, 205);
+    const migratedCredit = await target.collection('customerCredits').doc('migration-credit-issued').get();
+    assert.equal(migratedCredit.exists, true);
+    assert.equal(migratedCredit.data().clientId, 'migration-client-001');
+    assert.equal(migratedCredit.data().amount, 500);
     const copied = await target.collection('clients').doc('migration-client-204').get();
     assert.equal(copied.data().name, 'Client 204');
     assert.equal(copied.data().organizationId, orgId);
