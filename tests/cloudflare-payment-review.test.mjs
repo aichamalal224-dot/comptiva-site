@@ -141,3 +141,23 @@ test("Creator secondary verification keeps the billing lock until a final decisi
   assert.equal(lockUpdate.fields.status.stringValue, "awaiting_provider_confirmation");
   assert.equal(getCommitted().writes.some(write => write.type === "delete" && write.path === "merchantBillingLocks/merchant-1"), false);
 });
+
+
+test("early renewal extends the existing ISO paidUntil instead of resetting from today", async () => {
+  const { handler, getCommitted } = fixture({
+    subscription: {
+      uid: "merchant-1",
+      status: "paid",
+      paidUntil: "2027-01-06T10:00:00.000Z",
+      billingCurrency: "GNF"
+    }
+  });
+  const response = await handler(req({
+    requestId: "request-1",
+    decision: "confirm_manual",
+    note: "Renouvellement reçu et vérifié."
+  }), env);
+  assert.equal(response.status, 200);
+  const subscription = getCommitted().writes.find(write => write.path === "merchantSubscriptions/merchant-1");
+  assert.equal(subscription.fields.paidUntil.timestampValue, "2027-02-05T10:00:00.000Z");
+});
