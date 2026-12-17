@@ -675,6 +675,19 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           <button class="primary" type="button" id="multiStoreSupplierReturnButton" onclick="comptivaRecordSupplierReturn()">Enregistrer le retour fournisseur</button>
           <p id="multiStoreSupplierReturnStatus" role="status" aria-live="polite"></p>
         </div>
+        <div class="card" style="margin-top:14px" id="multiStoreCustomerReturnsCard">
+          <h3>Retours client</h3>
+          <p class="footer">Le serveur contrôle la vente, les quantités déjà retournées et le montant réellement encaissé. Choisissez à chaque retour : espèces, Mobile Money ou avoir client.</p>
+          <div class="formgrid">
+            <div class="field"><label for="multiStoreCustomerReturnStore">Magasin</label><select id="multiStoreCustomerReturnStore" onchange="comptivaLoadCustomerReturnSales()"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreCustomerReturnSale">Vente concernée</label><select id="multiStoreCustomerReturnSale"><option value="">Choisir un magasin d’abord</option></select></div>
+            <div class="field"><label for="multiStoreCustomerReturnQuantity">Quantité retournée</label><input id="multiStoreCustomerReturnQuantity" type="number" min="0.01" step="0.01" value="1"></div>
+            <div class="field"><label for="multiStoreCustomerReturnMethod">Remboursement</label><select id="multiStoreCustomerReturnMethod"><option>Espèces</option><option>Mobile Money</option><option>Avoir client</option></select></div>
+            <div class="field full"><label for="multiStoreCustomerReturnReason">Motif du retour</label><textarea id="multiStoreCustomerReturnReason" maxlength="500" rows="2" placeholder="Décrire le motif du retour"></textarea></div>
+          </div>
+          <button class="primary" type="button" id="multiStoreCustomerReturnButton" onclick="comptivaRecordCustomerReturn()">Enregistrer le retour client</button>
+          <p id="multiStoreCustomerReturnStatus" role="status" aria-live="polite"></p>
+        </div>
         <div class="card" style="margin-top:14px"><h3>Attribuer une commande à un vendeur</h3><div class="field"><label for="multiStoreTaskTitle">Tâche à réaliser</label><input id="multiStoreTaskTitle" maxlength="120" placeholder="Ex. Préparer la commande client"></div><div class="field"><label for="multiStoreTaskDescription">Consignes</label><textarea id="multiStoreTaskDescription" maxlength="2000" rows="2" placeholder="Détails utiles pour le vendeur"></textarea></div><div class="formgrid"><div class="field"><label for="multiStoreTaskStore">Magasin</label><select id="multiStoreTaskStore"><option value="">Choisir un magasin</option></select></div><div class="field"><label for="multiStoreTaskSeller">Vendeur</label><select id="multiStoreTaskSeller"><option value="">Choisir un vendeur actif</option></select></div></div><div class="formactions"><button class="primary" type="button" onclick="comptivaCreatePatronTask()">Attribuer la commande</button></div></div>
       </div>
       <div id="multiStoreSellerPanel" class="hidden">
