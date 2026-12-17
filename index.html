@@ -1391,6 +1391,19 @@ async function comptivaWorkerRequest(path,{method='GET',body}={}){
  return result;
 }
 
+async function comptivaFlushFinancialOutbox(uid){
+ if(!uid||!comptivaIsTestPreview()||!window.comptivaFinancialOutboxReady)return {sent:0,remaining:0,blocked:false,reason:null};
+ const outbox=await window.comptivaFinancialOutboxReady;
+ if(outbox.count(uid)===0)return {sent:0,remaining:0,blocked:false,reason:null};
+ const result=await outbox.flush(uid);
+ if(outbox.count(uid)===0){
+  if(krediUser&&krediUser.uid===uid)krediQueueCloudSave();
+ }else if(krediUser&&krediUser.uid===uid){
+  krediStatus('Opérations financières en attente de confirmation serveur · elles restent conservées sur cet appareil.');
+ }
+ return result;
+}
+
 function renderPaymentConfig(){
  const status=document.getElementById('paymentConfigStatus'),list=document.getElementById('paymentProviderList');
  if(!status||!list)return;
@@ -2353,7 +2366,9 @@ async function krediInitFirebase(){try{
     let pendingMarker=null,pendingMarkerReadFailed=false;if(activeUser){try{pendingMarker=localStorage.getItem('comptiva_pending_'+activeUser.uid)}catch(storageError){pendingMarkerReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur de synchronisation impossible ; priorité aux données locales.',storageError)}}krediLocalDirty=!!(activeUser&&(pendingMarker==='1'||pendingMarkerReadFailed));if(pendingMarkerReadFailed)krediStatus('Stockage local inaccessible pour le marqueur de synchronisation. Les données locales sont protégées et aucune fusion risquée ne sera forcée.');
     if(krediUnsubscribe){krediUnsubscribe();krediUnsubscribe=null};if(window.krediNotificationsUnsubscribe){window.krediNotificationsUnsubscribe();window.krediNotificationsUnsubscribe=null}
     if(!activeUser){const notificationButton=document.getElementById('notificationCenterButton');if(notificationButton)notificationButton.classList.add('hidden');comptivaToggleNotificationCenter(false);STORE='comptiva_guest_v1';SUB_STORE='comptiva_guest_subscription_v1';db=krediEmptyDB();subscription=loadSubscription();krediShowLogin();krediStatus('Connexion sécurisée prête.');return}
-    krediUseAccountStore(activeUser.uid);krediShowApp(activeUser);const notificationButton=document.getElementById('notificationCenterButton');if(notificationButton)notificationButton.classList.remove('hidden');renderAll();
+    krediUseAccountStore(activeUser.uid);krediShowApp(activeUser);
+    if(!krediIsCreator()&&comptivaIsTestPreview())comptivaFlushFinancialOutbox(activeUser.uid).catch(error=>{console.error('[COMPTIVA] Reprise de la file financière après connexion impossible.',error);krediStatus('File financière conservée · reprise serveur en attente.')});
+    const notificationButton=document.getElementById('notificationCenterButton');if(notificationButton)notificationButton.classList.remove('hidden');renderAll();
     if(String(activeUser.email||'').trim().toLowerCase()===KREDI_CREATOR_EMAIL&&!activeUser.emailVerified){
       krediStatus('Compte Créateur identifié, mais adresse email non vérifiée dans Firebase. Vérifiez cette adresse puis reconnectez-vous.');
     }
@@ -2546,14 +2561,25 @@ async function krediInitFirebase(){try{
     clearTimeout(krediAuthWaitTimer);
     krediShowDiagnostic(err,'ERREUR AUTHENTICATION');
   });
-  window.addEventListener('online',()=>{if(krediUser){krediStatus('Internet revenu. Reprise de la synchronisation…');clearTimeout(krediSaveTimer);krediSaveTimer=setTimeout(()=>krediQueueCloudSave(),1200)}});
+  window.addEventListener('online',()=>{if(krediUser){
+  krediStatus('Internet revenu. Vérification des opérations financières en attente…');
+  if(!krediIsCreator()&&comptivaIsTestPreview())comptivaFlushFinancialOutbox(krediUser.uid).catch(error=>{console.error('[COMPTIVA] Reprise de la file financière impossible.',error);krediStatus('File financière conservée · reprise serveur en attente.')});
+  clearTimeout(krediSaveTimer);krediSaveTimer=setTimeout(()=>krediQueueCloudSave(),1200)
+}});
   window.addEventListener('offline',()=>{if(krediUser)krediStatus('Hors connexion · les changements restent sur cet appareil.')});
 }catch(e){
   const detail=(e&&e.code?e.code+' · ':'')+(e&&e.message?e.message:'erreur JavaScript');
   krediStatus('Connexion sécurisée non initialisée : '+detail+' Les données locales ne sont pas modifiées.');
   console.error('[COMPTIVA] Initialisation Firebase',e);
 }}
+function krediFinancialOutboxBlocksCloudSync(){
+  if(window.comptivaFinancialOutboxHold)return true;
+  if(!krediUser||!comptivaIsTestPreview()||!window.comptivaFinancialOutbox)return false;
+  try{return window.comptivaFinancialOutbox.count(krediUser.uid)>0}
+  catch(error){console.error('[COMPTIVA] File financière illisible : synchronisation cloud bloquée pour protéger les opérations.',error);return true}
+}
 function krediQueueCloudSave(){
+  if(krediFinancialOutboxBlocksCloudSync()){krediLocalDirty=true;krediCloudReady=false;krediStatus('Synchronisation cloud suspendue : des opérations financières attendent leur confirmation serveur. Les données locales sont conservées.');return}
   if(krediRestoreInProgress){krediStatus('Restauration en cours · synchronisation cloud mise en attente.');return}
   if(krediRecoveryBlocked){krediCloudReady=false;krediStatus('Synchronisation bloquée : données locales à protéger avant toute écriture cloud.');return}
   if(!krediUser||krediApplyingCloud)return;
