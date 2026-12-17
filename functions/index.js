@@ -1620,7 +1620,7 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
      Object.keys(source.profile).some(key => !['name', 'phone', 'address', 'updatedAt'].includes(key)) ||
      ['name', 'phone', 'address', 'updatedAt'].some(key =>
        source.profile[key] !== undefined && typeof source.profile[key] !== 'string'));
-  const tableNames = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
+  const tableNames = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
   const blockers = [], tables = {};
   if (profileInvalid) blockers.push('profile:invalid_shape');
   const requiredTables = new Set(['clients', 'sales', 'debts']);
@@ -1757,6 +1757,36 @@ exports.previewLegacyDataMigration = onCall({ region: REGION }, async function(r
     if (!Number.isSafeInteger(totalPaid) || totalPaid > Number(debts.get(debtId).amount))
       blockers.push('financial:payments_exceed_debt');
   }
+  const customerCreditRows = rows('customerCredits');
+  const customerCreditsById = new Map(customerCreditRows.filter(row => row && safeId(row.id)).map(row => [row.id, row]));
+  const appliedByCredit = new Map();
+  for (const credit of customerCreditRows) {
+    if (!credit || typeof credit !== 'object' || Array.isArray(credit)) continue;
+    const currency = credit.currency === undefined || credit.currency === '' ? 'GNF' : credit.currency;
+    if (!clients.has(credit.clientId)) blockers.push('financial:customer_credit_client_reference_invalid');
+    if (!positiveInt(credit.amount) || !['GNF', 'XOF'].includes(currency) ||
+        !['issued', 'applied'].includes(credit.type)) {
+      blockers.push('financial:customer_credit_amount_or_type_invalid');
+      continue;
+    }
+    if (credit.type === 'applied') {
+      const issued = customerCreditsById.get(credit.sourceCreditId);
+      const debt = debts.get(credit.debtId);
+      const payment = rows('payments').find(row => row && row.id === credit.paymentId);
+      if (!issued || issued.type !== 'issued' || issued.clientId !== credit.clientId ||
+          (issued.currency || 'GNF') !== currency || !debt || debt.clientId !== credit.clientId ||
+          !payment || payment.debtId !== credit.debtId) {
+        blockers.push('financial:customer_credit_application_reference_invalid');
+        continue;
+      }
+      appliedByCredit.set(issued.id, (appliedByCredit.get(issued.id) || 0) + credit.amount);
+    }
+  }
+  for (const [creditId, usedAmount] of appliedByCredit) {
+    const issued = customerCreditsById.get(creditId);
+    if (!Number.isSafeInteger(usedAmount) || !issued || usedAmount > issued.amount)
+      blockers.push('financial:customer_credit_applications_exceed_issued');
+  }
   for (const purchase of rows('purchases')) {
     if (!purchase || !validDate(purchase.date) || purchase.date > today ||
         !finite(purchase.amount, Number.MIN_VALUE) || !Number.isSafeInteger(purchase.amount) ||
@@ -1841,10 +1871,10 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
   if (validatedSourceVersion && validatedSourceVersion !== sourceVersion)
     fail('aborted', 'Les données ont changé après la prévisualisation. Relancez la vérification avant la copie.');
   const sourceDb = sourceSnap.data().db;
-  const tables = ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products'];
+  const tables = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
   const records = [];
   for (const table of tables) {
-    const rows = sourceDb[table] === undefined && ['payments','purchases','expenses','products'].includes(table)
+    const rows = sourceDb[table] === undefined && ['payments','customerCredits','purchases','expenses','products'].includes(table)
       ? [] : sourceDb[table];
     if (!Array.isArray(rows)) fail('failed-precondition', 'Le tableau historique ' + table + ' est invalide.');
     for (const row of rows) records.push({ table, id: row.id, data: row });
@@ -1948,7 +1978,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   // affichées sur le tableau de bord : les clients, achats et dépenses doivent
   // aussi être migrés avant de considérer le compte comme raccordé.
   const legacyDataDetected=!!(legacyDb&&typeof legacyDb==='object'&&
-    ['clients','sales','debts','payments','products','purchases','expenses']
+    ['clients','sales','debts','payments','customerCredits','products','purchases','expenses']
       .some(key=>Array.isArray(legacyDb[key])&&legacyDb[key].length>0));
   const sellers=membersSnap.docs.map(doc=>{
     const member=doc.data()||{};
