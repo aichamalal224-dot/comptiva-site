@@ -675,18 +675,22 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
   const debtRef = actor.storeRef.collection('debts').doc('debt_' + saleId);
   const idemRef = actor.orgRef.collection('saleIdempotency').doc(idempotencyKey);
   const movementRef = actor.orgRef.collection('stockMovements').doc('sale_' + saleId);
+  const ledgerRef = actor.orgRef.collection('financialLedger').doc('sale_' + saleId);
   const qtyUnits = quantity(qty);
   const clientRef = clientName.trim() ? actor.storeRef.collection('clients').doc() : null;
   let response = null;
   await db.runTransaction(async tx => {
-    const [productSnap, saleSnap, debtSnap, idemSnap, movementSnap] = await Promise.all([
-      tx.get(productRef), tx.get(saleRef), tx.get(debtRef), tx.get(idemRef), tx.get(movementRef)
+    const [productSnap, saleSnap, debtSnap, idemSnap, movementSnap, ledgerSnap] = await Promise.all([
+      tx.get(productRef), tx.get(saleRef), tx.get(debtRef), tx.get(idemRef), tx.get(movementRef), tx.get(ledgerRef)
     ]);
     const signature = JSON.stringify({orgId,storeId,saleId,productId,qtyUnits,method,cashAmount,mobileAmount,
       clientName:clientName.trim(),clientPhone:clientPhone.trim()});
-    if (idemSnap.exists || saleSnap.exists || movementSnap.exists) {
+    if (idemSnap.exists || saleSnap.exists || movementSnap.exists || ledgerSnap.exists) {
       const prior = idemSnap.exists ? idemSnap.data() : {};
-      if (prior.signature === signature && saleSnap.exists && movementSnap.exists) {
+      const priorLedger = ledgerSnap.exists ? ledgerSnap.data() : {};
+      if (prior.signature === signature && saleSnap.exists && movementSnap.exists && ledgerSnap.exists &&
+          priorLedger.operationType === 'sale' && priorLedger.operationId === saleId &&
+          priorLedger.amount === prior.total && priorLedger.currency === 'GNF') {
         response = { ok:true, saleId, total:prior.total, debtId:prior.debtId || null, alreadyApplied:true };
         return;
       }
@@ -741,6 +745,11 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
       movementType:'sale', operationId:saleId, quantityDelta:-qty,
       idempotencyKey:'sale_'+idempotencyKey, createdBy:actor.uid,
       createdAt:FieldValue.serverTimestamp() });
+    tx.create(ledgerRef, { id:ledgerRef.id, organizationId:orgId, storeId,
+      operationType:'sale', operationId:saleId, direction:'sale', amount:total,
+      grossAmount:total, paidAmount, creditAmount, currency:'GNF', method,
+      cashAmount:recordedCashAmount, mobileAmount:recordedMobileAmount,
+      createdBy:actor.uid, createdAt:FieldValue.serverTimestamp() });
     tx.create(idemRef, { saleId, signature, total, debtId:creditAmount>0?debtRef.id:null,
       createdBy:actor.uid, createdAt:FieldValue.serverTimestamp() });
     response = { ok:true, saleId, total, debtId:creditAmount>0?debtRef.id:null, alreadyApplied:false };
