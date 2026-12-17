@@ -63,3 +63,39 @@ test("refuse un UID invalide et ne remplace jamais une file corrompue",()=>{
  storage.setItem(financialOutboxKey("merchant-a"),"{bad json");
  assert.throws(()=>outbox.count("merchant-a"),/OUTBOX_CORRUPT/);
 });
+
+
+test("préserve une nouvelle opération ajoutée pendant qu'un envoi est en cours",async()=>{
+ const storage=memoryStorage();let release;
+ const waiting=new Promise(resolve=>{release=resolve});
+ let first=true;
+ const outbox=createFinancialOutbox({storage,send:async item=>{
+  if(first){first=false;await waiting;}
+  return{status:201};
+ }});
+ outbox.enqueue("merchant-a",operation);
+ const flushing=outbox.flush("merchant-a");
+ await Promise.resolve();
+ const second={operationId:"expense-during-send",type:"expense",record:{id:"expense-during-send",category:"Transport",description:"Taxi",amount:1000,date:"2026-12-17",method:"Espèces",note:""}};
+ outbox.enqueue("merchant-a",second);
+ release();
+ const result=await flushing;
+ assert.equal(result.remaining,0);
+ assert.equal(outbox.count("merchant-a"),0);
+});
+
+test("coalesce deux appels flush simultanés pour un même commerçant",async()=>{
+ const storage=memoryStorage();let calls=0,release;
+ const waiting=new Promise(resolve=>{release=resolve});
+ const outbox=createFinancialOutbox({storage,send:async()=>{calls++;await waiting;return{status:201};}});
+ outbox.enqueue("merchant-a",operation);
+ const first=outbox.flush("merchant-a");
+ const second=outbox.flush("merchant-a");
+ assert.equal(first,second);
+ await Promise.resolve();
+ assert.equal(calls,1);
+ release();
+ const [a,b]=await Promise.all([first,second]);
+ assert.equal(a.sent,1);assert.equal(b.sent,1);
+ assert.equal(outbox.count("merchant-a"),0);
+});
