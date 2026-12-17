@@ -78,16 +78,22 @@ export function createComptivaManualSubscriptionActivationHandler(dependencies =
     try {
       const referenceHash = await hashReference(reference);
       transaction = await begin(env);
-      const [directoryDocument, subscriptionDocument, referenceDocument] = await Promise.all([
+      const [directoryDocument, subscriptionDocument, referenceDocument, merchantDataDocument] = await Promise.all([
         get(env, "merchantDirectory/" + merchantUid, transaction),
         get(env, "merchantSubscriptions/" + merchantUid, transaction),
-        get(env, "creatorManualPaymentRefs/" + referenceHash, transaction)
+        get(env, "creatorManualPaymentRefs/" + referenceHash, transaction),
+        get(env, "users/" + merchantUid + "/comptivaData/main", transaction)
       ]);
       const directory = fields(directoryDocument);
       if (!directory || directory.uid !== merchantUid) return json({ error: "Commerçant absent du répertoire sécurisé." }, 404);
       if (referenceDocument) return json({ error: "Cette référence de paiement a déjà été utilisée. Vérifiez l'historique." }, 409);
       const current = fields(subscriptionDocument) || {};
       if (subscriptionDocument && current.uid !== merchantUid) return json({ error: "Fiche d'abonnement incohérente." }, 409);
+      const merchantData = fields(merchantDataDocument);
+      const profile = merchantData && merchantData.db && typeof merchantData.db === "object"
+        ? merchantData.db.profile : null;
+      const paymentCurrency = profile && profile.currency === "XOF" ? "XOF" : "GNF";
+      const paymentAmount = paymentCurrency === "XOF" ? 5200 : 75000;
       const currentTime = now();
       if (!Number.isFinite(currentTime)) return json({ error: "Horloge serveur indisponible." }, 500);
       const currentPaidUntil = Number.isFinite(current.paidUntil) ? current.paidUntil : 0;
@@ -100,7 +106,7 @@ export function createComptivaManualSubscriptionActivationHandler(dependencies =
       const subscriptionFields = {
         uid: s(merchantUid), status: s("paid"), paidUntil: ts(paidUntil),
         lastPaymentMethod: s(method), lastPaymentReference: s(reference),
-        lastPaymentAmount: i(75000), lastPaymentCurrency: s("GNF"),
+        lastPaymentAmount: i(paymentAmount), lastPaymentCurrency: s(paymentCurrency),
         lastPaymentConfirmedBy: s(principal.uid), activationMode: s("manual_creator")
       };
       const writes = [{
@@ -116,13 +122,13 @@ export function createComptivaManualSubscriptionActivationHandler(dependencies =
       }, {
         type: "create", path: "creatorManualPaymentRefs/" + referenceHash,
         fields: { merchantUid: s(merchantUid), reference: s(reference), paymentMethod: s(method),
-          paymentAmount: i(75000), paymentCurrency: s("GNF"), actorUid: s(principal.uid) },
+          paymentAmount: i(paymentAmount), paymentCurrency: s(paymentCurrency), actorUid: s(principal.uid) },
         transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
       }, {
         type: "create", path: "creatorAuditLog/" + auditId,
         fields: { action: s("merchant_subscription_manually_activated"), merchantUid: s(merchantUid),
           actorUid: s(principal.uid), paymentMethod: s(method), paymentReference: s(reference),
-          paymentAmount: i(75000), paymentCurrency: s("GNF"), durationDays: i(30),
+          paymentAmount: i(paymentAmount), paymentCurrency: s(paymentCurrency), durationDays: i(30),
           verificationNote: s(note), previousStatus: s(current.status || "none"), resultingStatus: s("paid") },
         transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
       }, {
