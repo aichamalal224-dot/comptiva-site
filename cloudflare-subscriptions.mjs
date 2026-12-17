@@ -70,7 +70,7 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
       const directory = decode(directoryDocument);
       if (!directory || directory.uid !== merchant.uid) return json({ error: "Compte marchand introuvable." }, 409);
       const subscriptionDocument = await get(env, "merchantSubscriptions/" + merchant.uid, transaction);
-      if (subscriptionDocument) return json({ created: false }, 200);
+      if (subscriptionDocument) return json({ ok: true, created: false }, 200);
       const start = now();
       if (!Number.isFinite(start)) return json({ error: "Horloge serveur indisponible." }, 500);
       const trialStart = start;
@@ -90,7 +90,7 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
         ]
       }]);
       committed = true;
-      return json({ created: true, uid: merchant.uid, status: "trial" }, 201);
+      return json({ ok: true, created: true, uid: merchant.uid, status: "trial" }, 201);
     } catch (_) {
       return json({ error: "Création de l'essai impossible pour le moment." }, 500);
     } finally {
