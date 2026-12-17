@@ -1371,24 +1371,35 @@ function renderPaymentConfig(){
  const status=document.getElementById('paymentConfigStatus'),list=document.getElementById('paymentProviderList');
  if(!status||!list)return;
  list.replaceChildren();
- const data=comptivaPaymentConfig;
+ const data=comptivaPaymentConfig,currency=comptivaSelectedCurrency();
  if(!data){
   status.textContent='Coordonnées Mobile Money non chargées pour cet environnement. Actualise pour réessayer.';
   list.innerHTML='<div class="empty">Aucun numéro de paiement affiché. N’effectue aucun transfert.</div>';
   return;
  }
- status.textContent=data.providers.some(x=>x.configured)?'Coordonnées chargées depuis le service COMPTIVA '+(data.environment==='production'?'PRODUCTION':'TEST')+'. Vérifie le bénéficiaire avant tout transfert.':'Configuration reçue : aucun numéro réel n’est encore renseigné. Aucun paiement ne doit être envoyé.';
+ if(!currency){
+  status.textContent='Choisis d’abord GNF ou FCFA dans ton profil pour afficher les coordonnées adaptées.';
+ }else{
+  const configured=data.providers.filter(provider=>provider&&provider.accounts&&provider.accounts[currency]&&provider.accounts[currency].configured===true&&provider.accounts[currency].number&&provider.accounts[currency].beneficiaryName);
+  status.textContent=configured.length
+   ?'Coordonnées Mobile Money pour '+(currency==='XOF'?'FCFA (XOF)':'GNF')+' chargées depuis COMPTIVA '+(data.environment==='production'?'PRODUCTION':'TEST')+'. Vérifie le bénéficiaire avant tout transfert.'
+   :'Aucun numéro Mobile Money n’est configuré pour '+(currency==='XOF'?'FCFA (XOF)':'GNF')+'. N’effectue aucun transfert.';
+ }
  for(const provider of data.providers){
+  const account=currency&&provider.accounts?provider.accounts[currency]:null;
   const card=document.createElement('div');card.className='notice';card.style.marginTop='8px';
-  const heading=document.createElement('b');heading.textContent=provider.method;card.appendChild(heading);
-  const number=document.createElement('p');number.style.margin='8px 0 4px';number.style.fontWeight='700';number.textContent=provider.configured?provider.number:'Numéro non configuré';card.appendChild(number);
-  const beneficiary=document.createElement('small');beneficiary.textContent=provider.configured?'Bénéficiaire : '+provider.beneficiaryName:'Ce moyen de paiement sera disponible après configuration sécurisée.';card.appendChild(beneficiary);
+  const heading=document.createElement('b');heading.textContent=provider.method+' · '+(currency==='XOF'?'FCFA':currency==='GNF'?'GNF':'devise à choisir');card.appendChild(heading);
+  const number=document.createElement('p');number.style.margin='8px 0 4px';number.style.fontWeight='700';number.textContent=account&&account.configured?account.number:'Numéro non configuré pour cette devise';card.appendChild(number);
+  const beneficiary=document.createElement('small');beneficiary.textContent=account&&account.configured?'Bénéficiaire : '+account.beneficiaryName:'Ce moyen de paiement sera disponible après configuration du compte bénéficiaire correspondant à cette devise.';card.appendChild(beneficiary);
   list.appendChild(card);
  }
  const method=document.getElementById('manualMethod');
  const submitButton=document.getElementById('submitManualPaymentButton');
  const availability=document.getElementById('manualPaymentAvailability');
- const configuredProviders=data.providers.filter(x=>x&&x.configured===true&&typeof x.number==='string'&&x.number&&typeof x.beneficiaryName==='string'&&x.beneficiaryName);
+ const configuredProviders=data.providers.filter(provider=>{
+  const account=currency&&provider&&provider.accounts?provider.accounts[currency]:null;
+  return !!account&&account.configured===true&&typeof account.number==='string'&&account.number&&typeof account.beneficiaryName==='string'&&account.beneficiaryName;
+ });
  if(method){
   for(const option of method.options){
    if(option.value==='Orange Money'||option.value==='MTN MoMo'){
@@ -1398,10 +1409,12 @@ function renderPaymentConfig(){
   }
   if(method.selectedOptions[0]?.disabled)method.value='';
  }
- if(submitButton)submitButton.disabled=!configuredProviders.length;
- if(availability)availability.textContent=configuredProviders.length
-  ?'Un moyen de paiement est configuré. Sélectionne-le et saisis la référence réelle de la transaction.'
-  :'Envoi indisponible : aucun numéro Mobile Money n’est configuré. N’effectue aucun transfert et aucune demande.';
+ if(submitButton)submitButton.disabled=!currency||!configuredProviders.length;
+ if(availability)availability.textContent=!currency
+  ?'Choisis d’abord GNF ou FCFA dans ton profil.'
+  :configuredProviders.length
+   ?'Un moyen de paiement pour '+(currency==='XOF'?'FCFA':'GNF')+' est configuré. Sélectionne-le et saisis la référence réelle.'
+   :'Envoi indisponible : aucun numéro Mobile Money n’est configuré pour cette devise. N’effectue aucun transfert.';
 }
 async function loadPaymentConfig(){
  const status=document.getElementById('paymentConfigStatus');
@@ -1420,14 +1433,14 @@ async function loadPaymentConfig(){
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data||data.ok!==true||data.environment!==service.environment||!Array.isArray(data.prices)||data.prices.length!==2||!data.prices.some(x=>x&&x.currency==='GNF'&&x.amount===75000)||!data.prices.some(x=>x&&x.currency==='XOF'&&x.amount===5200)||data.durationDays!==30||data.manualVerificationRequired!==true||data.automaticActivation!==false||!Array.isArray(data.providers)||data.providers.length!==2)throw new Error('Configuration Mobile Money ou tarifs '+service.environment.toUpperCase()+' invalides (HTTP '+response.status+').');
   const expected=['orange_money','mtn_momo'];
-  if(expected.some(id=>!data.providers.some(p=>p&&p.id===id&&typeof p.configured==='boolean')))throw new Error('Liste des moyens de paiement incomplète.');
+  if(expected.some(id=>!data.providers.some(p=>p&&p.id===id&&p.accounts&&['GNF','XOF'].every(currency=>p.accounts[currency]&&typeof p.accounts[currency].configured==='boolean'))))throw new Error('Liste des moyens de paiement par devise incomplète.');
   comptivaPaymentConfig=data;renderPaymentConfig();
  }catch(error){
   comptivaPaymentConfig=null;renderPaymentConfig();
   status.textContent='Configuration Mobile Money indisponible dans l’environnement '+(service.environment==='production'?'PRODUCTION':'TEST')+'. Aucun numéro n’est affiché. ('+(error&&error.message?error.message:'connexion refusée')+')';
  }finally{comptivaPaymentConfigLoading=false}
 }
-function copyMerchantMessage(){const providers=Array.isArray(comptivaPaymentConfig?.providers)?comptivaPaymentConfig.providers:[];const details=providers.filter(x=>x&&x.configured&&x.number&&x.beneficiaryName).map(x=>x.method+' : '+x.number+' · Bénéficiaire : '+x.beneficiaryName);const tariff=subscriptionTariff();const price=tariff.amount===null?'Devise à choisir dans le profil':tariff.amount.toLocaleString('fr-FR')+' '+tariff.label;const msg='Bienvenue sur COMPTIVA, votre application de gestion commerciale.\n\nAbonnement : '+price+' pour 30 jours, après 14 jours d’essai gratuit.\n\n'+(details.length?'Coordonnées de paiement :\n'+details.join('\n'):'Aucun numéro Mobile Money n’est encore configuré. N’effectue aucun transfert tant que les coordonnées officielles ne sont pas affichées dans COMPTIVA.')+'\n\nUne demande envoyée dans COMPTIVA reste en attente de vérification. Elle ne confirme pas la réception d’argent et n’active pas automatiquement un abonnement. Ne communiquez jamais votre code PIN ni un code SMS.';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(msg).then(()=>alert('Informations copiées.')).catch(()=>alert(msg));}else{alert(msg)}}
+function copyMerchantMessage(){const providers=Array.isArray(comptivaPaymentConfig?.providers)?comptivaPaymentConfig.providers:[];const currency=comptivaSelectedCurrency(),details=providers.map(x=>{const account=currency&&x&&x.accounts?x.accounts[currency]:null;return account&&account.configured&&account.number&&account.beneficiaryName?x.method+' : '+account.number+' · Bénéficiaire : '+account.beneficiaryName:null}).filter(Boolean);const tariff=subscriptionTariff();const price=tariff.amount===null?'Devise à choisir dans le profil':tariff.amount.toLocaleString('fr-FR')+' '+tariff.label;const msg='Bienvenue sur COMPTIVA, votre application de gestion commerciale.\n\nAbonnement : '+price+' pour 30 jours, après 14 jours d’essai gratuit.\n\n'+(details.length?'Coordonnées de paiement :\n'+details.join('\n'):'Aucun numéro Mobile Money n’est encore configuré. N’effectue aucun transfert tant que les coordonnées officielles ne sont pas affichées dans COMPTIVA.')+'\n\nUne demande envoyée dans COMPTIVA reste en attente de vérification. Elle ne confirme pas la réception d’argent et n’active pas automatiquement un abonnement. Ne communiquez jamais votre code PIN ni un code SMS.';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(msg).then(()=>alert('Informations copiées.')).catch(()=>alert(msg));}else{alert(msg)}}
 function showPaymentInfo(){navigate('subscription');loadPaymentConfig()}
 async function submitManualPayment(){
  const businessInput=document.getElementById('manualBusiness'),phoneInput=document.getElementById('manualPhone'),referenceInput=document.getElementById('manualReference'),methodInput=document.getElementById('manualMethod');
@@ -1437,7 +1450,7 @@ async function submitManualPayment(){
  if(!krediCloudReady||krediLocalDirty){alert('Synchronisation requise : attends la confirmation de sauvegarde du profil et de sa devise dans Firebase avant d’envoyer ta demande de paiement.');return}
  const business=businessInput.value.trim(),phone=phoneInput.value.trim(),reference=referenceInput.value.trim(),method=methodInput.value;
  const configuredProvider=Array.isArray(comptivaPaymentConfig?.providers)
-  ?comptivaPaymentConfig.providers.find(provider=>provider&&provider.method===method&&provider.configured===true&&typeof provider.number==='string'&&provider.number&&typeof provider.beneficiaryName==='string'&&provider.beneficiaryName)
+  ?comptivaPaymentConfig.providers.find(provider=>{const account=provider&&provider.accounts?provider.accounts[comptivaSelectedCurrency()]:null;return provider&&provider.method===method&&account&&account.configured===true&&typeof account.number==='string'&&account.number&&typeof account.beneficiaryName==='string'&&account.beneficiaryName})
   :null;
  if(!configuredProvider){alert('Aucun moyen de paiement sélectionné n’est configuré. Aucune demande ne peut être envoyée.');return}
  if(!business||!reference){alert('Indique le nom de la boutique et la référence de transaction.');return}
