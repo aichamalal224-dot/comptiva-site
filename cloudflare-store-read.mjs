@@ -48,7 +48,6 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
     }
     const legacyPrice = positiveInt(p.salePrice) ? p.salePrice : null;
     if (!salePrices.GNF && legacyPrice) salePrices.GNF = legacyPrice;
-    if (!Object.keys(salePrices).length) return null;
     const currency = p.currency === undefined || p.currency === null || p.currency === "" ? "GNF" : p.currency;
     if (!["GNF", "XOF"].includes(currency)) return null;
     return {
