@@ -471,7 +471,7 @@ try {
     const debtPayments = snapshot.payments.filter(item => item.debtId === partialDebtId);
     assert(finalPayment.status === 201 && finalPayment.data.remainingAfter === 0 &&
       debtPayments.reduce((sum,item) => sum + item.amount,0) === 3500,
-      "Le paiement total ou le solde de dette n'est pas cohérent.");
+      "Règlement total incohérent : HTTP " + finalPayment.status + " ; réponse=" + JSON.stringify(finalPayment.data) + " ; paiements=" + JSON.stringify(debtPayments));
     return { partial: 1000, final: 2500, remaining: 0, replay: "idempotent" };
   });
 
