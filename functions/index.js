@@ -864,7 +864,17 @@ exports.cancelUnpaidStoreCreditSale = onCall({ region: REGION }, async function(
     const sale = saleSnap.data() || {};
     if (idemSnap.exists || movementSnap.exists || ledgerSnap.exists) {
       const prior = idemSnap.exists ? idemSnap.data() : {};
-      if (prior.signature === signature && sale.cancelledAt && movementSnap.exists && ledgerSnap.exists) {
+      const priorDebt = debtSnap.exists ? debtSnap.data() : {};
+      const priorMovement = movementSnap.exists ? movementSnap.data() : {};
+      const priorLedger = ledgerSnap.exists ? ledgerSnap.data() : {};
+      if (prior.signature === signature && sale.cancelledAt && debtSnap.exists && movementSnap.exists && ledgerSnap.exists) {
+        const historyMatches = sale.cancellationId === 'sale_cancel_' + saleId &&
+          priorDebt.status === 'cancelled' && priorDebt.cancellationId === 'sale_cancel_' + saleId &&
+          priorMovement.movementType === 'sale_cancellation' && priorMovement.operationId === saleId &&
+          priorMovement.quantityDelta === sale.quantity && priorLedger.operationType === 'sale_cancellation' &&
+          priorLedger.operationId === saleId && priorLedger.direction === 'reversal' &&
+          priorLedger.amount === sale.creditAmount;
+        if (!historyMatches) fail('data-loss', 'Annulation référencée mais historique financier ou stock incohérent. Vérification requise.');
         response = { ok: true, saleId, alreadyApplied: true };
         return;
       }
