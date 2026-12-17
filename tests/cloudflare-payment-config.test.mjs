@@ -27,7 +27,24 @@ test("payment config exposes only configured public beneficiary details in TEST"
   assert.equal(body.automaticActivation, false);
   assert.deepEqual(body.providers.map(p => p.configured), [true, true]);
   assert.equal(body.providers[0].number, "+224 620 00 00 00");
+  assert.equal(body.providers[0].accounts.GNF.configured, true);
+  assert.equal(body.providers[0].accounts.XOF.configured, false);
   assert.equal(JSON.stringify(body).includes("must-never-be-returned"), false);
+});
+
+test("XOF beneficiary accounts are configured independently from GNF accounts", async () => {
+  const response = await createComptivaPaymentConfigHandler()(request(), {
+    ...env,
+    COMPTIVA_ORANGE_MONEY_NUMBER: "+224 620 00 00 00",
+    COMPTIVA_ORANGE_MONEY_NAME: "COMPTIVA GNF",
+    COMPTIVA_ORANGE_MONEY_XOF_NUMBER: "+221 77 000 00 00",
+    COMPTIVA_ORANGE_MONEY_XOF_NAME: "COMPTIVA XOF"
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.providers[0].accounts.GNF.number, "+224 620 00 00 00");
+  assert.equal(body.providers[0].accounts.XOF.number, "+221 77 000 00 00");
+  assert.equal(body.providers[0].accounts.XOF.beneficiaryName, "COMPTIVA XOF");
 });
 
 test("missing beneficiary numbers stay disabled and are never invented", async () => {
