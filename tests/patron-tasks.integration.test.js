@@ -2074,6 +2074,21 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal((await callable('recordStoreCustomerReturn')(payload)).data.alreadyApplied, true);
     assert.equal((await productRef.get()).data().quantity, 6);
 
+    const mobileSaleRef = store.collection('sales').doc('customer-return-mobile-sale');
+    await mobileSaleRef.set({ id: mobileSaleRef.id, organizationId: orgId, storeId: 'store-a',
+      productId: productRef.id, productName: 'Savon', quantity: 1, unitPrice: 1000,
+      total: 1000, paidAmount: 1000, creditAmount: 0, currency: 'XOF',
+      clientId: 'customer-return-client-003', cancelledAt: null });
+    const mobilePayload = { orgId, storeId: 'store-a', saleId: mobileSaleRef.id,
+      returnId: 'customer-return-mobile-001', idempotencyKey: 'customer-return-mobile-key-001',
+      quantity: 1, method: 'Mobile Money', reason: 'Remboursement Mobile Money' };
+    const mobileResult = await callable('recordStoreCustomerReturn')(mobilePayload);
+    assert.equal(mobileResult.data.refundAmount, 1000);
+    const mobileLedger = (await adminDb.doc('organizations/'+orgId+'/financialLedger/customer_return_'+mobilePayload.returnId).get()).data();
+    assert.equal(mobileLedger.direction, 'outflow');
+    assert.equal(mobileLedger.method, 'Mobile Money');
+    assert.equal((await productRef.get()).data().quantity, 7);
+
     const partialSaleRef = store.collection('sales').doc('customer-return-partial-sale');
     await partialSaleRef.set({ id: partialSaleRef.id, organizationId: orgId, storeId: 'store-a',
       productId: productRef.id, productName: 'Savon', quantity: 2, unitPrice: 1000,
@@ -2091,7 +2106,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     }), error => error.code === 'functions/invalid-argument');
 
     await Promise.all([
-      saleRef.delete(), partialSaleRef.delete(), productRef.delete(), creditRef.delete(),
+      saleRef.delete(), mobileSaleRef.delete(), partialSaleRef.delete(), productRef.delete(), creditRef.delete(),
+      store.collection('customerReturns').doc(mobilePayload.returnId).delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/customer_return_'+mobilePayload.returnId).delete(),
+      adminDb.doc('organizations/'+orgId+'/financialLedger/customer_return_'+mobilePayload.returnId).delete(),
+      adminDb.doc('organizations/'+orgId+'/customerReturnIdempotency/'+mobilePayload.idempotencyKey).delete(),
       store.collection('customerReturns').doc(payload.returnId).delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/customer_return_'+payload.returnId).delete(),
       ledgerRef.delete(),
