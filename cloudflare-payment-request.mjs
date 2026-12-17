@@ -102,6 +102,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     }
 
     // Subscription currency follows the merchant's saved profile, never a client-supplied country or amount.
+    // GNF is 75,000 per 30 days; XOF is 5,200 FCFA per 30 days.
     // Legacy profiles without a currency remain GNF.
     let merchantData;
     try {
