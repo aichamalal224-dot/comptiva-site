@@ -4,6 +4,7 @@ import { createComptivaPaymentRequestHandler } from "../cloudflare-payment-reque
 
 const env = { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" };
 const configuredEnv = { ...env, COMPTIVA_ORANGE_MONEY_NUMBER: "+224620000000", COMPTIVA_ORANGE_MONEY_NAME: "COMPTIVA TEST", COMPTIVA_MTN_MONEY_NUMBER: "+224660000000", COMPTIVA_MTN_MONEY_NAME: "COMPTIVA TEST" };
+const configuredXofEnv = { ...configuredEnv, COMPTIVA_ORANGE_MONEY_XOF_NUMBER: "+221770000000", COMPTIVA_ORANGE_MONEY_XOF_NAME: "COMPTIVA XOF" };
 const principal = { uid: "merchant-1", claims: { sub: "merchant-1", email: "merchant@example.test" } };
 function request(body) {
   return new Request("https://worker.test/api/payments/request", {
@@ -75,11 +76,29 @@ test("subscription payment amount and currency are derived from the merchant's s
   });
   const response = await handler(request({
     business: "Commerce zone FCFA", reference: "XOF-REF", method: "Orange Money"
-  }), configuredEnv);
+  }), configuredXofEnv);
   assert.equal(response.status, 201);
   assert.equal(committed[0].fields.amount.integerValue, "5200");
   assert.equal(committed[0].fields.currency.stringValue, "XOF");
   assert.match(committed[2].fields.message.stringValue, /5\s?200 FCFA/);
+});
+
+test("XOF payment request is refused when only a GNF beneficiary is configured", async () => {
+  let commits = 0;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: { profile: { currency: "XOF" } } }),
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async () => { commits++; },
+    sha256: async () => "h".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Commerce FCFA", reference: "XOF-NO-ACCOUNT", method: "Orange Money"
+  }), configuredEnv);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /non configuré pour la devise FCFA/);
+  assert.equal(commits, 0);
 });
 
 test("repeated payment reference returns the existing request without a second create", async () => {
