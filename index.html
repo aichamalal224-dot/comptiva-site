@@ -688,6 +688,18 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           <button class="primary" type="button" id="multiStoreCustomerReturnButton" onclick="comptivaRecordCustomerReturn()">Enregistrer le retour client</button>
           <p id="multiStoreCustomerReturnStatus" role="status" aria-live="polite"></p>
         </div>
+        <div class="card" style="margin-top:14px" id="multiStoreCustomerCreditApplyCard">
+          <h3>Utiliser un avoir client</h3>
+          <p class="footer">L’avoir doit appartenir au même client, au même magasin et à la même devise que la dette. Le serveur recalcule le solde disponible avant toute utilisation.</p>
+          <div class="formgrid">
+            <div class="field"><label for="multiStoreCustomerCreditStore">Magasin</label><select id="multiStoreCustomerCreditStore"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreCustomerCreditDebt">Référence de dette</label><input id="multiStoreCustomerCreditDebt" maxlength="128" placeholder="ID de la dette"></div>
+            <div class="field"><label for="multiStoreCustomerCreditId">Référence de l’avoir</label><input id="multiStoreCustomerCreditId" maxlength="128" placeholder="ID de l’avoir"></div>
+            <div class="field"><label for="multiStoreCustomerCreditAmount">Montant à utiliser</label><input id="multiStoreCustomerCreditAmount" type="number" min="1" step="1"></div>
+          </div>
+          <button class="primary" type="button" id="multiStoreCustomerCreditApplyButton" onclick="comptivaApplyCustomerCredit()">Utiliser l’avoir sur la dette</button>
+          <p id="multiStoreCustomerCreditApplyStatus" role="status" aria-live="polite"></p>
+        </div>
         <div class="card" style="margin-top:14px"><h3>Attribuer une commande à un vendeur</h3><div class="field"><label for="multiStoreTaskTitle">Tâche à réaliser</label><input id="multiStoreTaskTitle" maxlength="120" placeholder="Ex. Préparer la commande client"></div><div class="field"><label for="multiStoreTaskDescription">Consignes</label><textarea id="multiStoreTaskDescription" maxlength="2000" rows="2" placeholder="Détails utiles pour le vendeur"></textarea></div><div class="formgrid"><div class="field"><label for="multiStoreTaskStore">Magasin</label><select id="multiStoreTaskStore"><option value="">Choisir un magasin</option></select></div><div class="field"><label for="multiStoreTaskSeller">Vendeur</label><select id="multiStoreTaskSeller"><option value="">Choisir un vendeur actif</option></select></div></div><div class="formactions"><button class="primary" type="button" onclick="comptivaCreatePatronTask()">Attribuer la commande</button></div></div>
       </div>
       <div id="multiStoreSellerPanel" class="hidden">
