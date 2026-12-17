@@ -12,7 +12,7 @@ window.comptivaFinancialOutboxReady = Promise.resolve().then(() => {
           method: "POST",
           body: operation
         });
-        return { status: result && result.alreadyApplied ? 200 : 201 };
+        return { status: result && result.alreadyApplied ? 200 : 201, result };
       } catch (error) {
         if (Number.isInteger(error && error.status)) return { status: error.status };
         throw error;
