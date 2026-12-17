@@ -14,6 +14,7 @@ on:
       - test/gnf-xof-merchant-interface
     paths:
       - 'multi-currency-model.js'
+      - 'multi-store-app.js'
       - 'tests/multi-currency-model.test.js'
       - '.github/workflows/test-currency-model.yml'
 
