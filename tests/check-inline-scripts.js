@@ -189,6 +189,18 @@ const partialLedger = debtLedgerContext.checkDebtLedger(ledgerDebt);
 if (!partialLedger.valid || partialLedger.paid !== 300 || partialLedger.remaining !== 700) {
   throw new Error('A valid partial repayment must produce the exact paid and remaining balances.');
 }
+const xofLedgerDebt = { id: 'D-XOF', amount: 12000, currency: 'XOF', date: '2026-01-01' };
+debtLedgerContext.db = { debts: [xofLedgerDebt], payments: [
+  { id: 'PAY-XOF', debtId: 'D-XOF', amount: 5000, currency: 'XOF', date: '2026-01-02', method: 'Espèces' }
+] };
+const validXofLedger = debtLedgerContext.checkDebtLedger(xofLedgerDebt);
+if (!validXofLedger.valid || validXofLedger.remaining !== 7000) {
+  throw new Error('A valid XOF repayment must remain in FCFA and calculate the correct balance.');
+}
+debtLedgerContext.db.payments[0].currency = 'GNF';
+if (debtLedgerContext.checkDebtLedger(xofLedgerDebt).valid) {
+  throw new Error('A GNF repayment must never be applied to an XOF debt.');
+}
 debtLedgerContext.db.payments.push({ id: 'PAY-2', debtId: 'D-LEDGER', amount: 701, date: todayForLedger, method: 'Orange Money' });
 if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
   throw new Error('Repayments exceeding the original debt must invalidate the ledger.');
