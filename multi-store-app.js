@@ -502,7 +502,7 @@
     const node=$('multiStoreSellerSalesTotal');
     if(!node)return;
     if(!product||!Number.isFinite(qty)||qty<=0){node.textContent='Sélectionnez un article et une quantité valide.';return;}
-    node.textContent='Prix unitaire : '+Number(product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · Total : '+Math.round(qty*product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
+    node.textContent='Prix unitaire : '+Number(product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · Total : '+Math.round(qty*product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
   };
   window.comptivaRecordStoreSale = async function(){
     const button=$('multiStoreSellerSaleButton'),statusNode=$('multiStoreSellerSalesStatus');
@@ -552,7 +552,7 @@
     const qty=Number($('multiStoreOwnerSalesQuantity')?.value||0),node=$('multiStoreOwnerSalesTotal');
     if(!node)return;
     if(!product||!Number.isFinite(qty)||qty<=0){node.textContent='Sélectionnez un article et une quantité valide.';return;}
-    node.textContent='Prix unitaire : '+Number(product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · Total : '+Math.round(qty*product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit() · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
+    node.textContent='Prix unitaire : '+Number(product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · Total : '+Math.round(qty*product.salePrice).toLocaleString('fr-FR')+' '+currencyUnit()+' · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
   };
   window.comptivaRecordPatronSale=async function(){
     const button=$('multiStoreOwnerSaleButton'),statusNode=$('multiStoreOwnerSalesStatus');
