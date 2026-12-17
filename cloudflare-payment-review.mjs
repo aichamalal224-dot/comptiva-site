@@ -88,6 +88,13 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
       const requestDocument = await getDocument(env, requestPath, transaction);
       const current = fields(requestDocument);
       if (!current) return json({ error: "Demande de paiement introuvable." }, 404);
+      if (!safeId(current.merchantUid)) return json({ error: "Compte commerçant associé invalide." }, 409);
+      const billingLockPath = "merchantBillingLocks/" + current.merchantUid;
+      const billingLockDocument = await getDocument(env, billingLockPath, transaction);
+      const billingLock = fields(billingLockDocument);
+      if (billingLockDocument && (!billingLock || billingLock.requestId !== requestId)) {
+        return json({ error: "Le verrou de facturation ne correspond pas à cette demande." }, 409);
+      }
       if (!["pending_manual_verification", "awaiting_provider_confirmation"].includes(current.status)) {
         return json({ error: "Cette demande a déjà été traitée." }, 409);
       }
@@ -182,6 +189,14 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         updateMask: requestMask,
         transforms: requestTransforms
       });
+      if (decision === "confirm_manual" || decision === "reject") {
+        if (billingLockDocument) writes.push({ type: "delete", path: billingLockPath });
+      } else if (billingLockDocument) {
+        writes.push({ type: "update", path: billingLockPath,
+          fields: { status: stringValue("awaiting_provider_confirmation") },
+          updateMask: ["status"],
+          transforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }] });
+      }
       writes.push({
         type: "create",
         path: "creatorAuditLog/" + auditId,
