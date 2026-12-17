@@ -2035,4 +2035,68 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     ]);
   });
 
+
+  it('records customer returns transactionally and caps refunds at amounts actually paid', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    await store.set({ name: 'Boutique A', status: 'active', currencyMode: 'GNF_AND_XOF' }, { merge: true });
+    const productRef = store.collection('products').doc('customer-return-product');
+    const saleRef = store.collection('sales').doc('customer-return-sale-001');
+    await productRef.set({ organizationId: orgId, storeId: 'store-a', productId: productRef.id,
+      name: 'Savon', quantity: 5, salePrice: 1000 });
+    await saleRef.set({ id: saleRef.id, organizationId: orgId, storeId: 'store-a',
+      productId: productRef.id, productName: 'Savon', quantity: 2, unitPrice: 1000,
+      total: 2000, paidAmount: 2000, creditAmount: 0, currency: 'XOF',
+      clientId: 'customer-return-client-001', clientName: 'Client test', cancelledAt: null });
+    await login(ownerUid);
+
+    const list = await callable('getStoreCustomerReturnableSales')({ orgId, storeId: 'store-a' });
+    assert.equal(list.data.sales.some(s => s.saleId === saleRef.id && s.remainingQuantity === 2), true);
+
+    const payload = { orgId, storeId: 'store-a', saleId: saleRef.id,
+      returnId: 'customer-return-operation-001', idempotencyKey: 'customer-return-key-001',
+      quantity: 1, method: 'Avoir client', reason: 'Article retourné par le client' };
+    const first = await callable('recordStoreCustomerReturn')(payload);
+    assert.equal(first.data.ok, true);
+    assert.equal(first.data.refundAmount, 1000);
+    assert.equal(first.data.currency, 'XOF');
+    assert.equal((await productRef.get()).data().quantity, 6);
+    assert.equal((await saleRef.get()).data().returnedQuantity, 1);
+    const creditRef = store.collection('customerCredits').doc('return_'+payload.returnId);
+    const credit = (await creditRef.get()).data();
+    assert.equal(credit.type, 'issued');
+    assert.equal(credit.amount, 1000);
+    assert.equal(credit.clientId, 'customer-return-client-001');
+    const ledgerRef = adminDb.doc('organizations/'+orgId+'/financialLedger/customer_return_'+payload.returnId);
+    const ledger = (await ledgerRef.get()).data();
+    assert.equal(ledger.operationType, 'customer_return_credit');
+    assert.equal(ledger.direction, 'non_cash');
+    assert.equal(ledger.amount, 1000);
+    assert.equal((await callable('recordStoreCustomerReturn')(payload)).data.alreadyApplied, true);
+    assert.equal((await productRef.get()).data().quantity, 6);
+
+    const partialSaleRef = store.collection('sales').doc('customer-return-partial-sale');
+    await partialSaleRef.set({ id: partialSaleRef.id, organizationId: orgId, storeId: 'store-a',
+      productId: productRef.id, productName: 'Savon', quantity: 2, unitPrice: 1000,
+      total: 2000, paidAmount: 500, creditAmount: 1500, currency: 'XOF',
+      clientId: 'customer-return-client-002', cancelledAt: null });
+    await assert.rejects(callable('recordStoreCustomerReturn')({
+      orgId, storeId: 'store-a', saleId: partialSaleRef.id,
+      returnId: 'customer-return-overpaid-001', idempotencyKey: 'customer-return-overpaid-key-001',
+      quantity: 1, method: 'Espèces', reason: 'Test plafond encaissement'
+    }), error => error.code === 'functions/failed-precondition');
+    assert.equal((await productRef.get()).data().quantity, 6);
+    await assert.rejects(callable('recordStoreCustomerReturn')({
+      ...payload, returnId: 'customer-return-invalid-method',
+      idempotencyKey: 'customer-return-invalid-method-key', method: 'Crédit fournisseur'
+    }), error => error.code === 'functions/invalid-argument');
+
+    await Promise.all([
+      saleRef.delete(), partialSaleRef.delete(), productRef.delete(), creditRef.delete(),
+      store.collection('customerReturns').doc(payload.returnId).delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/customer_return_'+payload.returnId).delete(),
+      ledgerRef.delete(),
+      adminDb.doc('organizations/'+orgId+'/customerReturnIdempotency/'+payload.idempotencyKey).delete()
+    ]);
+  });
+
 });
