@@ -387,3 +387,25 @@ void (async () => {
   console.error(error);
   process.exitCode = 1;
 });
+
+
+/* TEST financial purchase/expense writes must pass through the durable outbox. */
+if (!html.includes('<script type="module" src="comptiva-financial-outbox-bridge.js"></script>') ||
+    !html.includes('async function saveForm(e)') ||
+    !html.includes('financialOperationForOutbox={operationId:purchaseRecord.id,type:\'purchase\',record:purchaseRecord}') ||
+    !html.includes('financialOperationForOutbox={operationId:expenseRecord.id,type:\'expense\',record:expenseRecord}') ||
+    !html.includes('const useFinancialOutbox=!!(financialOperationForOutbox') ||
+    !html.includes('await window.comptivaFinancialOutboxReady') ||
+    !html.includes('outbox.enqueue(krediUser.uid,financialOperationForOutbox)') ||
+    !html.includes('outbox.flush(krediUser.uid)')) {
+  throw new Error('TEST purchase and expense forms must enqueue and replay through the durable server-confirmed financial outbox.');
+}
+if (!html.includes('function krediFinancialOutboxBlocksCloudSync()') ||
+    !html.includes('krediFinancialOutboxBlocksCloudSync()') ||
+    !html.includes('comptivaFlushFinancialOutbox(activeUser.uid)') ||
+    !html.includes('comptivaFlushFinancialOutbox(krediUser.uid)')) {
+  throw new Error('Legacy Firestore snapshot sync must remain blocked while financial entries await server acknowledgement and resume on login/reconnect.');
+}
+if (!html.includes('error.status=response.status;throw error;')) {
+  throw new Error('Worker HTTP rejections must retain their status so financial outbox entries are not misclassified as network failures.');
+}
