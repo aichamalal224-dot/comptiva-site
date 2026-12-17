@@ -1440,6 +1440,117 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
   return {ok:true};
 });
 
+
+// Utilisation serveur d'un avoir client : le solde est recalculé depuis les
+// pièces émises et consommées, puis dette, paiement, avoir et journal sont
+// modifiés dans une transaction unique.
+exports.applyStoreCustomerCreditToDebt = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, debtId, creditId, paymentId, idempotencyKey, amount } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(debtId) || !safeId(creditId) ||
+      !safeId(paymentId) || !safeId(idempotencyKey) || !positiveInt(amount)) {
+    fail('invalid-argument', 'Références ou montant d’utilisation de l’avoir invalides.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'payments:create');
+  const debtRef = actor.storeRef.collection('debts').doc(debtId);
+  const paymentRef = actor.storeRef.collection('payments').doc(paymentId);
+  const creditRef = actor.storeRef.collection('customerCredits').doc(creditId);
+  const appliedRef = actor.storeRef.collection('customerCredits').doc('applied_' + paymentId);
+  const creditsQuery = actor.storeRef.collection('customerCredits').where('clientId', '==', request.data.clientId || '');
+  const idemRef = actor.orgRef.collection('customerCreditApplicationIdempotency').doc(idempotencyKey);
+  const ledgerRef = actor.orgRef.collection('financialLedger').doc('customer_credit_applied_' + paymentId);
+  await db.runTransaction(async tx => {
+    const [debtSnap, creditSnap, paymentSnap, appliedSnap, idemSnap, creditsSnap, ledgerSnap] = await Promise.all([
+      tx.get(debtRef), tx.get(creditRef), tx.get(paymentRef), tx.get(appliedRef),
+      tx.get(idemRef), tx.get(creditsQuery), tx.get(ledgerRef)
+    ]);
+    if (!debtSnap.exists || !creditSnap.exists) fail('not-found', 'Dette ou avoir introuvable.');
+    const debt = debtSnap.data() || {}, selected = creditSnap.data() || {};
+    if (debt.organizationId !== orgId || debt.storeId !== storeId || !safeId(debt.clientId) ||
+        selected.organizationId !== orgId || selected.storeId !== storeId ||
+        selected.type !== 'issued' || selected.clientId !== debt.clientId ||
+        !positiveInt(selected.amount) || (selected.currency || 'GNF') !== (debt.currency || 'GNF')) {
+      fail('failed-precondition', 'Cet avoir ne correspond pas au client, au magasin ou à la devise de la dette.');
+    }
+    const signature = JSON.stringify({ orgId, storeId, debtId, creditId, paymentId, idempotencyKey, amount });
+    if (paymentSnap.exists || appliedSnap.exists || idemSnap.exists || ledgerSnap.exists) {
+      const prior = paymentSnap.exists ? paymentSnap.data() : {};
+      const applied = appliedSnap.exists ? appliedSnap.data() : {};
+      const idem = idemSnap.exists ? idemSnap.data() : {};
+      const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
+      if (prior.status !== 'posted' || prior.method !== 'Avoir client' ||
+          prior.debtId !== debtId || prior.amount !== amount ||
+          applied.type !== 'applied' || applied.sourceCreditId !== creditId ||
+          applied.paymentId !== paymentId || applied.amount !== amount ||
+          idem.signature !== signature || ledger.operationType !== 'customer_credit_applied' ||
+          ledger.direction !== 'non_cash' || ledger.amount !== amount || ledger.method !== 'Avoir client') {
+        fail('data-loss', 'Utilisation d’avoir référencée mais historique incomplet ou incohérent.');
+      }
+      return;
+    }
+    if (debt.clientId !== selected.clientId || !positiveInt(debt.amount)) {
+      fail('failed-precondition', 'Dette client invalide.');
+    }
+    let issued = 0, consumed = 0;
+    for (const doc of creditsSnap.docs) {
+      const item = doc.data() || {};
+      if (item.organizationId !== orgId || item.storeId !== storeId ||
+          item.clientId !== debt.clientId || !positiveInt(item.amount) ||
+          (item.currency || 'GNF') !== (debt.currency || 'GNF') ||
+          !['issued', 'applied'].includes(item.type)) {
+        fail('failed-precondition', 'Historique des avoirs client incohérent.');
+      }
+      if (item.type === 'issued') issued += item.amount;
+      else consumed += item.amount;
+      if (!Number.isSafeInteger(issued) || !Number.isSafeInteger(consumed) || consumed > issued) {
+        fail('failed-precondition', 'Solde des avoirs client incohérent.');
+      }
+    }
+    const selectedAvailable = creditsSnap.docs.reduce((balance, doc) => {
+      const item = doc.data() || {};
+      if (item.type === 'issued' && doc.id === creditId) return balance + item.amount;
+      if (item.type === 'applied' && item.sourceCreditId === creditId) return balance - item.amount;
+      return balance;
+    }, 0);
+    if (selectedAvailable < amount || issued - consumed < amount) {
+      fail('failed-precondition', 'Le montant dépasse le solde disponible de cet avoir.');
+    }
+    const paymentHistory = await tx.get(actor.storeRef.collection('payments').where('debtId', '==', debtId));
+    let paid = 0;
+    for (const doc of paymentHistory.docs) {
+      const item = doc.data() || {};
+      if (item.organizationId !== orgId || item.storeId !== storeId || item.debtId !== debtId ||
+          !positiveInt(item.amount) || item.status === 'reversed') {
+        fail('failed-precondition', 'Historique des règlements de dette incohérent.');
+      }
+      paid += item.amount;
+      if (!Number.isSafeInteger(paid) || paid > debt.amount) fail('failed-precondition', 'Les règlements dépassent la dette.');
+    }
+    if ((debt.paidAmount !== undefined && debt.paidAmount !== paid) ||
+        (debt.remaining !== undefined && debt.remaining !== debt.amount - paid) ||
+        amount > debt.amount - paid) {
+      fail('failed-precondition', 'Le solde de la dette ne permet pas cette utilisation d’avoir.');
+    }
+    tx.create(paymentRef, { id: paymentId, organizationId: orgId, storeId, debtId,
+      clientId: debt.clientId, amount, method: 'Avoir client', status: 'posted',
+      idempotencyKey, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(appliedRef, { id: appliedRef.id, organizationId: orgId, storeId,
+      clientId: debt.clientId, type: 'applied', amount, currency: debt.currency || 'GNF',
+      sourceCreditId: creditId, debtId, paymentId, createdBy: actor.uid,
+      date: new Date().toISOString().slice(0, 10), createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { signature, paymentId, creditId, debtId, createdAt: FieldValue.serverTimestamp() });
+    tx.create(ledgerRef, { id: ledgerRef.id, organizationId: orgId, storeId,
+      operationType: 'customer_credit_applied', operationId: paymentId,
+      direction: 'non_cash', amount, currency: debt.currency || 'GNF',
+      method: 'Avoir client', debtId, clientId: debt.clientId,
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    const paidAfter = paid + amount, remainingAfter = debt.amount - paidAfter;
+    tx.update(debtRef, { paidAmount: paidAfter, remaining: remainingAfter,
+      status: remainingAfter === 0 ? 'paid' : 'partially_paid',
+      updatedAt: FieldValue.serverTimestamp() });
+  });
+  return { ok: true, paymentId, amount, method: 'Avoir client' };
+});
+
 exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId, debtStoreId=storeId, debtId, paymentId, idempotencyKey, amount, method } = request.data || {};
   if(!safeId(debtId)||!safeId(paymentId)||!safeId(idempotencyKey)||!safeId(storeId)||!safeId(debtStoreId)||!positiveInt(amount) ||
