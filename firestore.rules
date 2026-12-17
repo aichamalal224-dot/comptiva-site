@@ -324,7 +324,7 @@ service cloud.firestore {
       allow get: if signedIn()
         && (request.auth.uid == merchantUid || isCreator());
 
-      // Les essais sont créés exclusivement par la callable serveur startMerchantTrial.
+      // Les essais sont créés exclusivement par le service serveur sécurisé start-trial.
       // Aucun client ne choisit ses propres dates ni ne crée directement son abonnement.
       allow create: if false;
 
