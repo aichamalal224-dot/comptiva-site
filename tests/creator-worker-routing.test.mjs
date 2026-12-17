@@ -45,7 +45,7 @@ test('Creator manual payment review uses the correct Worker and requires a writt
 });
 
 test('Creator pending subscription count excludes only unexpired trials', () => {
-  const match = html.match(/const isTrialCurrent=item=>\{([\s\S]*?)\n   \};/);
+  const match = html.match(/const isTrialCurrent=item=>\{([\s\S]*?)\n\s*\};/);
   assert.ok(match, 'La fonction réelle isTrialCurrent doit être présente.');
   const now = new Date('2026-12-17T12:00:00.000Z');
   const paidEndDate = value => {
