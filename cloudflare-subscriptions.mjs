@@ -79,20 +79,13 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
       const existingSubscription = decode(subscriptionDocument);
       if (existingSubscription) {
         // Never restart, extend or replace an existing trial/subscription.
-        if (!directory) {
-          await commit(env, transaction, [{
-            type: "create",
-            path: "merchantDirectory/" + uid,
-            fields: { uid: s(uid), email: s(email), displayName: s(displayName) },
-            transforms: [
-              { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
-              { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
-            ]
-          }]);
-          committed = true;
-        }
-        return json({ created: false, uid, status: existingSubscription.status || "existing" }, 200);
+        return directory
+          ? json({ created: false, uid, status: existingSubscription.status || "existing" }, 200)
+          : json({ error: "Dossier d'abonnement incohérent. Assistance COMPTIVA requise." }, 409);
       }
+      // A pre-existing merchant directory without a subscription is not a new signup.
+      // Refuse to grant a late trial to an old account.
+      if (directory) return json({ error: "Ce compte commerçant est déjà initialisé ; aucun nouvel essai ne peut être accordé." }, 409);
       const start = now();
       if (!Number.isFinite(start)) return json({ error: "Horloge serveur indisponible." }, 500);
       const trialEnd = start + TRIAL_MS;
