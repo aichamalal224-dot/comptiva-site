@@ -201,6 +201,27 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(otherDb, 'users/merchant-a/comptivaData/main')));
     await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'users/merchant-a/comptivaData/main')));
   });
+  it('closes legacy main-document client writes only after the server migration marker is completed', async () => {
+    const uid = 'merchant-legacy-cutover';
+    const ownDb = testEnv.authenticatedContext(uid).firestore();
+    const legacyRef = doc(ownDb, 'users/' + uid + '/comptivaData/main');
+    await seedSubscription(uid);
+    await assertSucceeds(setDoc(legacyRef, { db: { clients: [], sales: [], debts: [] } }));
+    await assertSucceeds(getDoc(legacyRef));
+
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'merchantSubscriptions/' + uid), {
+        legacyMigrationStatus: 'completed'
+      });
+    });
+
+    await assertSucceeds(getDoc(legacyRef));
+    await assertFails(setDoc(legacyRef, { db: { clients: [{ id: 'local-bypass' }], sales: [], debts: [] } }));
+    await assertFails(updateDoc(legacyRef, { db: { clients: [], sales: [], debts: [] } }));
+    await assertFails(deleteDoc(legacyRef));
+    await assertSucceeds(setDoc(doc(ownDb, 'users/' + uid + '/preferences/ui'), { theme: 'blue' }));
+  });
+
   it('limits notification reads to the recipient and forbids all client notification writes', async () => {
     const ownDb = testEnv.authenticatedContext('merchant-notify-a').firestore();
     const otherDb = testEnv.authenticatedContext('merchant-notify-b').firestore();
