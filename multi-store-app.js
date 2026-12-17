@@ -435,6 +435,9 @@
     if(node)node.textContent='Migration en cours : copie sécurisée du prochain lot…';
     try{
       const result=await callComptivaBusinessEndpoint('/api/migration/run',{orgId:organization.id,storeId:target.id,confirm:true});
+      if(result.status==='completed'&&typeof window.krediLoadMerchantSubscription==='function'){
+        await window.krediLoadMerchantSubscription();
+      }
       if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
       if(node)node.textContent=result.status==='completed'
         ?'Migration terminée : '+result.migrated+' ligne(s) copiée(s). Les données historiques d’origine sont conservées.'
