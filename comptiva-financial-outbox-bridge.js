@@ -4,7 +4,7 @@ window.comptivaFinancialOutboxReady = Promise.resolve().then(() => {
   if (!window.localStorage || typeof window.comptivaWorkerRequest !== "function") {
     throw new Error("FILE_FINANCIERE_INDISPONIBLE");
   }
-  return createFinancialOutbox({
+  const outbox = createFinancialOutbox({
     storage: window.localStorage,
     send: async operation => {
       try {
@@ -19,4 +19,6 @@ window.comptivaFinancialOutboxReady = Promise.resolve().then(() => {
       }
     }
   });
+  window.comptivaFinancialOutbox = outbox;
+  return outbox;
 });
