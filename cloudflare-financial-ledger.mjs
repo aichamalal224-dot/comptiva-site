@@ -47,6 +47,65 @@ function applyToSnapshot(type, record, current, nowIso) {
       !Array.isArray(current.expenses) || !Array.isArray(current.sales) ||
       !Array.isArray(current.debts) || !Array.isArray(current.payments)) return { error:"snapshot-invalid" };
   const next = structuredClone(current);
+  next.saleReturns = Array.isArray(next.saleReturns) ? next.saleReturns : [];
+  next.supplierReturns = Array.isArray(next.supplierReturns) ? next.supplierReturns : [];
+  next.customerCredits = Array.isArray(next.customerCredits) ? next.customerCredits : [];
+  if (type === "saleReturn") {
+    const matches = next.sales.filter(item => item && item.id === record.saleId);
+    if (matches.length !== 1) return { error:"sale-not-unique" };
+    const sale = matches[0];
+    if (sale.cancelledAt || sale.saleType !== "paid" ||
+        !Number.isSafeInteger(Number(sale.unitPrice)) || sale.unitPrice <= 0 ||
+        !qtyOk(sale.quantity) || sale.quantity <= 0 || !Number.isSafeInteger(Number(sale.total)) ||
+        Number(sale.total) !== Number(sale.unitPrice) * Number(sale.quantity))
+      return { error:"sale-not-returnable" };
+    const prior = next.saleReturns.filter(item => item && item.saleId === record.saleId);
+    const alreadyReturned = prior.reduce((sum,item) => sum + Number(item.quantity),0);
+    const remaining = Math.round(Number(sale.quantity)*100)-Math.round(alreadyReturned*100);
+    const requested = Math.round(Number(record.quantity)*100);
+    if (!Number.isSafeInteger(requested) || requested <= 0 || requested > remaining)
+      return { error:"return-quantity-exceeded" };
+    const amount = Number(sale.unitPrice) * Number(record.quantity);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
+    let stockRestored = false;
+    if (record.restock) {
+      if (!sale.stockProductId) return { error:"sale-stock-untracked" };
+      const products = next.products.filter(item => item && item.id === sale.stockProductId);
+      if (products.length !== 1 || !qtyOk(products[0].quantity)) return { error:"stock-not-verifiable" };
+      const units = Math.round(products[0].quantity*100)+requested;
+      if (!Number.isSafeInteger(units)) return { error:"stock-overflow" };
+      products[0].quantity = units/100; stockRestored = true;
+    }
+    const returnRecord = {...record,amount,stockRestoredAt:stockRestored?nowIso:null};
+    next.saleReturns.push(returnRecord);
+    if (record.settlement === "Avoir client") {
+      if (!sale.clientId) return { error:"return-client-required" };
+      next.customerCredits.push({id:record.id,clientId:sale.clientId,type:"issued",amount,date:record.date,sourceSaleReturnId:record.id});
+    }
+    return {db:next,result:{amount,stockRestored}};
+  }
+  if (type === "supplierReturn") {
+    const matches = next.purchases.filter(item => item && item.id === record.purchaseId);
+    if (matches.length !== 1) return { error:"purchase-not-unique" };
+    const purchase = matches[0];
+    if (!purchase.productId || !qtyOk(purchase.quantity) || purchase.quantity <= 0 ||
+        !Number.isSafeInteger(Number(purchase.amount)) || purchase.amount <= 0)
+      return { error:"purchase-stock-untracked" };
+    const prior = next.supplierReturns.filter(item => item && item.purchaseId === record.purchaseId);
+    const alreadyReturned = prior.reduce((sum,item) => sum + Number(item.quantity),0);
+    const remaining = Math.round(Number(purchase.quantity)*100)-Math.round(alreadyReturned*100);
+    const requested = Math.round(Number(record.quantity)*100);
+    if (!Number.isSafeInteger(requested) || requested <= 0 || requested > remaining)
+      return { error:"return-quantity-exceeded" };
+    const amount = Math.round(Number(purchase.amount)*requested/Math.round(Number(purchase.quantity)*100));
+    if (!Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
+    const products = next.products.filter(item => item && item.id === purchase.productId);
+    if (products.length !== 1 || !qtyOk(products[0].quantity) || products[0].quantity < requested/100)
+      return { error:"stock-insufficient-for-return" };
+    products[0].quantity = (Math.round(products[0].quantity*100)-requested)/100;
+    next.supplierReturns.push({...record,amount});
+    return {db:next,result:{amount,stockReduced:true}};
+  }
   if (type === "saleCancellation") {
     const sales = next.sales.filter(item => item && item.id === record.saleId);
     if (sales.length !== 1) return { error:"sale-not-unique" };
@@ -139,18 +198,31 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
     } catch (_) { return json({error:"Format invalide."},400); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some(key => !["operationId","type","record"].includes(key)) ||
-        !safeId(body.operationId) || !["purchase","expense","saleCancellation"].includes(body.type) ||
+        !safeId(body.operationId) || !["purchase","expense","saleCancellation","saleReturn","supplierReturn"].includes(body.type) ||
         !body.record || body.record.id !== body.operationId)
       return json({error:"Identifiant ou type d’opération invalide."},400);
 
     const nowMs = now();
     if (!Number.isFinite(nowMs)) return json({error:"Horloge serveur indisponible."},503);
     const today = new Date(nowMs).toISOString().slice(0,10);
-    if (body.type === "saleCancellation") {
-      const allowed = body.record && typeof body.record === "object" && !Array.isArray(body.record) &&
-        Object.keys(body.record).every(key => ["id","saleId"].includes(key)) &&
-        safeId(body.record.id) && safeId(body.record.saleId) && body.record.id === body.operationId;
-      if (!allowed) return json({error:"Demande d’annulation invalide."},400);
+    if (["saleCancellation","saleReturn","supplierReturn"].includes(body.type)) {
+      const common = body.record && typeof body.record === "object" && !Array.isArray(body.record) &&
+        safeId(body.record.id) && body.record.id === body.operationId &&
+        validDate(body.record.date,today) && typeof body.record.reason === "string" &&
+        body.record.reason.trim().length > 0 && body.record.reason.length <= 500;
+      let allowed = false;
+      if (body.type === "saleCancellation") allowed = common &&
+        Object.keys(body.record).every(key => ["id","saleId"].includes(key)) && safeId(body.record.saleId);
+      if (body.type === "saleReturn") allowed = common &&
+        Object.keys(body.record).every(key => ["id","saleId","quantity","date","reason","restock","settlement"].includes(key)) &&
+        safeId(body.record.saleId) && qtyOk(body.record.quantity) && body.record.quantity > 0 &&
+        typeof body.record.restock === "boolean" &&
+        ["Espèces","Orange Money","Mobile Money","Avoir client"].includes(body.record.settlement);
+      if (body.type === "supplierReturn") allowed = common &&
+        Object.keys(body.record).every(key => ["id","purchaseId","quantity","date","reason","settlement"].includes(key)) &&
+        safeId(body.record.purchaseId) && qtyOk(body.record.quantity) && body.record.quantity > 0 &&
+        ["Remboursement fournisseur","Avoir fournisseur"].includes(body.record.settlement);
+      if (!allowed) return json({error:"Demande de retour ou d’annulation invalide."},400);
     } else if (!validateEntry(body.type, body.record, today))
       return json({error:"Écriture financière invalide. Aucun mouvement n’a été enregistré."},400);
 
@@ -184,9 +256,13 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
       const signature = stable({type:body.type,record:body.record});
       if (existing) {
         const list = body.type === "purchase" ? main.db.purchases :
-          body.type === "expense" ? main.db.expenses : main.db.sales;
-        const present = Array.isArray(list) && list.some(item => item && item.id === (body.type === "saleCancellation" ? body.record.saleId : body.operationId) &&
-          (body.type === "saleCancellation" ? !!item.cancelledAt : stable(item) === stable(body.record)));
+          body.type === "expense" ? main.db.expenses :
+          body.type === "saleCancellation" ? main.db.sales :
+          body.type === "saleReturn" ? (main.db.saleReturns||[]) : (main.db.supplierReturns||[]);
+        const present = Array.isArray(list) && list.some(item => item &&
+          (body.type === "saleCancellation" ? item.id === body.record.saleId && !!item.cancelledAt :
+           (body.type === "saleReturn" || body.type === "supplierReturn") ? item.id === body.operationId && item.amount > 0 :
+           item.id === body.operationId && stable(item) === stable(body.record)));
         if (existing.signature === signature && present) {
           const priorResult = existing.result || {};
           return json({ok:true,operationId:body.operationId,alreadyApplied:true,...priorResult},200);
