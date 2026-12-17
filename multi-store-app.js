@@ -596,6 +596,7 @@
   };
   window.comptivaCreateOrganization=async function(){
     if(!ready())return status('Connectez-vous à COMPTIVA et attendez la connexion Firebase.',true);
+    if(typeof window.comptivaHasCurrencySelection!=='function'||!window.comptivaHasCurrencySelection())return status('Choisissez d’abord la devise de votre commerce dans votre profil : GNF ou FCFA.',true);
     const name=$('multiStoreBusinessName').value.trim();
     if(!name)return status('Indiquez le nom de votre entreprise.',true);
     try{
