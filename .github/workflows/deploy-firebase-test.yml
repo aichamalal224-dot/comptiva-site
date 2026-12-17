@@ -73,7 +73,7 @@ jobs:
           permissions="$(jq -r '.permissions[]?' <<< "$response")"
           echo "Permissions Service Usage effectivement accordées sur comptiva-test :"
           if [[ -n "$permissions" ]]; then
-            printf '%s\\n' "$permissions"
+            printf '%s\n' "$permissions"
           else
             echo "(aucune des permissions demandées n'a été retournée)"
           fi
