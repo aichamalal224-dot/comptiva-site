@@ -877,6 +877,12 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       .collection('debts').doc('shared-debt-1').get();
     assert.equal(debtAfterFirst.data().paidAmount, 4000);
     assert.equal(debtAfterFirst.data().remaining, 6000);
+    const paymentLedgerRef=adminDb.doc('organizations/'+orgId+'/financialLedger/payment_shared-payment-1');
+    const paymentLedger=(await paymentLedgerRef.get()).data();
+    assert.equal(paymentLedger.operationType,'debt_payment');
+    assert.equal(paymentLedger.direction,'inflow');
+    assert.equal(paymentLedger.amount,4000);
+    assert.equal(paymentLedger.currency,'GNF');
 
     const retry = await record({
       orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
@@ -888,6 +894,13 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       .collection('debts').doc('shared-debt-1').get();
     assert.equal(debtAfterRetry.data().paidAmount, 4000);
     assert.equal(debtAfterRetry.data().remaining, 6000);
+    const originalPaymentLedger=(await paymentLedgerRef.get()).data();
+    await paymentLedgerRef.update({ amount: 1 });
+    await assert.rejects(record({
+      orgId, storeId: 'store-b', debtStoreId: 'store-a', debtId: 'shared-debt-1',
+      paymentId: 'shared-payment-1', idempotencyKey: 'shared-payment-key-1', amount: 4000, method: 'Espèces'
+    }), error => error.code === 'functions/data-loss');
+    await paymentLedgerRef.set(originalPaymentLedger);
 
     // Rejouer les mêmes identifiants avec un montant différent doit être bloqué.
     await assert.rejects(record({
