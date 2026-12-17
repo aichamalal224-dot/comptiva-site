@@ -1823,12 +1823,12 @@ async function creatorChangeSubscriptionStatus(merchantUid,action){
 async function creatorActivateMerchantSubscription(merchantUid){
  if(!krediIsCreator()||!krediUser){alert('Accès réservé au compte Créateur.');return}
  if(!/^[A-Za-z0-9_-]{1,128}$/.test(String(merchantUid||''))){alert('Commerçant invalide.');return}
- if(!confirm('Confirmez-vous avoir réellement reçu et vérifié 75 000 GNF sur le compte bénéficiaire Orange Money ou MTN MoMo ? Aucun paiement ne sera effectué par COMPTIVA.'))return;
+ if(!confirm('Confirmez-vous avoir réellement reçu et vérifié le tarif correspondant à la devise choisie par ce commerçant (75 000 GNF ou 5 200 FCFA) sur le compte bénéficiaire Orange Money ou MTN MoMo ? Aucun paiement ne sera effectué par COMPTIVA.'))return;
  const method=prompt('Moyen de paiement vérifié : saisissez exactement Orange Money ou MTN MoMo.','Orange Money');
  if(!['Orange Money','MTN MoMo'].includes(String(method||'').trim())){alert('Activation annulée : moyen de paiement non valide.');return}
  const reference=prompt('Référence de transaction consultée sur le compte bénéficiaire :');
  if(!reference||!reference.trim()||reference.trim().length>80){alert('Activation annulée : référence obligatoire (80 caractères maximum).');return}
- const note=prompt('Note d’audit obligatoire : indiquez où et comment vous avez vérifié la réception réelle des 75 000 GNF.');
+ const note=prompt('Note d’audit obligatoire : indiquez où et comment vous avez vérifié la réception réelle du tarif correspondant à la devise du commerçant (75 000 GNF ou 5 200 FCFA).');
  if(!note||!note.trim()||note.trim().length>500){alert('Activation annulée : note de vérification obligatoire (500 caractères maximum).');return}
  try{
   const service=comptivaPaymentService();
