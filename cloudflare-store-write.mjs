@@ -80,6 +80,10 @@ export function createComptivaStoreWriteOperations(
             prices.GNF = product.salePrice;
           }
           const previousPrice = prices[body.currency] ?? null;
+          if (previousPrice === body.amount) {
+            return { ok: true, productId: body.productId, currency: body.currency,
+              amount: body.amount, previousPrice, alreadyApplied: true, auditId: null };
+          }
           prices[body.currency] = body.amount;
           const encodedPrices = Object.fromEntries(Object.entries(prices).map(([code, amount]) =>
             [code, { integerValue: String(amount) }]));
