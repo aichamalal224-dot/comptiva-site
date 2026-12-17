@@ -18,7 +18,10 @@ test("payment config exposes only configured public beneficiary details in TEST"
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.environment, "test");
-  assert.equal(body.amount, 75000);
+  assert.deepEqual(body.prices, [
+    { currency: "GNF", amount: 75000 },
+    { currency: "XOF", amount: 5200 }
+  ]);
   assert.equal(body.durationDays, 30);
   assert.equal(body.manualVerificationRequired, true);
   assert.equal(body.automaticActivation, false);
@@ -73,8 +76,10 @@ test("Production payment config publishes the approved Orange Money beneficiary 
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.environment, "production");
-  assert.equal(body.currency, "GNF");
-  assert.equal(body.amount, 75000);
+  assert.deepEqual(body.prices, [
+    { currency: "GNF", amount: 75000 },
+    { currency: "XOF", amount: 5200 }
+  ]);
   assert.equal(body.durationDays, 30);
   assert.equal(body.manualVerificationRequired, true);
   assert.equal(body.automaticActivation, false);
