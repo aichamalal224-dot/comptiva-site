@@ -215,8 +215,9 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
         validDate(body.record.date,today) && typeof body.record.reason === "string" &&
         body.record.reason.trim().length > 0 && body.record.reason.length <= 500;
       let allowed = false;
-      if (body.type === "saleCancellation") allowed = common &&
-        Object.keys(body.record).every(key => ["id","saleId"].includes(key)) && safeId(body.record.saleId);
+      if (body.type === "saleCancellation") allowed = body.record &&
+        Object.keys(body.record).every(key => ["id","saleId"].includes(key)) &&
+        safeId(body.record.id) && body.record.id === body.operationId && safeId(body.record.saleId);
       if (body.type === "saleReturn") allowed = common &&
         Object.keys(body.record).every(key => ["id","saleId","quantity","date","reason","restock","settlement"].includes(key)) &&
         safeId(body.record.saleId) && qtyOk(body.record.quantity) && body.record.quantity > 0 &&
