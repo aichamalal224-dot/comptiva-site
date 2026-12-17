@@ -2,10 +2,12 @@
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
+const functionsV1 = require('firebase-functions/v1');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { buildSubscriptionReminderEvents, subscriptionNotificationPath } = require('./subscription-reminders');
 const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
+const { createMerchantTrialProvisioner } = require('./merchant-trial');
 const { isPaymentProviderConfigured } = require('./payment-provider-config');
 
 initializeApp();
@@ -344,6 +346,22 @@ exports.getCreatorAuditLog = onCall({ region: REGION }, async function(request) 
   });
   return { ok: true, entries };
 });
+
+
+exports.initializeMerchantTrialOnSignup = functionsV1.region(REGION).auth.user().onCreate(
+  createMerchantTrialProvisioner({
+    db,
+    Timestamp,
+    FieldValue,
+    isCreator: user => isCreatorAuth({
+      uid: user.uid,
+      token: {
+        email: user.email || '',
+        email_verified: user.emailVerified === true
+      }
+    })
+  })
+);
 
 exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
