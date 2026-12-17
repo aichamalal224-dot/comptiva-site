@@ -894,6 +894,15 @@ exports.recordStoreCustomerReturn = onCall({ region: REGION }, async function(re
         fail('failed-precondition', 'Historique des retours dépasse les limites autorisées.');
       }
     }
+    const storedReturnedQuantity = sale.returnedQuantity === undefined ? 0 : sale.returnedQuantity;
+    const storedRefundedPaidAmount = sale.refundedPaidAmount === undefined ? 0 : sale.refundedPaidAmount;
+    if (!nonNegativeQty(storedReturnedQuantity) ||
+        !Number.isSafeInteger(storedRefundedPaidAmount) || storedRefundedPaidAmount < 0 ||
+        quantity(storedReturnedQuantity) !== returnedUnits ||
+        storedRefundedPaidAmount !== refundedPaid ||
+        (sale.returnedAmount !== undefined && sale.returnedAmount !== refundedPaid)) {
+      fail('failed-precondition', 'Les cumuls de retour de la vente ne correspondent pas aux justificatifs enregistrés. Retour bloqué.');
+    }
     if (returnedUnits + quantity(returnQty) > quantity(sale.quantity)) {
       fail('failed-precondition', 'La quantité retournée dépasse la quantité vendue restante.');
     }
