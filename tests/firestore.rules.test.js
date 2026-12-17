@@ -1374,7 +1374,7 @@ describe('COMPTIVA financial referential integrity parity', function () {
     const owner = testEnv.authenticatedContext(ownerUid).firestore();
     const orgRef = doc(owner, 'organizations/' + orgId);
     const bootstrap = writeBatch(owner);
-    bootstrap.set(orgRef, { ownerUid, name: 'Boutiques', status: 'active', storeCount: 1 });
+    bootstrap.set(orgRef, { ownerUid, name: 'Boutiques', status: 'active', storeCount: 1, currency: 'GNF' });
     bootstrap.set(doc(owner, 'organizations/' + orgId + '/stores/store-1'), { name: 'Magasin principal', status: 'active' });
     await assertSucceeds(bootstrap.commit());
 
