@@ -2353,7 +2353,8 @@ async function krediInitFirebase(){try{
     const reminderBanner=document.getElementById('subscriptionReminderBanner');
     if(reminderBanner){
       reminderBanner.classList.add('hidden');
-      window.krediNotificationsUnsubscribe=krediStore.collection('userNotifications').doc(activeUser.uid)
+      const notificationOwnerUid=krediIsCreator()?'7w8Sc6k8pSahL4vhEgIu8BZ2UCs2':activeUser.uid;
+      window.krediNotificationsUnsubscribe=krediStore.collection('userNotifications').doc(notificationOwnerUid)
         .collection('items').orderBy('createdAt','desc').limit(30).onSnapshot(snapshot=>{
           if(!krediUser||krediUser.uid!==activeUser.uid)return;
           comptivaRenderNotificationCenter(snapshot);
@@ -2368,7 +2369,18 @@ async function krediInitFirebase(){try{
           reminderBanner.textContent=reminders[0].title+' — '+reminders[0].message;
           reminderBanner.classList.remove('hidden');
         },error=>{
-          console.warn('[COMPTIVA] Lecture des rappels d’abonnement indisponible.',error);
+          console.warn('[COMPTIVA] Lecture des notifications indisponible.',error);
+          const list=document.getElementById('notificationCenterList');
+          if(list){
+            list.replaceChildren();
+            const failure=document.createElement('div');
+            failure.className='notice';
+            failure.textContent='Impossible de charger les notifications. Vérifiez la connexion et les autorisations, puis réessayez.';
+            list.appendChild(failure);
+          }
+          const count=document.getElementById('notificationUnreadCount');
+          if(count){count.textContent='!';count.title='Lecture des notifications indisponible';}
+          if(reminderBanner){reminderBanner.textContent='';reminderBanner.classList.add('hidden');}
         });
     }
     if(krediIsCreator()){loadCreatorDirectory();loadCreatorPublicAds()}else{krediTrackMerchant(activeUser);krediLoadMerchantSubscription();}if(window.comptivaMultiStoreRefresh)window.comptivaMultiStoreRefresh();
