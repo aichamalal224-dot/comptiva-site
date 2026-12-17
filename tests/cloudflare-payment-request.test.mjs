@@ -201,9 +201,11 @@ test("billing currency cannot change while a payment request is pending", async 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    beginTransaction: async () => "tx-pending-currency",
     getDocument: async (_env, path) => path === "merchantBillingLocks/merchant-1"
       ? { fields: { requestId: { stringValue: "pending-request" }, currency: { stringValue: "GNF" } } } : null,
     readDocument: async () => null,
+    rollbackTransaction: async () => {},
   });
   const response = await handler(request({ business: "Boutique", reference: "REF-XOF", method: "Orange Money", currency: "XOF" }), configuredEnv);
   assert.equal(response.status, 409);
@@ -213,9 +215,11 @@ test("billing currency cannot change during an active paid subscription", async 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    beginTransaction: async () => "tx-active-subscription",
     getDocument: async (_env, path) => path === "merchantSubscriptions/merchant-1"
       ? { fields: { status: { stringValue: "paid" }, paidUntil: { timestampValue: new Date(Date.now() + 86400000).toISOString() }, billingCurrency: { stringValue: "GNF" } } } : null,
-    readDocument: async () => null
+    readDocument: async () => null,
+    rollbackTransaction: async () => {}
   });
   const response = await handler(request({ business: "Boutique", reference: "REF-XOF", method: "Orange Money", currency: "XOF" }), configuredEnv);
   assert.equal(response.status, 409);
