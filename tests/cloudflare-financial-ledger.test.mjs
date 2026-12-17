@@ -9,6 +9,7 @@ const expense={id:"expense-1",category:"Transport",description:"Livraison",amoun
 const req=(body,method="POST")=>new Request("https://worker.test/api/financial/entry",{method,headers:{"Content-Type":"application/json"},...(method==="GET"||method==="HEAD"?{}:{body:JSON.stringify(body)})});
 const firestoreValue=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="number"?(Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v}):typeof v==="boolean"?{booleanValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(firestoreValue)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,firestoreValue(x)]))}};
 const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,firestoreValue(v)]))});
+const stable=v=>Array.isArray(v)?"["+v.map(stable).join(",")+"]":v&&typeof v==="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}":JSON.stringify(v);
 const baseDb=()=>({products:[{id:"product-1",name:"Riz",quantity:3.25,purchasePrice:5000,salePrice:7000}],purchases:[],expenses:[],sales:[],clients:[],debts:[],payments:[]});
 const mainSnapshot=db=>({fields:{db:firestoreValue(db)}});
 function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,main=mainSnapshot(baseDb()),auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
@@ -51,7 +52,7 @@ test("bloque une identité non authentifiée, Creator, un commerçant absent et 
 });
 
 test("rend les répétitions idempotentes et refuse la réutilisation conflictuelle d'un identifiant",async()=>{
- const same=doc({signature:JSON.stringify({type:"purchase",record:purchase})});
+ const same=doc({signature:stable({type:"purchase",record:purchase})});
  const db=baseDb();db.purchases.push(purchase);db.products[0].quantity=5.75;
  const h=harness({existing:same,main:mainSnapshot(db)});const response=await h.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env);
  assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,operationId:"purchase-1",alreadyApplied:true});assert.equal(h.writes,null);
