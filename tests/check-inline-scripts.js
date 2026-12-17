@@ -122,10 +122,11 @@ if (!html.includes("data.manualVerificationRequired!==true") || !html.includes("
   throw new Error('Mobile Money must remain manually verified and must never auto-activate subscriptions.');
 }
 if (!html.includes("option.disabled=!provider") ||
-    !html.includes("provider.configured?provider.number:'Numéro non configuré'") ||
+    !html.includes("account&&account.configured?account.number:'Numéro non configuré pour cette devise'") ||
     !html.includes("const configuredProviders=data.providers.filter") ||
-    !html.includes("submitButton.disabled=!configuredProviders.length")) {
-  throw new Error('Unavailable Mobile Money providers must remain disabled and must never display invented numbers.');
+    !html.includes("submitButton.disabled=!currency||!configuredProviders.length") ||
+    !html.includes("provider.accounts[currency]")) {
+  throw new Error('Unavailable currency-specific Mobile Money providers must remain disabled and must never display invented numbers.');
 }
 if (!html.includes("Authorization:'Bearer '+token") ||
     !html.includes("result.error||('Réponse serveur invalide (HTTP '+response.status+').')")) {
