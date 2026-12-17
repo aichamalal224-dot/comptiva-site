@@ -12,8 +12,8 @@ const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>
 const stable=v=>Array.isArray(v)?"["+v.map(stable).join(",")+"]":v&&typeof v==="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}":JSON.stringify(v);
 const baseDb=()=>({products:[{id:"product-1",name:"Riz",quantity:3.25,purchasePrice:5000,salePrice:7000}],purchases:[],expenses:[],sales:[],clients:[],debts:[],payments:[]});
 const mainSnapshot=db=>({fields:{db:firestoreValue(db)}});
-function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,main=mainSnapshot(baseDb()),auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
- const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing,"users/merchant-1/comptivaData/main":main};
+function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,main=mainSnapshot(baseDb()),extraReads={},auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
+ const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing,"users/merchant-1/comptivaData/main":main,...extraReads};
  let writes=null,rolled=false;
  const handler=createComptivaFinancialLedgerHandler({authenticate:auth,begin:async()=>"tx",get:async(_e,path)=>reads[path]||null,commit:async(_e,_tx,ops)=>{writes=ops;},rollback:async()=>{rolled=true;},now:clock});
  return {handler,get writes(){return writes;},get rolled(){return rolled;}};
@@ -107,4 +107,19 @@ test("refuse l’annulation si un remboursement existe ou si la vente est déjà
  const h=harness({main:mainSnapshot(db)});
  const response=await h.handler(req({operationId,type:"saleCancellation",record:{id:operationId,saleId:"sale-2"}}),env);
  assert.equal(response.status,409);assert.equal(h.writes,null);
+});
+
+
+test("rend une annulation déjà validée idempotente sans restaurer le stock une seconde fois",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=3.5;
+ db.sales.push({id:"sale-3",product:"Riz",stockProductId:"product-1",quantity:2,unitPrice:7000,total:14000,saleType:"credit",paidAmount:0,creditAmount:14000,cancelledAt:"2026-12-17T12:00:00.000Z",stockRestoredAt:"2026-12-17T12:00:00.000Z"});
+ db.debts.push({id:"debt-3",saleId:"sale-3",amount:14000,clientId:"client-1",cancelledAt:"2026-12-17T12:00:00.000Z"});
+ const operationId="cancel_sale-3",record={id:operationId,saleId:"sale-3"};
+ const existing=doc({signature:stable({type:"saleCancellation",record}),result:{cancelledAt:"2026-12-17T12:00:00.000Z",stockRestored:true}});
+ const h=harness({main:mainSnapshot(db),extraReads:{["merchantFinancialOperations/merchant-1/entries/"+operationId]:existing}});
+ const response=await h.handler(req({operationId,type:"saleCancellation",record}),env);
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{ok:true,operationId,alreadyApplied:true,cancelledAt:"2026-12-17T12:00:00.000Z",stockRestored:true});
+ assert.equal(h.writes,null);
 });
