@@ -44,6 +44,6 @@ test('Creator manual payment review uses the correct Worker and requires a writt
 });
 
 test('Creator pending subscription count excludes unexpired trials but keeps missing or expired records pending', () => {
-  assert.match(html, /const isTrialCurrent=item=>[\\s\\S]*?item\.data\.trialEnd[\\s\\S]*?endDate>now/);
+  assert.match(html, /const isTrialCurrent=item=>[\s\\S]*?item\.data\.trialEnd[\s\\S]*?endDate>now/);
   assert.match(html, /const pending=displayItems\.filter\(item=>!isPaidSubscriptionCurrent\(item\)&&!isTrialCurrent\(item\)\)/);
 });
