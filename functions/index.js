@@ -823,13 +823,14 @@ exports.cancelUnpaidStoreCreditSale = onCall({ region: REGION }, async function(
     if (sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== saleId ||
         sale.saleType !== 'credit' || sale.paidAmount !== 0 || sale.cancelledAt ||
         sale.debtId !== initialSale.debtId || sale.productId !== initialSale.productId ||
+        !safeId(sale.clientId) || !positiveInt(sale.total) || sale.creditAmount !== sale.total ||
         !nonNegativeQty(sale.quantity) || sale.quantity <= 0) {
       fail('failed-precondition', 'Seule une vente à crédit entièrement impayée et non annulée peut être annulée.');
     }
     if (!debtSnap.exists || !productSnap.exists) fail('failed-precondition', 'Dette ou produit lié introuvable.');
     const debt = debtSnap.data() || {}, product = productSnap.data() || {};
     if (debt.organizationId !== orgId || debt.storeId !== storeId || debt.saleId !== saleId ||
-        debt.amount !== sale.creditAmount || debt.paidAmount !== 0 ||
+        debt.amount !== sale.creditAmount || debt.clientId !== sale.clientId || debt.paidAmount !== 0 ||
         debt.remaining !== debt.amount || debt.status !== 'unpaid' ||
         product.organizationId !== orgId || product.storeId !== storeId ||
         (product.productId && product.productId !== sale.productId) ||
