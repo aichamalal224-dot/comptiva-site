@@ -1130,27 +1130,34 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
     await actorFor.call(request,orgId,debtStoreId,'payments:create');
   const debtRef=debtActor.storeRef.collection('debts').doc(debtId);
   const paymentRef=paymentActor.storeRef.collection('payments').doc(paymentId);
+  const ledgerRef=paymentActor.orgRef.collection('financialLedger').doc('payment_'+paymentId);
   // Clé globale à l'organisation : empêche le même encaissement d'être rejoué
   // depuis deux magasins différents avec deux documents de paiement distincts.
   const idemRef=paymentActor.orgRef.collection('paymentIdempotency').doc(idempotencyKey);
   const historyQuery=db.collectionGroup('payments')
     .where('organizationId','==',orgId).where('debtId','==',debtId);
   await db.runTransaction(async tx=>{
-    const [debtSnap,paymentSnap,idemSnap,historySnap]=await Promise.all([
-      tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef),tx.get(historyQuery)
+    const [debtSnap,paymentSnap,idemSnap,historySnap,ledgerSnap]=await Promise.all([
+      tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef),tx.get(historyQuery),tx.get(ledgerRef)
     ]);
     if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
     const debt=debtSnap.data();
     // Une réponse réseau perdue après validation doit être rejouable sans doubler le paiement.
-    if(paymentSnap.exists||idemSnap.exists){
+    if(paymentSnap.exists||idemSnap.exists||ledgerSnap.exists){
       const prior=paymentSnap.exists?paymentSnap.data():null;
       const idem=idemSnap.exists?idemSnap.data():null;
+      const priorLedger=ledgerSnap.exists?ledgerSnap.data():null;
       const same=!!prior&&!!idem&&idem.paymentId===paymentId&&idem.debtId===debtId&&
         idem.debtStoreId===debtStoreId&&prior.id===paymentId&&prior.idempotencyKey===idempotencyKey&&
         prior.organizationId===orgId&&prior.storeId===storeId&&prior.debtStoreId===debtStoreId&&
         prior.debtId===debtId&&prior.clientId===debt.clientId&&prior.amount===amount&&
         prior.method===method&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
-      if(same)return;
+      if(same){
+        if(!priorLedger||priorLedger.operationType!=='debt_payment'||priorLedger.operationId!==paymentId||
+           priorLedger.direction!=='inflow'||priorLedger.amount!==amount||priorLedger.currency!==(debt.currency||'GNF')||
+           priorLedger.debtId!==debtId) fail('data-loss','Remboursement référencé mais journal financier incomplet ou incohérent.');
+        return;
+      }
       fail('already-exists','Cette clé ou référence de remboursement a déjà servi pour une autre opération.');
     }
     if(debt.organizationId!==orgId||debt.storeId!==debtStoreId||
@@ -1188,6 +1195,10 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
       storeId,debtStoreId,paymentStoreId:storeId,amount,method,createdBy:paymentActor.uid,
       createdAt:FieldValue.serverTimestamp(),status:'posted'});
     tx.create(idemRef,{paymentId,debtId,debtStoreId,createdAt:FieldValue.serverTimestamp()});
+    tx.create(ledgerRef,{id:ledgerRef.id,organizationId:orgId,storeId,debtStoreId,
+      operationType:'debt_payment',operationId:paymentId,direction:'inflow',amount,
+      currency:debt.currency||'GNF',method,debtId,clientId:debt.clientId,
+      createdBy:paymentActor.uid,createdAt:FieldValue.serverTimestamp()});
     tx.update(debtRef,{paidAmount:paidAfter,remaining:remainingAfter,
       status:remainingAfter===0?'paid':'partially_paid',updatedAt:FieldValue.serverTimestamp()});
   });
