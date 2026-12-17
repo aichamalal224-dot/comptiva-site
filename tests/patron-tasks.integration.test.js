@@ -1454,11 +1454,16 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const target = org.collection('stores').doc('migration-store');
     assert.equal((await target.collection('clients').get()).size, 200);
     assert.equal((await target.collection('migrationJobs').doc('legacy-main-v1').get()).data().cursor, 200);
+    assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().legacyMigrationStatus, undefined);
     assert.equal((await legacyRef.get()).data().db.clients.length, 205);
 
     const second = await migrate({ orgId, storeId: 'migration-store', confirm: true });
     assert.equal(second.data.status, 'completed');
     assert.equal(second.data.migrated, 207);
+    const migratedSubscription = (await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data();
+    assert.equal(migratedSubscription.legacyMigrationStatus, 'completed');
+    assert.equal(migratedSubscription.legacyMigrationJobId, 'legacy-main-v1');
+    assert.ok(migratedSubscription.legacyMigrationCompletedAt);
     assert.equal((await target.collection('clients').get()).size, 205);
     const migratedCredit = await target.collection('customerCredits').doc('migration-credit-issued').get();
     assert.equal(migratedCredit.exists, true);
