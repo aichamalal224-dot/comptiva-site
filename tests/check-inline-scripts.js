@@ -172,7 +172,7 @@ if (timestampContext.validateTimestamp('2026-02-28T14:02:00+00:00')) {
 }
 
 const cancelStart = html.indexOf('function comptivaCancelUnpaidCreditSale(');
-const cancelEnd = html.indexOf('\nfunction cancelUnpaidCreditSale(', cancelStart);
+const cancelEnd = html.indexOf('\nasync function cancelUnpaidCreditSale(', cancelStart);
 if (cancelStart < 0 || cancelEnd < 0) throw new Error('Credit-sale cancellation helper is missing.');
 const cancelSource = html.slice(cancelStart, cancelEnd);
 const cancelContext = {
