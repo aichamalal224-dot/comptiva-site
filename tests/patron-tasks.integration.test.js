@@ -95,10 +95,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await adminDb.collection('merchantDirectory').doc(trialUid).set({ uid: trialUid, email: trialUid + '@comptiva.test' });
     const org = adminDb.collection('organizations').doc(orgId);
     await org.set({ ownerUid, name: 'Organisation test', status: 'active', storeCount: 1 });
-    await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active' });
+    await org.collection('stores').doc('store-a').set({ name: 'Boutique A', status: 'active', currencyMode: 'GNF_AND_XOF' });
     await org.collection('members').doc(sellerAUid).set({
       uid: sellerAUid, organizationId: orgId, role: 'seller', status: 'active',
-      storeIds: ['store-a', 'store-b'], permissions: ['store:read', 'payments:create', 'transfers:receive', 'products:read', 'sales:create', 'debts:create', 'debts:read']
+      storeIds: ['store-a', 'store-b'], permissions: ['store:read', 'payments:create', 'transfers:receive', 'products:read', 'sales:create', 'sales:read', 'sales:cancel', 'expenses:create', 'debts:create', 'debts:read']
     });
     await org.collection('members').doc(sellerBUid).set({
       uid: sellerBUid, organizationId: orgId, role: 'seller', status: 'active',
@@ -1770,6 +1770,95 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       org.collection('stockMovements').doc('dispatch_' + transfer.transferId).delete(),
       org.collection('stores').doc('store-a').collection('products').doc('receipt-integrity-product').delete(),
       org.collection('stores').doc('store-b').collection('products').doc('receipt-integrity-product').delete()
+    ]);
+  });
+
+  it('records multi-store expenses through a server transaction with currency checks and idempotency', async () => {
+    await login(sellerAUid);
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const payload = {
+      orgId, storeId: 'store-a', expenseId: 'expense-it-001', idempotencyKey: 'expense-key-it-001',
+      category: 'Transport', description: 'Livraison fournisseur', amount: 12500,
+      currency: 'XOF', date: new Date().toISOString().slice(0, 10), method: 'Espèces', note: 'Course test'
+    };
+    const first = await callable('recordStoreExpense')(payload);
+    assert.equal(first.data.ok, true);
+    assert.equal(first.data.alreadyApplied, false);
+    const expense = (await store.collection('expenses').doc(payload.expenseId).get()).data();
+    assert.equal(expense.amount, 12500);
+    assert.equal(expense.currency, 'XOF');
+    assert.equal(expense.createdBy, sellerAUid);
+    const ledger = (await adminDb.doc('organizations/'+orgId+'/financialLedger/expense_'+payload.expenseId).get()).data();
+    assert.equal(ledger.direction, 'outflow');
+    assert.equal(ledger.amount, 12500);
+    const retry = await callable('recordStoreExpense')(payload);
+    assert.equal(retry.data.alreadyApplied, true);
+    await assert.rejects(callable('recordStoreExpense')({ ...payload, amount: 13000 }),
+      error => error.code === 'functions/already-exists');
+    await assert.rejects(callable('recordStoreExpense')({ ...payload, expenseId: 'expense-invalid-currency', idempotencyKey: 'expense-invalid-currency-key', currency: 'EUR' }),
+      error => error.code === 'functions/invalid-argument');
+    await Promise.all([
+      store.collection('expenses').doc(payload.expenseId).delete(),
+      adminDb.doc('organizations/'+orgId+'/financialLedger/expense_'+payload.expenseId).delete(),
+      adminDb.doc('organizations/'+orgId+'/expenseIdempotency/'+payload.idempotencyKey).delete()
+    ]);
+  });
+
+  it('cancels only unpaid credit sales atomically and refuses cancellation after a repayment', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const productRef = store.collection('products').doc('cancel-product');
+    await productRef.set({ organizationId: orgId, storeId: 'store-a', productId: 'cancel-product',
+      name: 'Produit retour stock', quantity: 4, salePrice: 1000 });
+    await login(sellerAUid);
+    const salePayload = {
+      orgId, storeId: 'store-a', saleId: 'sale-cancel-it-001', idempotencyKey: 'sale-cancel-it-key-001',
+      productId: 'cancel-product', quantity: 2, method: 'Crédit client',
+      cashAmount: 0, mobileAmount: 0, clientName: 'Client annulation', clientPhone: ''
+    };
+    const saleResult = await callable('recordStoreSale')(salePayload);
+    const eligible = await callable('getStoreCancellableCreditSales')({ orgId, storeId: 'store-a' });
+    assert.equal(eligible.data.sales.some(item => item.saleId === salePayload.saleId), true);
+    const cancelPayload = { orgId, storeId: 'store-a', saleId: salePayload.saleId, idempotencyKey: 'cancel-it-key-001' };
+    const cancelled = await callable('cancelUnpaidStoreCreditSale')(cancelPayload);
+    assert.equal(cancelled.data.stockRestored, 2);
+    assert.equal((await productRef.get()).data().quantity, 4);
+    assert.ok((await store.collection('sales').doc(salePayload.saleId).get()).data().cancelledAt);
+    assert.equal((await store.collection('debts').doc(saleResult.data.debtId).get()).data().status, 'cancelled');
+    assert.equal((await adminDb.doc('organizations/'+orgId+'/stockMovements/sale_cancel_'+salePayload.saleId).get()).data().quantityDelta, 2);
+    assert.equal((await adminDb.doc('organizations/'+orgId+'/financialLedger/sale_cancellation_'+salePayload.saleId).get()).data().operationType, 'sale_cancellation');
+    assert.equal((await callable('cancelUnpaidStoreCreditSale')(cancelPayload)).data.alreadyApplied, true);
+
+    const paidSalePayload = {
+      ...salePayload, saleId: 'sale-cancel-paid-it-001', idempotencyKey: 'sale-cancel-paid-key-001',
+      quantity: 1, clientName: 'Client remboursement'
+    };
+    const paidSale = await callable('recordStoreSale')(paidSalePayload);
+    await callable('recordSharedDebtPayment')({
+      orgId, storeId: 'store-a', debtStoreId: 'store-a', debtId: paidSale.data.debtId,
+      paymentId: 'payment-cancel-paid-it-001', idempotencyKey: 'payment-cancel-paid-key-001',
+      amount: 1000, method: 'Espèces'
+    });
+    await assert.rejects(callable('cancelUnpaidStoreCreditSale')({
+      orgId, storeId: 'store-a', saleId: paidSalePayload.saleId, idempotencyKey: 'cancel-paid-it-key-001'
+    }), error => error.code === 'functions/failed-precondition');
+    assert.equal((await store.collection('sales').doc(paidSalePayload.saleId).get()).data().cancelledAt, null);
+    assert.equal((await productRef.get()).data().quantity, 3);
+    await Promise.all([
+      store.collection('sales').doc(salePayload.saleId).delete(),
+      store.collection('sales').doc(paidSalePayload.saleId).delete(),
+      store.collection('debts').doc(saleResult.data.debtId).delete(),
+      store.collection('debts').doc(paidSale.data.debtId).delete(),
+      store.collection('products').doc('cancel-product').delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+salePayload.saleId).delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+paidSalePayload.saleId).delete(),
+      adminDb.doc('organizations/'+orgId+'/stockMovements/sale_cancel_'+salePayload.saleId).delete(),
+      adminDb.doc('organizations/'+orgId+'/financialLedger/sale_cancellation_'+salePayload.saleId).delete(),
+      adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+salePayload.idempotencyKey).delete(),
+      adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+paidSalePayload.idempotencyKey).delete(),
+      adminDb.doc('organizations/'+orgId+'/saleCancellationIdempotency/cancel-it-key-001').delete(),
+      adminDb.doc('organizations/'+orgId+'/saleCancellationIdempotency/cancel-paid-it-key-001').delete(),
+      store.collection('payments').doc('payment-cancel-paid-it-001').delete(),
+      adminDb.doc('organizations/'+orgId+'/paymentIdempotency/payment-cancel-paid-key-001').delete()
     ]);
   });
 
