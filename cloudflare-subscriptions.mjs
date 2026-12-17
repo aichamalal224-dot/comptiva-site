@@ -51,81 +51,11 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
 
   async function startTrial(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
-    if (!isSupportedComptivaEnvironment(env)) {
-      return json({ error: "Service d'abonnement indisponible pour cet environnement." }, 503);
-    }
-    let principal;
-    try {
-      principal = await authenticate(request, env.FIREBASE_PROJECT_ID);
-    } catch (_) { return json({ error: "Authentification requise." }, 401); }
-    // L'identité provient exclusivement du jeton Firebase vérifié.
-    // Le compte Créateur et tout UID fourni par le client sont refusés.
-    if (!principal || !safeId(principal.uid) || !principal.claims ||
-        principal.claims.sub !== principal.uid || isCreator(principal)) {
-      return json({ error: "Compte commerçant non autorisé." }, 403);
-    }
-    const uid = principal.uid;
-    let transaction = null, committed = false;
-    try {
-      transaction = await begin(env);
-      const directoryDocument = await get(env, "merchantDirectory/" + uid, transaction);
-      const directory = decode(directoryDocument);
-      if (directoryDocument && (!directory || directory.uid !== uid)) {
-        return json({ error: "Compte marchand incohérent." }, 409);
-      }
-      const subscriptionDocument = await get(env, "merchantSubscriptions/" + uid, transaction);
-      if (subscriptionDocument) {
-        const existing = decode(subscriptionDocument) || {};
-        return json({ created: false, uid, status: String(existing.status || "existing") }, 200);
-      }
-      const start = now();
-      if (!Number.isFinite(start)) return json({ error: "Horloge serveur indisponible." }, 500);
-      const trialEnd = start + TRIAL_MS;
-      const writes = [];
-      if (!directoryDocument) {
-        const email = typeof principal.claims.email === "string"
-          ? principal.claims.email.trim().toLowerCase().slice(0, 254) : "";
-        const displayName = typeof principal.claims.name === "string" && principal.claims.name.trim()
-          ? principal.claims.name.trim().slice(0, 120)
-          : (email ? email.split("@")[0] : "Commerçant");
-        writes.push({
-          type: "create",
-          path: "merchantDirectory/" + uid,
-          fields: { uid: s(uid), email: s(email), displayName: s(displayName) },
-          transforms: [
-            { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
-            { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
-          ]
-        });
-      }
-      writes.push({
-        type: "create",
-        path: "merchantSubscriptions/" + uid,
-        fields: {
-          uid: s(uid),
-          status: s("trial"),
-          trialStart: ts(start),
-          trialEnd: ts(trialEnd)
-        },
-        transforms: [
-          { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
-          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
-        ]
-      });
-      await commit(env, transaction, writes);
-      committed = true;
-      return json({
-        created: true, uid, status: "trial",
-        trialStart: new Date(start).toISOString(),
-        trialEnd: new Date(trialEnd).toISOString()
-      }, 201);
-    } catch (_) {
-      return json({ error: "Création de l'essai impossible pour le moment." }, 500);
-    } finally {
-      if (transaction && !committed) {
-        try { await rollback(env, transaction); } catch (_) { /* Firestore expires an unclosed transaction. */ }
-      }
-    }
+    // Compatibility response only: trial creation is now driven by the
+    // Firebase Auth account-created event and anchored to Auth metadata.
+    return json({
+      error: "L'essai gratuit est créé automatiquement lors de la création du compte."
+    }, 410);
   }
 
   async function setMultiStoreEntitlement(request, env) {
