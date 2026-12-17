@@ -20,12 +20,12 @@ const productDoc=({gnf=1000,xof=500,legacy=false}={})=>{
   return {name:"projects/comptiva-test/databases/(default)/documents/organizations/org-1/stores/store-1/products/product-1",fields};
 };
 function harness({access={uid:"owner-1",orgId:"org-1",storeId:"store-1",role:"owner",store:{}},
-  identity=principal,commitError=false,docs=[productDoc()],queryError=false}={}) {
+  identity=principal,commitError=false,docs=[productDoc()],queryError=false,queryOverride=null}={}) {
   const calls={writes:null,rolledBack:false,queries:0};
   const handler=createComptivaStoreCurrencyConfigHandler({
     authenticate:async()=>identity,
     authorize:async()=>access,
-    query:async()=>{calls.queries++;if(queryError)throw Error("query failed");return docs;},
+    query:async(...args)=>{calls.queries++;if(queryError)throw Error("query failed");return queryOverride?queryOverride(...args):docs;},
     begin:async()=>({transaction:"tx"}),
     commit:async(_env,_tx,writes)=>{if(commitError)throw Error("commit failed");calls.writes=writes;},
     rollback:async()=>{calls.rolledBack=true;},
@@ -74,6 +74,23 @@ test("blocks XOF activation when a product has no explicit XOF price and perform
   assert.equal(res.status,409);
   assert.match((await res.json()).error,/prix valide en XOF/);
   assert.equal(h.calls.writes,null);
+});
+
+test("checks every page of the product catalog before enabling currencies",async()=>{
+  const second=productDoc();
+  second.name=second.name.replace("/product-1","/product-2");
+  second.fields.productId={stringValue:"product-2"};
+  let page=0;
+  const h=harness({queryOverride:async(_env,_path,options)=>{
+    page++;
+    if(page===1){const first=[productDoc()];first.nextPageToken="signed-cursor";return first;}
+    assert.equal(options.pageToken,"signed-cursor");
+    const last=[second];last.nextPageToken=null;return last;
+  }});
+  const res=await h.handler(request({orgId:"org-1",storeId:"store-1",mode:"GNF_AND_XOF",primaryCurrency:"GNF"}),env);
+  assert.equal(res.status,200);
+  assert.equal((await res.json()).productsChecked,2);
+  assert.equal(h.calls.queries,2);
 });
 
 test("blocks invalid product prices and fails closed when the catalog cannot be read",async()=>{
