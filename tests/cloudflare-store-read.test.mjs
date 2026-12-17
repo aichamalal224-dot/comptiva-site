@@ -68,6 +68,7 @@ test("sale catalog exposes only valid explicit GNF/XOF prices and supports XOF-o
   const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
   assert.deepEqual(result.products, [
     { productId: "xof-only", name: "Produit XOF", sku: "", quantity: 2, currency: "XOF", salePrice: 2500, salePrices: { XOF: 2500 } },
+    { productId: "bad-price", name: "Prix invalide", sku: "", quantity: 2, currency: "GNF", salePrice: null, salePrices: {} },
     { productId: "legacy", name: "Ancien produit", sku: "", quantity: 1, currency: "GNF", salePrice: 7000, salePrices: { GNF: 7000 } }
   ]);
 });
