@@ -20,6 +20,7 @@ function fixture({ request = {}, subscription = null } = {}) {
       status: "pending_manual_verification", ...request
     },
     "merchantDirectory/merchant-1": { uid: "merchant-1" },
+    "merchantBillingLocks/merchant-1": { merchantUid: "merchant-1", requestId: "request-1", currency: "GNF", status: "pending_manual_verification" },
     ...(subscription ? { "merchantSubscriptions/merchant-1": subscription } : {})
   };
   let committed;
@@ -52,7 +53,8 @@ test("Creator manual confirmation atomically activates subscription and audits p
     ok: true, status: "paid", paymentConfirmed: true, subscriptionActivated: true
   });
   const writes = getCommitted().writes;
-  assert.equal(writes.length, 4);
+  assert.equal(writes.length, 5);
+  assert.equal(writes.some(write => write.type === "delete" && write.path === "merchantBillingLocks/merchant-1"), true);
   const subscription = writes.find(write => write.path === "merchantSubscriptions/merchant-1");
   assert.deepEqual(subscription.deleteFields, ["trialStart", "trialEnd"]);
   assert.equal(subscription.fields.paidUntil.timestampValue, "2027-01-06T10:00:00.000Z");
@@ -73,7 +75,8 @@ test("Creator rejection does not activate a subscription", async () => {
   assert.deepEqual(await response.json(), {
     ok: true, status: "rejected", paymentConfirmed: false, subscriptionActivated: false
   });
-  assert.equal(getCommitted().writes.length, 3);
+  assert.equal(getCommitted().writes.length, 4);
+  assert.equal(getCommitted().writes.some(write => write.type === "delete" && write.path === "merchantBillingLocks/merchant-1"), true);
   assert.equal(getCommitted().writes.some(write => write.path === "userNotifications/merchant-1/items/payment_review_request-1" && write.fields.event.stringValue === "payment_rejected"), true);
   assert.equal(getCommitted().writes.some(write => write.path.startsWith("merchantSubscriptions/")), false);
 });
