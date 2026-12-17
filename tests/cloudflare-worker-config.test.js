@@ -10,15 +10,15 @@ const liveWorkflowSource = fs.readFileSync('.github/workflows/test-cloudflare-bu
 const firebaseTestDeployWorkflow = fs.readFileSync('.github/workflows/deploy-firebase-test.yml', 'utf8');
 const firebaseConfig = JSON.parse(fs.readFileSync('firebase.json', 'utf8'));
 const functionsPackage = JSON.parse(fs.readFileSync('functions/package.json', 'utf8'));
-assert.match(firebaseTestDeployWorkflow, /if:\\s*github\\.ref\\s*==\\s*'refs\\/heads\\/test\\/cloudflare-firebase-foundation'/,
+assert.match(firebaseTestDeployWorkflow, /if:\s*github\.ref\s*==\s*'refs\/heads\/test\/cloudflare-firebase-foundation'/,
   'Firebase TEST deployment must be restricted to the TEST branch.');
-assert.match(firebaseTestDeployWorkflow, /ref:\\s*test\\/cloudflare-firebase-foundation/,
+assert.match(firebaseTestDeployWorkflow, /ref:\s*test\/cloudflare-firebase-foundation/,
   'Firebase TEST deployment must explicitly check out the TEST branch.');
-assert.match(firebaseTestDeployWorkflow, /node-version:\\s*'22'/,
+assert.match(firebaseTestDeployWorkflow, /node-version:\s*'22'/,
   'Firebase TEST deployment must install Node.js 22.');
-assert.match(firebaseTestDeployWorkflow, /--project\\s+comptiva-test/,
+assert.match(firebaseTestDeployWorkflow, /--project\s+comptiva-test/,
   'Firebase deployment must target only the comptiva-test project.');
-assert.doesNotMatch(firebaseTestDeployWorkflow, /refs\\/heads\\/main/,
+assert.doesNotMatch(firebaseTestDeployWorkflow, /refs\/heads\/main/,
   'Firebase TEST deployment must not run from main.');
 assert.equal(firebaseConfig.functions.runtime, 'nodejs22',
   'Firebase Functions runtime must match the supported Node.js 22 runtime.');
