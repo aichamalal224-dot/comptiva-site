@@ -65,7 +65,9 @@ function applyToSnapshot(type, record, current, nowIso) {
     const requested = Math.round(Number(record.quantity)*100);
     if (!Number.isSafeInteger(requested) || requested <= 0 || requested > remaining)
       return { error:"return-quantity-exceeded" };
-    const amount = Math.round(Number(sale.unitPrice) * Number(record.quantity));
+    const priorAmount = prior.reduce((sum,item) => sum + Number(item.amount||0),0);
+    const cumulativeQuantity = (Math.round(alreadyReturned*100)+requested)/100;
+    const amount = Math.round(Number(sale.unitPrice)*cumulativeQuantity)-priorAmount;
     if (!Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
     let stockRestored = false;
     if (record.restock) {
@@ -97,7 +99,9 @@ function applyToSnapshot(type, record, current, nowIso) {
     const requested = Math.round(Number(record.quantity)*100);
     if (!Number.isSafeInteger(requested) || requested <= 0 || requested > remaining)
       return { error:"return-quantity-exceeded" };
-    const amount = Math.round(Number(purchase.amount)*requested/Math.round(Number(purchase.quantity)*100));
+    const priorAmount = prior.reduce((sum,item) => sum + Number(item.amount||0),0);
+    const cumulativeUnits = Math.round(alreadyReturned*100)+requested;
+    const amount = Math.round(Number(purchase.amount)*cumulativeUnits/Math.round(Number(purchase.quantity)*100))-priorAmount;
     if (!Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
     const products = next.products.filter(item => item && item.id === purchase.productId);
     if (products.length !== 1 || !qtyOk(products[0].quantity) || products[0].quantity < requested/100)
