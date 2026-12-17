@@ -434,3 +434,11 @@ if (!html.includes("openForm('saleReturn')") || !html.includes("openForm('suppli
     !html.includes("financialOperationForOutbox={operationId:returnId,type:'supplierReturn',record}")) {
   throw new Error('Both customer and supplier returns must use the durable server-confirmed financial outbox in TEST.');
 }
+
+
+/* Server-returned values must reconcile local return history before cloud snapshot sync. */
+if (!html.includes('function comptivaApplyFinancialOutboxConfirmations(confirmations)') ||
+    !html.includes('comptivaApplyFinancialOutboxConfirmations(result.confirmed)') ||
+    !html.includes('comptivaApplyFinancialOutboxConfirmations(replay.confirmed)')) {
+  throw new Error('Financial return records must use server-calculated amounts and timestamps before snapshot sync.');
+}
