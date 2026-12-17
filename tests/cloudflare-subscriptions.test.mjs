@@ -13,43 +13,17 @@ function req(body = {}) {
   });
 }
 
-test("merchant trial is created atomically for 14 days", async () => {
-  let committed;
+test("legacy Worker endpoint cannot start or restart a trial", async () => {
+  let authCalls = 0, transactionCalls = 0;
   const handlers = createComptivaSubscriptionHandlers({
-    authenticate: async () => merchant,
-    requireMerchant: async () => ({ uid: "merchant-1" }),
-    beginTransaction: async () => "tx",
-    getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
-      ? { fields: { uid: { stringValue: "merchant-1" } } } : null,
-    commitTransaction: async (_env, tx, writes) => { committed = { tx, writes }; },
-    now: () => Date.parse("2026-12-07T10:00:00.000Z")
+    authenticate: async () => { authCalls++; return merchant; },
+    beginTransaction: async () => { transactionCalls++; return "tx"; }
   });
   const response = await handlers.startTrial(req(), env);
-  assert.equal(response.status, 201);
-  assert.deepEqual(await response.json(), { created: true, uid: "merchant-1", status: "trial", trialStart: "2026-12-07T10:00:00.000Z", trialEnd: "2026-12-21T10:00:00.000Z" });
-  const write = committed.writes[0];
-  assert.equal(write.path, "merchantSubscriptions/merchant-1");
-  assert.equal(write.fields.status.stringValue, "trial");
-  assert.equal(write.fields.trialStart.timestampValue, "2026-12-07T10:00:00.000Z");
-  assert.equal(write.fields.trialEnd.timestampValue, "2026-12-21T10:00:00.000Z");
-});
-
-test("existing subscription prevents a second trial", async () => {
-  let commits = 0, rollbacks = 0;
-  const handlers = createComptivaSubscriptionHandlers({
-    authenticate: async () => merchant,
-    requireMerchant: async () => ({ uid: "merchant-1" }),
-    beginTransaction: async () => "tx",
-    getDocument: async (_env, path) => path.endsWith("merchantDirectory/merchant-1")
-      ? { fields: { uid: { stringValue: "merchant-1" } } } : { fields: { status: { stringValue: "paid" } } },
-    commitTransaction: async () => { commits++; },
-    rollbackTransaction: async () => { rollbacks++; }
-  });
-  const response = await handlers.startTrial(req(), env);
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { created: false });
-  assert.equal(commits, 0);
-  assert.equal(rollbacks, 1);
+  assert.equal(response.status, 410);
+  assert.match((await response.json()).error, /automatiquement/);
+  assert.equal(authCalls, 0);
+  assert.equal(transactionCalls, 0);
 });
 
 test("Creator can change multi-store entitlement atomically with an audit record", async () => {
