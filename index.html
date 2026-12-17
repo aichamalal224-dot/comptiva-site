@@ -1842,57 +1842,38 @@ async function updateCreatorAdRequest(button){
 async function krediTrackMerchant(user){
  if(!user||!user.uid||krediUserIsCreator(user))return;
  const uid=user.uid,name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');
- const pendingEmail=(()=>{try{return localStorage.getItem('comptiva_trial_pending_email')||''}catch(_){return ''}})();
- const isNewRegistration=!!user.email&&pendingEmail.toLowerCase()===String(user.email).trim().toLowerCase();
- if(isNewRegistration){
-  try{
-   // Refresh the Firebase user and ID token so the Worker receives the
-   // authoritative email_verified claim, not a stale client-side value.
-   await user.reload();
-   if(!krediUser||krediUser.uid!==uid)return;
-   if(user.emailVerified!==true){
-    const status=document.getElementById('trialAutoStatus');
-    if(status)status.textContent='Vérifie ton adresse e-mail avec le lien envoyé par COMPTIVA, puis actualise la page. Ton essai de 14 jours commencera après vérification.';
-    krediStatus('Compte créé · vérification de l’adresse e-mail en attente. L’essai gratuit n’a pas encore commencé.');
-    return;
-   }
-   await user.getIdToken(true);
-  }catch(verificationError){
-   console.error('[COMPTIVA] Vérification de l’adresse e-mail non confirmée.',verificationError);
-   const status=document.getElementById('trialAutoStatus');
-   if(status)status.textContent='Vérification de l’adresse e-mail impossible pour le moment. Actualise la page après avoir vérifié ta connexion.';
-   return;
-  }
- }
  if(!krediStore)return;
  try{
-  if(isNewRegistration){
-   // The Worker creates merchantDirectory and merchantSubscriptions together.
-   // The browser marker only triggers the attempt; it is never proof of eligibility.
-   await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{displayName:name}});
-   if(!krediUser||krediUser.uid!==uid)return;
-   const snapshot=await krediStore.collection('merchantSubscriptions').doc(uid).get({source:'server'});
-   if(!krediUser||krediUser.uid!==uid)return;
-   if(!snapshot.exists)throw new Error('Fiche d’abonnement absente après confirmation serveur.');
-   const saved=krediApplyCloudTrial(snapshot.data());
-   renderSubscription();
+  // Trial eligibility is decided by the Worker, never by a browser marker.
+  // This also supports email verification completed on another device.
+  await user.reload();
+  if(!krediUser||krediUser.uid!==uid)return;
+  if(user.emailVerified!==true){
    const status=document.getElementById('trialAutoStatus');
-   if(status)status.textContent=saved===true?'Essai gratuit de 14 jours activé et enregistré par le serveur COMPTIVA.':saved===null?'Fiche d’abonnement incohérente : contacte l’assistance.':'Essai confirmé sur le serveur ; vérifie le stockage local de cet appareil.';
-   try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}
-  }else{
-   await krediStore.collection('merchantDirectory').doc(uid).set({
-    uid,email:user.email||'',displayName:name,
-    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
-   },{merge:true});
+   if(status)status.textContent='Vérifie ton adresse e-mail avec le lien envoyé par COMPTIVA. Actualise ensuite COMPTIVA : ton essai gratuit commencera automatiquement.';
+   krediStatus('Compte connecté · vérification de l’adresse e-mail en attente. L’essai gratuit n’a pas commencé.');
+   return;
   }
+  await user.getIdToken(true);
+  if(!krediUser||krediUser.uid!==uid)return;
+  const result=await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{displayName:name}});
+  if(!krediUser||krediUser.uid!==uid)return;
+  if(!result||result.ok!==true)throw new Error('Réponse serveur d’essai invalide.');
+  const snapshot=await krediStore.collection('merchantSubscriptions').doc(uid).get({source:'server'});
+  if(!krediUser||krediUser.uid!==uid)return;
+  if(!snapshot.exists)throw new Error('Fiche d’abonnement absente après confirmation serveur.');
+  const saved=krediApplyCloudTrial(snapshot.data());
+  renderSubscription();
+  const status=document.getElementById('trialAutoStatus');
+  if(status)status.textContent=saved===true
+   ?(result.created?'Essai gratuit de 14 jours activé automatiquement après vérification de ton adresse e-mail.':'Abonnement confirmé sur le serveur COMPTIVA.')
+   :saved===null?'Fiche d’abonnement incohérente : contacte l’assistance.':'Abonnement confirmé sur le serveur ; vérifie le stockage local de cet appareil.';
+  try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}
  }catch(error){
   if(!krediUser||krediUser.uid!==uid)return;
-  if(String(error&&error.message||'').includes('Essai gratuit non disponible')){
-   try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}
-  }
-  console.error('[COMPTIVA] Activation automatique de l’essai non confirmée.',error);
+  console.error('[COMPTIVA] Vérification ou activation serveur de l’abonnement non confirmée.',error);
   const status=document.getElementById('trialAutoStatus');
-  if(status)status.textContent='Essai non confirmé : '+(error&&error.message?error.message:'vérifie la connexion')+'. Aucun essai local n’a été créé.';
+  if(status)status.textContent='Abonnement non confirmé : '+(error&&error.message?error.message:'vérifie ta connexion')+'. Aucun essai local n’a été créé.';
  }
 }
 
