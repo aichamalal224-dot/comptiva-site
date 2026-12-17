@@ -110,9 +110,22 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     } catch (_) {
       return json({ error: "Profil du commerce indisponible. Réessaie après synchronisation." }, 503);
     }
-    const profile = merchantData && merchantData.db && typeof merchantData.db === "object"
-      ? merchantData.db.profile : null;
-    const currency = profile && profile.currency === "XOF" ? "XOF" : "GNF";
+    const merchantDb = merchantData && merchantData.db && typeof merchantData.db === "object"
+      ? merchantData.db : null;
+    const profile = merchantDb && merchantDb.profile && typeof merchantDb.profile === "object"
+      ? merchantDb.profile : null;
+    const hasCurrencyField = !!profile && Object.prototype.hasOwnProperty.call(profile, "currency");
+    const hasLegacyData = !!merchantDb && [
+      "sales", "debts", "payments", "purchases", "expenses", "saleReturns",
+      "supplierReturns", "customerCredits", "financialOperations", "products"
+    ].some(key => Array.isArray(merchantDb[key]) && merchantDb[key].length > 0);
+    if (hasCurrencyField && !["GNF", "XOF"].includes(profile.currency)) {
+      return json({ error: "La devise enregistrée dans le profil est invalide. Choisis GNF ou FCFA." }, 409);
+    }
+    const currency = hasCurrencyField ? profile.currency : hasLegacyData ? "GNF" : "";
+    if (!currency) {
+      return json({ error: "Choisis d'abord la devise de ton commerce dans ton profil (GNF ou FCFA)." }, 409);
+    }
     const amount = currency === "XOF" ? 5200 : 75000;
 
     const normalizedReference = reference.toLocaleLowerCase("en-US");
