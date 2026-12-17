@@ -554,7 +554,7 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
       </div>
       <div class="card" style="margin-bottom:14px"><h3>Informations sur l’abonnement</h3><p>Bienvenue sur <b>COMPTIVA</b>. Gérez vos ventes, vos clients, les crédits, les remboursements et votre stock au même endroit.</p><p><b>Tarif : 75 000 GNF ou 5 000 FCFA pour 30 jours, après 14 jours d’essai, selon la devise de facturation choisie.</b></p><div class="notice">Les coordonnées officielles sont chargées depuis le service de configuration COMPTIVA. Vérifie toujours le nom du bénéficiaire dans ton application Mobile Money avant de confirmer un transfert.</div><p>Ne transférez aucun argent vers un numéro communiqué en dehors d’une page de paiement officielle. N’indiquez jamais votre code PIN ni un code SMS.</p><button class="soft" onclick="copyMerchantMessage()">Copier les informations sur l’abonnement</button></div>
       <div class="layout">
-        <div class="card"><h3>1. Essai gratuit</h3><p>Après la création de ton compte, COMPTIVA enregistre automatiquement ton essai de 14 jours sur le serveur. Il ne peut être accordé qu’une seule fois par compte.</p><div id="trialAutoStatus" class="notice" role="status" aria-live="polite">Vérification de ton essai gratuit…</div><p class="success hidden" id="trialSuccessMessage" role="status" aria-live="polite" style="margin-top:12px">Essai gratuit enregistré avec succès dans Firebase.</p></div>
+        <div class="card"><h3>1. Essai gratuit</h3><p>Après la création de ton compte, COMPTIVA enregistre automatiquement ton essai de 14 jours sur le serveur. Il ne peut être accordé qu’une seule fois par compte.</p><div id="trialAutoStatus" class="notice" role="status" aria-live="polite">Vérification de ton essai gratuit…</div><button id="trialResendVerificationButton" class="soft hidden" type="button" onclick="krediResendVerificationEmail()">Renvoyer le lien de vérification</button><p class="success hidden" id="trialSuccessMessage" role="status" aria-live="polite" style="margin-top:12px">Essai gratuit enregistré avec succès dans Firebase.</p></div>
         <div class="card" id="paymentMethodsCard"><div class="pagehead"><div><h3>2. Moyens de paiement</h3><p>Coordonnées officielles récupérées depuis le service sécurisé COMPTIVA.</p></div><button class="soft" type="button" onclick="loadPaymentConfig()">↻ Actualiser</button></div><div id="paymentConfigStatus" class="notice" role="status" aria-live="polite">Chargement des coordonnées de paiement…</div><div id="paymentProviderList" class="formgrid" aria-live="polite"><div class="empty">Vérification de la configuration Orange Money et MTN MoMo…</div></div><p class="footer">Montant affiché selon la devise de facturation choisie : <b id="paymentBillingPrice">75 000 GNF</b> pour 30 jours. N’effectue aucun transfert si le numéro ou le nom du bénéficiaire n’est pas affiché et vérifié. Ne communique jamais ton code PIN ni un code SMS.</p></div>
         <div class="card"><h3>3. Envoyer la demande de vérification</h3><div class="field"><label for="manualBusiness">Nom de la boutique / entreprise</label><input id="manualBusiness" maxlength="80" placeholder="Ex. Boutique Aminata" required></div><div class="field"><label for="manualPhone">Téléphone du commerçant (facultatif)</label><input id="manualPhone" maxlength="30" placeholder="Ex. +224..."></div><div class="field"><label for="manualReference">Référence de la transaction</label><input id="manualReference" maxlength="80" placeholder="Référence Orange Money"></div><div class="field"><label for="manualBillingCurrency">Devise de facturation de ton abonnement</label><select id="manualBillingCurrency" onchange="updateSubscriptionBillingPrice()"><option value="GNF">Franc guinéen (GNF) — 75 000</option><option value="XOF">Franc CFA (XOF) — 5 000 FCFA</option></select></div><div class="field"><label for="manualMethod">Moyen utilisé</label><select id="manualMethod" required><option value="">Choisir un moyen configuré</option><option value="Orange Money" disabled>Orange Money</option><option value="MTN MoMo" disabled>MTN MoMo</option></select></div><button class="green" id="submitManualPaymentButton" disabled onclick="submitManualPayment()">Envoyer pour vérification</button><p id="manualPaymentAvailability" class="footer" role="status">Envoi indisponible : aucun numéro Mobile Money n’est configuré.</p><p class="footer">N’indique jamais ton code PIN ni un code SMS. La demande ne confirme pas que l’argent a été reçu.</p></div>
       </div>
@@ -1839,6 +1839,29 @@ async function updateCreatorAdRequest(button){
   if(button.textContent==='Enregistrement…')button.textContent=original;
  }
 }
+async function krediResendVerificationEmail(){
+ const user=krediAuth&&krediAuth.currentUser;
+ const button=document.getElementById('trialResendVerificationButton');
+ const status=document.getElementById('trialAutoStatus');
+ if(!user){if(status)status.textContent='Connecte-toi pour renvoyer le lien de vérification.';return}
+ if(button){button.disabled=true;button.textContent='Envoi en cours…'}
+ try{
+  await user.reload();
+  if(user.emailVerified===true){
+   await user.getIdToken(true);
+   if(status)status.textContent='Adresse déjà vérifiée. Actualise COMPTIVA pour démarrer ou confirmer ton essai.';
+   if(button)button.classList.add('hidden');
+   return;
+  }
+  await user.sendEmailVerification();
+  if(status)status.textContent='Un nouveau lien de vérification vient d’être envoyé à '+(user.email||'ton adresse e-mail')+'. Vérifie aussi le dossier des courriers indésirables.';
+ }catch(error){
+  console.error('[COMPTIVA] Renvoi du lien de vérification impossible.',error);
+  if(status)status.textContent='Envoi impossible : '+(error&&error.message?error.message:'réessaie plus tard.');
+ }finally{
+  if(button){button.disabled=false;button.textContent='Renvoyer le lien de vérification'}
+ }
+}
 async function krediTrackMerchant(user){
  if(!user||!user.uid||krediUserIsCreator(user))return;
  const uid=user.uid,name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');
@@ -1851,10 +1874,12 @@ async function krediTrackMerchant(user){
   if(user.emailVerified!==true){
    const status=document.getElementById('trialAutoStatus');
    if(status)status.textContent='Vérifie ton adresse e-mail avec le lien envoyé par COMPTIVA. Actualise ensuite COMPTIVA : ton essai gratuit commencera automatiquement.';
+   const resend=document.getElementById('trialResendVerificationButton');if(resend)resend.classList.remove('hidden');
    krediStatus('Compte connecté · vérification de l’adresse e-mail en attente. L’essai gratuit n’a pas commencé.');
    return;
   }
   await user.getIdToken(true);
+  const resend=document.getElementById('trialResendVerificationButton');if(resend)resend.classList.add('hidden');
   if(!krediUser||krediUser.uid!==uid)return;
   const result=await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{displayName:name}});
   if(!krediUser||krediUser.uid!==uid)return;
