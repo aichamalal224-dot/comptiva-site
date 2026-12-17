@@ -19,6 +19,8 @@ test("payment config exposes only configured public beneficiary details in TEST"
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.equal(body.amount, 75000);
+  assert.deepEqual(body.prices, { GNF: 75000, XOF: 5000 });
+  assert.deepEqual(body.supportedCurrencies, ["GNF", "XOF"]);
   assert.equal(body.durationDays, 30);
   assert.equal(body.manualVerificationRequired, true);
   assert.equal(body.automaticActivation, false);
