@@ -489,7 +489,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       </div>
       <div class="card" style="margin-bottom:14px"><h3>Informations sur l’abonnement</h3><p>Bienvenue sur <b>COMPTIVA</b>. Gérez vos ventes, vos clients, les crédits, les remboursements et votre stock au même endroit.</p><p><b>Tarif : 75 000 GNF pour 30 jours, après 14 jours d’essai.</b></p><div class="notice">Les coordonnées officielles sont chargées depuis le service de configuration COMPTIVA. Vérifie toujours le nom du bénéficiaire dans ton application Mobile Money avant de confirmer un transfert.</div><p>Ne transférez aucun argent vers un numéro communiqué en dehors d’une page de paiement officielle. N’indiquez jamais votre code PIN ni un code SMS.</p><button class="soft" onclick="copyMerchantMessage()">Copier les informations sur l’abonnement</button></div>
       <div class="layout">
-        <div class="card"><h3>1. Essai gratuit</h3><p>Les dates de début et de fin sont enregistrées dans Firebase et associées à ton compte.</p><button class="primary" id="startTrialButton" onclick="startTrial()">Démarrer les 14 jours gratuits</button><p class="success hidden" id="trialSuccessMessage" role="status" aria-live="polite" style="margin-top:12px">Essai gratuit enregistré avec succès dans Firebase.</p></div>
+        <div class="card"><h3>1. Essai gratuit automatique</h3><p>Les 14 jours commencent automatiquement dès la création de ton compte COMPTIVA. Tu n’as aucune action à effectuer.</p><p>À la fin des 14 jours, un abonnement de 75 000 GNF pour 30 jours sera demandé pour continuer à utiliser les fonctions réservées aux abonnés.</p><p id="trialAutoStatus" class="success" role="status" aria-live="polite">Le démarrage de l’essai est confirmé par le serveur COMPTIVA.</p></div>
         <div class="card" id="paymentMethodsCard"><div class="pagehead"><div><h3>2. Moyens de paiement</h3><p>Coordonnées officielles récupérées depuis le service sécurisé COMPTIVA.</p></div><button class="soft" type="button" onclick="loadPaymentConfig()">↻ Actualiser</button></div><div id="paymentConfigStatus" class="notice" role="status" aria-live="polite">Chargement des coordonnées de paiement…</div><div id="paymentProviderList" class="formgrid" aria-live="polite"><div class="empty">Vérification de la configuration Orange Money et MTN MoMo…</div></div><p class="footer">Montant : <b>75 000 GNF</b> pour 30 jours. N’effectue aucun transfert si le numéro ou le nom du bénéficiaire n’est pas affiché et vérifié. Ne communique jamais ton code PIN ni un code SMS.</p></div>
         <div class="card"><h3>3. Envoyer la demande de vérification</h3><div class="field"><label for="manualBusiness">Nom de la boutique / entreprise</label><input id="manualBusiness" maxlength="80" placeholder="Ex. Boutique Aminata" required></div><div class="field"><label for="manualPhone">Téléphone du commerçant (facultatif)</label><input id="manualPhone" maxlength="30" placeholder="Ex. +224..."></div><div class="field"><label for="manualReference">Référence de la transaction</label><input id="manualReference" maxlength="80" placeholder="Référence Orange Money"></div><div class="field"><label for="manualMethod">Moyen utilisé</label><select id="manualMethod" required><option value="">Choisir un moyen configuré</option><option value="Orange Money" disabled>Orange Money</option><option value="MTN MoMo" disabled>MTN MoMo</option></select></div><button class="green" id="submitManualPaymentButton" disabled onclick="submitManualPayment()">Envoyer pour vérification</button><p id="manualPaymentAvailability" class="footer" role="status">Envoi indisponible : aucun numéro Mobile Money n’est configuré.</p><p class="footer">N’indique jamais ton code PIN ni un code SMS. La demande ne confirme pas que l’argent a été reçu.</p></div>
       </div>
@@ -1279,58 +1279,6 @@ async function krediLoadMerchantSubscription(){
   if(!krediUser||krediUser.uid!==requestedUid||krediStore!==requestedStore)return;
   console.warn('[COMPTIVA] Lecture de l’abonnement Firebase non confirmée :',error);
   krediStatus('Compte connecté. Lecture de l’abonnement impossible pour le moment : '+(error.code||'erreur Firebase'));
- }
-}
-function showTrialSuccess(message){
- const box=document.getElementById('trialSuccessMessage');
- if(box){box.textContent=message;box.classList.remove('hidden');clearTimeout(window.comptivaTrialSuccessTimer);window.comptivaTrialSuccessTimer=setTimeout(()=>box.classList.add('hidden'),6000)}
- flash(message,6000);
-}
-async function startTrial(){
- const button=document.getElementById('startTrialButton');
- if(!krediUser||krediIsCreator()){flash('Connecte-toi avec un compte commerçant pour démarrer l’essai.');return}
- if(!krediStore||!navigator.onLine){flash('Connexion Firebase nécessaire pour démarrer et enregistrer les 14 jours. Aucun essai local ne sera créé.');return}
- if(typeof fetch!=='function'){flash('Le service sécurisé des essais est indisponible. Recharge la page et réessaie.');return}
- const requestedUid=krediUser.uid,requestedStore=krediStore;
- const isSameSession=()=>!!(krediUser&&krediUser.uid===requestedUid&&krediStore===requestedStore&&!krediIsCreator());
- if(button){button.disabled=true;button.textContent='Enregistrement dans Firebase…'}
- try{
-  const service=comptivaPaymentService();if(!service)throw new Error('Service COMPTIVA non autorisé sur cette adresse.');
-  const token=await krediUser.getIdToken();
-  const response=await fetch(service.baseUrl+'/api/subscriptions/start-trial',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/json'}});
-  const payload=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(payload.error||('HTTP '+response.status));
-  if(!isSameSession())return;;
-  if(!payload.created&&payload.created!==false){throw new Error('Réponse serveur d’essai invalide.')}
-  if(payload.uid!==undefined&&payload.uid!==requestedUid){throw new Error('Réponse serveur d’essai associée à un autre compte.')}
-  if(payload.created&&payload.status!=='trial'){throw new Error('Statut d’essai serveur invalide.')}
-  if(!payload.created){
-   const existing=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
-   if(!isSameSession())return;
-   if(!existing.exists)throw new Error('La fiche d’abonnement existante n’a pas été confirmée par Firebase.');
-   const data=existing.data()||{};
-   const localSaved=krediApplyCloudTrial(data);
-   renderSubscription();
-   if(localSaved===null)flash('La fiche Firebase est incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000);
-   else if(localSaved===false)flash('La fiche existe dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000);
-   else if(data.status==='trial'&&data.trialEnd)showTrialSuccess('Ton essai gratuit est déjà enregistré dans Firebase. Les dates d’origine sont conservées.');
-   else flash('Une fiche d’abonnement existe déjà. La période d’essai ne peut pas être redémarrée.',6000);
-   return;
-  }
-  const saved=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
-  if(!isSameSession())return;
-  if(!saved.exists)throw new Error('La fiche d’essai n’a pas été confirmée par Firebase.');
-  const localSaved=krediApplyCloudTrial(saved.data());
-  renderSubscription();
-  if(localSaved===true)showTrialSuccess('Essai gratuit de 14 jours enregistré par le serveur COMPTIVA.');
-  else if(localSaved===null)flash('Firebase a renvoyé une fiche d’essai incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000);
-  else flash('Essai confirmé dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000);
- }catch(error){
-  if(!isSameSession())return;
-  console.error('[COMPTIVA] Création de l’essai serveur refusée ou impossible',error);
-  flash('Impossible d’enregistrer l’essai dans Firebase ('+(error.code||error.message||'erreur')+'). Vérifie la connexion et réessaie.');
- }finally{
-  if(isSameSession()&&button){button.disabled=false;button.textContent='Démarrer les 14 jours gratuits'}
  }
 }
 let comptivaPaymentConfig=null;
@@ -2739,7 +2687,28 @@ async function krediSignIn(){
     if(form)form.removeAttribute('aria-busy');
   }
 }
-async function krediSignUp(){if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}const b=document.getElementById('authSubmit');if(b)b.disabled=true;krediAuthMessage('Création du compte en cours…',true);try{const credential=await krediAuth.createUserWithEmailAndPassword(email,password);if(credential&&credential.user){krediUser=credential.user;krediAuthMessage('Compte créé. Ouverture de votre espace…',true)}}catch(e){console.error('[COMPTIVA] Échec de création du compte Firebase Auth :',e);krediAuthMessage(krediFriendlyError(e))}finally{if(b)b.disabled=false}}
+async function krediSignUp(){
+ if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}
+ const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;
+ if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}
+ const b=document.getElementById('authSubmit');if(b)b.disabled=true;
+ window.comptivaSignupPending=true;window.comptivaSignupPendingUid=null;
+ krediAuthMessage('Création du compte et démarrage automatique de l’essai gratuit…',true);
+ try{
+  const credential=await krediAuth.createUserWithEmailAndPassword(email,password);
+  if(credential&&credential.user){
+   krediUser=credential.user;window.comptivaSignupPendingUid=credential.user.uid;
+   krediAuthMessage('Compte créé. Le serveur COMPTIVA initialise les 14 jours gratuits à partir de la date de création.',true);
+  }else{
+   window.comptivaSignupPending=false;
+   krediAuthMessage('Firebase n’a pas confirmé la création du compte.');
+  }
+ }catch(e){
+  window.comptivaSignupPending=false;window.comptivaSignupPendingUid=null;
+  console.error('[COMPTIVA] Échec de création du compte Firebase Auth :',e);
+  krediAuthMessage(krediFriendlyError(e));
+ }finally{if(b)b.disabled=false}
+}
 async function krediForgotPassword(){if(!krediAuth){krediAuthMessage('Firebase n’est pas encore chargé.');return}const email=document.getElementById('cloudEmail').value.trim();if(!email){krediAuthMessage('Saisissez votre adresse e-mail pour recevoir le lien de réinitialisation.');return}try{await krediAuth.sendPasswordResetEmail(email);krediAuthMessage('Un lien de réinitialisation a été envoyé si ce compte existe.',true)}catch(e){krediAuthMessage(krediFriendlyError(e))}}
 async function krediSignOut(){
   if(!krediAuth){krediStatus('Firebase n’est pas initialisé.');return}
