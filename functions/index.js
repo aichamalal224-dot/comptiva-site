@@ -642,10 +642,6 @@ exports.recordSupplierReturn = onCall({ region: REGION }, async function(request
   if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut enregistrer un retour fournisseur.');
   const purchaseRef = actor.storeRef.collection('purchases').doc(purchaseId);
   const returnRef = actor.storeRef.collection('supplierReturns').doc(returnId);
-  const productRef = actor.storeRef.collection('products').doc(
-    // Le produit est lu depuis la pièce d'achat dans la transaction.
-    'pending'
-  );
   const idemRef = actor.orgRef.collection('supplierReturnIdempotency').doc(idempotencyKey);
   let response = null;
   await db.runTransaction(async tx => {
