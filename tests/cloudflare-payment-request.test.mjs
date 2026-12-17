@@ -183,3 +183,26 @@ test("unsupported billing currency is rejected before authentication", async () 
   assert.equal(response.status, 400);
   assert.equal(authCalls, 0);
 });
+
+
+test("billing currency cannot change while a payment request is pending", async () => {
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => null,
+    queryRequests: async () => [{ fields: { status: { stringValue: "pending_manual_verification" }, currency: { stringValue: "GNF" } } }]
+  });
+  const response = await handler(request({ business: "Boutique", reference: "REF-XOF", method: "Orange Money", currency: "XOF" }), configuredEnv);
+  assert.equal(response.status, 409);
+});
+
+test("billing currency cannot change during an active paid subscription", async () => {
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ status: "paid", paidUntil: Date.now() + 86400000, billingCurrency: "GNF" }),
+    queryRequests: async () => []
+  });
+  const response = await handler(request({ business: "Boutique", reference: "REF-XOF", method: "Orange Money", currency: "XOF" }), configuredEnv);
+  assert.equal(response.status, 409);
+});
