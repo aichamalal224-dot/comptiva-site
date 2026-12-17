@@ -91,7 +91,7 @@ try {
     const r = await callable("recordSharedDebtPayment", { orgId, storeId, debtId,
       paymentId: "payment_" + runId.slice(0, 16), idempotencyKey: "payment_key_" + runId.slice(0, 16),
       amount: 200, method: "Espèces" });
-    assert(r.status === 200 && r.result.data?.ok === true, "Paiement de dette refusé : " + JSON.stringify(r.result));
+    assert(r.status === 200 && r.payload?.ok === true, "Paiement de dette refusé : " + JSON.stringify(r.payload));
   });
 
   const firstReturn = "return_a_" + runId.slice(0, 12);
@@ -99,9 +99,9 @@ try {
     const r = await callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
       returnId: firstReturn, idempotencyKey: "return_key_a_" + runId.slice(0, 12),
       quantity: 1, method: "Espèces", reason: "Retour TEST — réduction de dette" });
-    assert(r.status === 200 && r.result.data?.data?.grossReturnAmount === 1000 &&
-      r.result.data?.data?.debtReductionAmount === 1000 && r.result.data?.data?.refundAmount === 0,
-      "Premier retour incorrect : " + JSON.stringify(r.result));
+    assert(r.status === 200 && r.payload?.grossReturnAmount === 1000 &&
+      r.payload?.debtReductionAmount === 1000 && r.payload?.refundAmount === 0,
+      "Premier retour incorrect : " + JSON.stringify(r.payload));
     const debt = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + debtId).get()).data();
     assert(debt.amount === 500 && debt.paidAmount === 200 && debt.remaining === 300,
       "Dette après premier retour incorrecte.");
@@ -112,9 +112,9 @@ try {
     const r = await callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
       returnId: secondReturn, idempotencyKey: "return_key_b_" + runId.slice(0, 12),
       quantity: 1, method: "Mobile Money", reason: "Retour TEST — remboursement net" });
-    assert(r.status === 200 && r.result.data?.data?.grossReturnAmount === 1000 &&
-      r.result.data?.data?.debtReductionAmount === 300 && r.result.data?.data?.refundAmount === 700,
-      "Second retour incorrect : " + JSON.stringify(r.result));
+    assert(r.status === 200 && r.payload?.grossReturnAmount === 1000 &&
+      r.payload?.debtReductionAmount === 300 && r.payload?.refundAmount === 700,
+      "Second retour incorrect : " + JSON.stringify(r.payload));
     const debt = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + debtId).get()).data();
     const sale = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + saleId).get()).data();
     const stock = (await productRef.get()).data().quantity;
@@ -132,8 +132,8 @@ try {
     const r = await callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
       returnId: firstReturn, idempotencyKey: "return_key_a_" + runId.slice(0, 12),
       quantity: 1, method: "Espèces", reason: "Retour TEST — réduction de dette" });
-    assert(r.status === 200 && r.result.data?.data?.alreadyApplied === true,
-      "Le rejeu du retour n'a pas été reconnu : " + JSON.stringify(r.result));
+    assert(r.status === 200 && r.payload?.alreadyApplied === true,
+      "Le rejeu du retour n'a pas été reconnu : " + JSON.stringify(r.payload));
     assert((await productRef.get()).data().quantity === before, "Le rejeu a modifié le stock une seconde fois.");
   });
 
@@ -149,8 +149,8 @@ try {
     const r = await callable("recordSupplierReturn", { orgId, storeId, purchaseId,
       returnId, idempotencyKey: "supplier_return_key_" + runId.slice(0, 12),
       quantity: 1, method: "Espèces", reason: "Retour fournisseur TEST" });
-    assert(r.status === 200 && r.result.data?.data?.refundAmount === 500,
-      "Retour fournisseur refusé ou montant incorrect : " + JSON.stringify(r.result));
+    assert(r.status === 200 && r.payload?.refundAmount === 500,
+      "Retour fournisseur refusé ou montant incorrect : " + JSON.stringify(r.payload));
     const purchase = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/purchases/" + purchaseId).get()).data();
     assert((await productRef.get()).data().quantity === 11 && purchase.returnedQuantity === 1,
       "Stock ou pièce d'achat non mis à jour atomiquement.");
