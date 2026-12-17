@@ -74,7 +74,7 @@
     ['multiStoreOwnerPriceProduct','multiStoreOwnerPriceCurrency'].forEach(id=>{const n=$(id);if(n&&!n.dataset.priceBound){n.addEventListener('change',window.comptivaUpdateProductPriceEditor);n.dataset.priceBound='1';}});
     if(patronStore&&!patronStore.dataset.currencyBound){patronStore.addEventListener('change',window.comptivaLoadStoreCurrencyConfig);patronStore.dataset.currencyBound='1';}
     const currencyMode=$('multiStoreOwnerCurrencyMode');if(currencyMode&&!currencyMode.dataset.primaryBound){currencyMode.addEventListener('change',window.comptivaSyncPrimaryCurrencyChoices);currencyMode.dataset.primaryBound='1';}
-    if(patronStore&&patronStore.value){window.comptivaLoadStoreCurrencyConfig();await window.comptivaLoadPatronSaleCatalog();}
+    if(patronStore&&patronStore.value){window.comptivaLoadStoreCurrencyConfig();await window.comptivaLoadPatronSaleCatalog();}const expenseDate=$('multiStoreOwnerExpenseDate');if(expenseDate&&!expenseDate.value)expenseDate.value=new Date().toISOString().slice(0,10);
     if(organization){status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
       if(owner()&&window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
     }else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
