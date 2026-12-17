@@ -76,6 +76,18 @@ test("unpaid-credit sale cancellation is authorized and restores debt and stock 
   assert.match(handler, /paymentsSnap\.empty/);
 });
 
+test("shared debt repayments append an inflow ledger event and verify it on retry", () => {
+  const start = functionSource.indexOf("exports.recordSharedDebtPayment = onCall");
+  const end = functionSource.indexOf("exports.", start + 10);
+  const handler = functionSource.slice(start, end);
+  assert.match(handler, /collection\('financialLedger'\)\.doc\('payment_'\+paymentId\)/);
+  assert.match(handler, /tx\.create\(ledgerRef/);
+  assert.match(handler, /operationType:'debt_payment'/);
+  assert.match(handler, /direction:'inflow'/);
+  assert.match(handler, /priorLedger\.operationType!=='debt_payment'/);
+  assert.match(handler, /data-loss/);
+});
+
 test("owner cancellation UI loads eligible sales and invokes the server callable", () => {
   assert.match(htmlSource, /id="multiStoreOwnerCancellableSale"/);
   assert.match(appSource, /callComptivaTaskFunction\('getStoreCancellableCreditSales'/);
