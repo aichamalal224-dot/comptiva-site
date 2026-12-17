@@ -83,7 +83,7 @@ function createRestoreHarness(options = {}) {
     console
   };
   const restoreSource = section('function restoreData(event)', 'function exportCSV(');
-  const restoreData = vm.runInNewContext(restoreSource + '\\nrestoreData;', context);
+  const restoreData = vm.runInNewContext(restoreSource + '\nrestoreData;', context);
   const backup = JSON.stringify({
     uid: '',
     data: { clients: [], sales: [], debts: [] }
