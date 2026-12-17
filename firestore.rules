@@ -37,6 +37,14 @@ service cloud.firestore {
       );
     }
 
+    // Une migration historique terminée ferme uniquement l'ancien document global.
+    // Le marqueur est écrit par la callable Admin SDK à la fin de la migration atomique.
+    function legacyMainMigrationCompleted(userId) {
+      let subscriptionPath = /databases/$(database)/documents/merchantSubscriptions/$(userId);
+      return exists(subscriptionPath)
+        && get(subscriptionPath).data.legacyMigrationStatus == 'completed';
+    }
+
     // Organisation multi-magasins : adhésion vérifiée depuis Firestore.
     function organizationPath(orgId) {
       return /databases/$(database)/documents/organizations/$(orgId);
@@ -246,7 +254,8 @@ service cloud.firestore {
 
       allow write: if signedIn()
         && request.auth.uid == userId
-        && (isCreator() || hasActiveSubscription(userId));
+        && (isCreator() || hasActiveSubscription(userId))
+        && (document != 'comptivaData/main' || !legacyMainMigrationCompleted(userId));
     }
 
     // Annuaire des commerçants.
