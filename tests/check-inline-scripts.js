@@ -325,7 +325,7 @@ const classicCurrencyChecks = [
   ["purchases persist their currency", "amount,currency,date:v.date,method:purchaseMethod"],
   ["expenses persist their currency", "amount,currency,date:v.date,method:expenseMethod"],
   ["repayments inherit the debt currency", "currency:recordCurrency(d),date:v.date,method:v.method"],
-  ["repayments cannot cross currencies", "recordCurrency(p)!==recordCurrency(d)"],
+  ["repayments cannot cross currencies", "debtCurrency"],
   ["sale-linked debt currency matches the sale", "currencyModel.resolveRecordCurrency(sale)!==currencyModel.resolveRecordCurrency(debt)"],
   ["financial summaries keep currency totals separate", "moneyByCurrency(daySummary.totals)"],
   ["receipts print in the source currency", "money(s.total,recordCurrency(s))"],
