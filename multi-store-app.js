@@ -24,7 +24,7 @@
     const taskStore=$('multiStoreTaskStore');if(taskStore)taskStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');
     const migrationTarget=$('multiStoreMigrationTarget');if(migrationTarget){const previous=migrationTarget.value;migrationTarget.innerHTML='<option value="">Choisir le magasin cible</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===previous&&s.status==='active'))migrationTarget.value=previous;else if(stores.filter(s=>s.status==='active').length===1)migrationTarget.value=stores.find(s=>s.status==='active').id;}
     refreshTaskSellerChoices();
-    ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore','multiStoreSupplierStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
+    ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore','multiStoreSupplierStore','multiStoreSupplierReturnStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
   }
   function refreshTaskSellerChoices(){
     const node=$('multiStoreTaskSeller');if(!node)return;
@@ -493,6 +493,67 @@
     }catch(error){if(statusNode)statusNode.textContent='Tableau de bord non activé : '+(error.message||error);}
   };
 
+
+  window.comptivaLoadSupplierReturnPurchases=async function(){
+    const storeId=$('multiStoreSupplierReturnStore')?.value;
+    const select=$('multiStoreSupplierReturnPurchase');
+    const statusNode=$('multiStoreSupplierReturnStatus');
+    if(!select)return;
+    select.innerHTML='<option value="">Chargement des achats retournables…</option>';
+    if(!ready()||!owner()||!storeId){select.innerHTML='<option value="">Choisir un magasin actif</option>';return;}
+    try{
+      const result=await callComptivaTaskFunction('getStoreSupplierReturnablePurchases',{orgId:organization.id,storeId});
+      const purchases=Array.isArray(result.purchases)?result.purchases:[];
+      select.innerHTML='<option value="">Choisir un achat reçu</option>'+purchases.map(p=>
+        '<option value="'+esc(p.purchaseId)+'" data-remaining="'+esc(String(p.remainingQuantity))+'">'+
+        esc(p.item)+' · '+esc(p.supplier||'Fournisseur')+' · restant '+esc(String(p.remainingQuantity))+
+        ' · '+esc(p.currency)+' · '+esc(p.purchaseId)+'</option>').join('');
+      if(result.truncated&&statusNode)statusNode.textContent='Liste limitée aux 200 premières pièces d’achat.';
+      else if(statusNode)statusNode.textContent=purchases.length?'Achats retournables chargés depuis Firebase.':'Aucun achat reçu ne peut être retourné.';
+    }catch(error){
+      select.innerHTML='<option value="">Chargement impossible</option>';
+      if(statusNode)statusNode.textContent='Achats retournables indisponibles : '+(error.message||error);
+    }
+  };
+
+  window.comptivaRecordSupplierReturn=async function(){
+    const button=$('multiStoreSupplierReturnButton'),statusNode=$('multiStoreSupplierReturnStatus');
+    const storeId=$('multiStoreSupplierReturnStore')?.value;
+    const purchaseId=$('multiStoreSupplierReturnPurchase')?.value;
+    const quantity=Number($('multiStoreSupplierReturnQuantity')?.value);
+    const method=$('multiStoreSupplierReturnMethod')?.value;
+    const reason=$('multiStoreSupplierReturnReason')?.value.trim()||'';
+    if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
+    const selected=$('multiStoreSupplierReturnPurchase')?.selectedOptions?.[0];
+    const remaining=Number(selected?.dataset.remaining);
+    if(!storeId||!purchaseId||!Number.isFinite(quantity)||quantity<=0||
+       Math.round(quantity*100)!==quantity*100||!Number.isFinite(remaining)||quantity>remaining||
+       !['Espèces','Orange Money','Mobile Money'].includes(method)||reason.length<3||reason.length>500){
+      if(statusNode)statusNode.textContent='Vérifiez l’achat, la quantité restante, le mode de remboursement et le motif.';
+      return;
+    }
+    const payload={storeId,purchaseId,quantity,method,reason};
+    const pending=pendingOperation('multiStoreSupplierReturnButton','supplier_return',payload);
+    if(pending.error){statusNode.textContent=pending.error;return;}
+    button.disabled=true;
+    statusNode.textContent='Vérification de la pièce d’achat, du stock et du remboursement côté serveur…';
+    let success=false;
+    try{
+      const result=await callComptivaTaskFunction('recordSupplierReturn',{
+        orgId:organization.id,storeId,purchaseId,returnId:'supplier_return_'+pending.id,
+        idempotencyKey:pending.id,quantity,method,reason
+      });
+      statusNode.textContent=result.alreadyApplied?'Retour fournisseur déjà confirmé ; aucun second mouvement créé.':
+        'Retour fournisseur enregistré côté serveur : '+result.refundAmount+' '+result.currency+' · '+method+'.';
+      $('multiStoreSupplierReturnQuantity').value='1';
+      $('multiStoreSupplierReturnReason').value='';
+      await window.comptivaLoadSupplierReturnPurchases();
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+      success=true;
+    }catch(error){
+      statusNode.textContent='Retour non confirmé : '+(error.message||error)+'. Réessayez avec les mêmes valeurs pour éviter un doublon.';
+    }finally{finishOperation(button,success);}
+  };
 
   let supplierProducts=[];
   window.comptivaLoadSupplierProducts=async function(){
