@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { normalizeStoreExpense } = require("../functions/financial-ledger.js");
+const functionSource = readFileSync(new URL("../functions/index.js", import.meta.url), "utf8");
+const appSource = readFileSync(new URL("../multi-store-app.js", import.meta.url), "utf8");
+const htmlSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+
+const valid = {
+  category: "Transport", description: "Livraison fournisseur", amount: 125000,
+  currency: "GNF", date: "2026-12-16", method: "Espèces", note: "Course"
+};
+
+test("financial expense validation accepts and normalizes a valid expense", () => {
+  assert.deepEqual(normalizeStoreExpense(valid, { today: "2026-12-17" }), valid);
+});
+
+test("financial expense validation rejects malformed amounts, dates, currencies and methods", () => {
+  for (const patch of [
+    { amount: 0 }, { amount: 1.25 }, { currency: "EUR" }, { method: "Crédit fournisseur" },
+    { date: "2026-02-30" }, { date: "2026-12-18" }, { category: " " }, { description: "" }
+  ]) assert.throws(() => normalizeStoreExpense({ ...valid, ...patch }, { today: "2026-12-17" }));
+});
+
+test("expense callable authorizes the store actor and writes expense, ledger and idempotency atomically", () => {
+  const start = functionSource.indexOf("exports.recordStoreExpense = onCall");
+  const end = functionSource.indexOf("exports.dispatchStockTransfer = onCall", start);
+  assert.notEqual(start, -1);
+  assert.ok(end > start);
+  const handler = functionSource.slice(start, end);
+  assert.match(handler, /actorFor\.call\(request, orgId, storeId, 'expenses:create'\)/);
+  assert.match(handler, /db\.runTransaction/);
+  assert.match(handler, /tx\.create\(expenseRef/);
+  assert.match(handler, /tx\.create\(ledgerRef/);
+  assert.match(handler, /tx\.create\(idemRef/);
+  assert.match(handler, /acceptedCurrencies\.includes\(expense\.currency\)/);
+});
+
+test("owner expense form uses the server callable and not the local database", () => {
+  assert.match(htmlSource, /id="multiStoreOwnerExpenseCard"/);
+  assert.match(htmlSource, /function openForm\(kind,extra=\{\}\)\{if\(kind==='expense'&&window\.comptivaOwnerStoreMode\)/);
+  assert.match(appSource, /callComptivaTaskFunction\('recordStoreExpense'/);
+  assert.match(appSource, /pendingOperation\('multiStoreOwnerExpenseButton'/);
+});
