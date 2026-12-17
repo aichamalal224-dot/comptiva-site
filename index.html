@@ -788,7 +788,7 @@ function applyCurrencyLabels(){
  document.querySelectorAll('.app label').forEach(element=>{
   if(element.closest('#page-subscription')||element.closest('#page-creator'))return;
   const label=element.closest('#page-multi-store')&&typeof window.comptivaMultiStoreCurrencyLabel==='function'?window.comptivaMultiStoreCurrencyLabel():currencyLabel();
-  if(/\bGNF\b/.test(element.textContent))element.textContent=element.textContent.replace(/\bGNF\b/g,label);
+  if(/\b(?:GNF|FCFA)\b/.test(element.textContent))element.textContent=element.textContent.replace(/\b(?:GNF|FCFA)\b/g,label);
  });
 }
 function money(n){let value=Number(n);return Number.isFinite(value)?Math.round(value).toLocaleString('fr-FR')+' '+currencyLabel():'—'}
