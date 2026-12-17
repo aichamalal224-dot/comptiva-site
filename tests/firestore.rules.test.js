@@ -1496,7 +1496,13 @@ describe('COMPTIVA financial ledger server-only write guards', function () {
   it('allows the owner to read purchase and expense history but denies all direct client mutations', async () => {
     const ownerUid = 'financial-owner';
     const orgId = ownerUid;
-    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'merchantSubscriptions/' + ownerUid), {
+        uid: ownerUid,
+        status: 'active',
+        paidUntil: Timestamp.fromMillis(Date.now() + 10 * 86400000)
+      });
+    });
     await testEnv.withSecurityRulesDisabled(async context => {
       const admin = context.firestore();
       await setDoc(doc(admin, 'organizations/' + orgId), {
