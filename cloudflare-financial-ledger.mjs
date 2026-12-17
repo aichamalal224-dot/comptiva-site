@@ -68,7 +68,7 @@ function applyToSnapshot(type, record, current, nowIso) {
         return { error:"sale-stock-insufficient-or-unverifiable" };
       products[0].quantity = (Math.round(products[0].quantity*100)-Math.round(record.quantity*100))/100;
     }
-    const sale = {...record}; delete sale.debtId; next.sales.push(sale);
+    const sale = {...record}; next.sales.push(sale);
     return {db:next,result:{stockDeducted:!!record.stockProductId}};
   }
   if (type === "saleReturn") {
