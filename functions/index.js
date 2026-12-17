@@ -1455,7 +1455,7 @@ exports.applyStoreCustomerCreditToDebt = onCall({ region: REGION }, async functi
   const paymentRef = actor.storeRef.collection('payments').doc(paymentId);
   const creditRef = actor.storeRef.collection('customerCredits').doc(creditId);
   const appliedRef = actor.storeRef.collection('customerCredits').doc('applied_' + paymentId);
-  const creditsQuery = actor.storeRef.collection('customerCredits').where('clientId', '==', request.data.clientId || '');
+  const creditsQuery = actor.storeRef.collection('customerCredits').limit(501);
   const idemRef = actor.orgRef.collection('customerCreditApplicationIdempotency').doc(idempotencyKey);
   const ledgerRef = actor.orgRef.collection('financialLedger').doc('customer_credit_applied_' + paymentId);
   await db.runTransaction(async tx => {
@@ -1490,12 +1490,13 @@ exports.applyStoreCustomerCreditToDebt = onCall({ region: REGION }, async functi
     if (debt.clientId !== selected.clientId || !positiveInt(debt.amount)) {
       fail('failed-precondition', 'Dette client invalide.');
     }
+    if (creditsSnap.size >= 501) fail('resource-exhausted', 'Trop de mouvements d’avoirs : vérification paginée nécessaire.');
     let issued = 0, consumed = 0;
     for (const doc of creditsSnap.docs) {
       const item = doc.data() || {};
+      if (item.clientId !== debt.clientId) continue;
       if (item.organizationId !== orgId || item.storeId !== storeId ||
-          item.clientId !== debt.clientId || !positiveInt(item.amount) ||
-          (item.currency || 'GNF') !== (debt.currency || 'GNF') ||
+          !positiveInt(item.amount) || (item.currency || 'GNF') !== (debt.currency || 'GNF') ||
           !['issued', 'applied'].includes(item.type)) {
         fail('failed-precondition', 'Historique des avoirs client incohérent.');
       }
