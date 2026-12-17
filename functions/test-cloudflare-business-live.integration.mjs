@@ -270,6 +270,9 @@ try {
   const supplierPurchaseId = "purchase_" + runId.slice(0, 12);
   const customerReturnId = "returnc_" + runId.slice(0, 12);
   const supplierReturnId = "returns_" + runId.slice(0, 12);
+  const paidSaleId = "sale_paid_" + runId.slice(0, 10);
+  const creditSaleId = "sale_credit_" + runId.slice(0, 10);
+  const creditDebtId = "debt_sale_" + runId.slice(0, 10);
   await financialMainRef.set({ db: {
     products: [
       { id: "product_customer_" + runId.slice(0, 8), name: "Riz TEST", quantity: 2, purchasePrice: 5000, salePrice: 7000, alertAt: 0 },
@@ -286,9 +289,63 @@ try {
       productId: "product_supplier_" + runId.slice(0, 8), quantity: 4, amount: 20000,
       date: financialDate, method: "Espèces", note: "Achat jetable d'intégration"
     }],
-    expenses: [], debts: [], payments: [], clients: [], customerCredits: []
+    expenses: [], debts: [], payments: [], clients: [{ id: "client_" + runId.slice(0, 8), name: "Client TEST" }], customerCredits: []
   }});
   createdPaths.push("users/" + ownerUid + "/comptivaData/main");
+
+
+  await check("registre financier TEST — vente payée, débit de stock et audit atomiques", async () => {
+    const record = {
+      id: paidSaleId, product: "Riz TEST", stockProductId: "product_customer_" + runId.slice(0, 8),
+      quantity: 0.5, unitPrice: 7000, total: 3500, date: financialDate,
+      saleType: "paid", clientId: "", method: "Orange Money",
+      paidAmount: 3500, creditAmount: 0, cashPart: 0, mobilePart: 0
+    };
+    const response = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: paidSaleId, type: "sale", record
+    });
+    assert(response.status === 201 && response.data.ok === true && response.data.stockDeducted === true,
+      "Vente payée refusée ou débit de stock non confirmé (HTTP " + response.status + ").");
+    const snapshot = (await financialMainRef.get()).data().db;
+    const product = snapshot.products.find(item => item.id === "product_customer_" + runId.slice(0, 8));
+    assert(product.quantity === 1.5 && snapshot.sales.some(item => item.id === paidSaleId),
+      "Vente et débit de stock non atomiques.");
+    const audit = await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + paidSaleId).get();
+    assert(audit.exists && audit.data().type === "sale", "Audit de vente absent.");
+    const replay = await call("/api/financial/entry", ownerToken, "POST", { operationId: paidSaleId, type: "sale", record });
+    assert(replay.status === 200 && replay.data.alreadyApplied === true,
+      "La répétition de vente n'est pas idempotente.");
+    const excessiveId = paidSaleId + "_extra";
+    const excessive = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: excessiveId, type: "sale",
+      record: { ...record, id: excessiveId, quantity: 2, total: 14000 }
+    });
+    assert(excessive.status === 409 &&
+      !(await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + excessiveId).get()).exists,
+      "Une vente supérieure au stock a été acceptée.");
+    return { stockAfterSale: product.quantity, replay: "idempotent", oversell: "blocked" };
+  });
+
+  await check("registre financier TEST — vente à crédit et dette client créées atomiquement", async () => {
+    const record = {
+      id: creditSaleId, product: "Riz TEST", stockProductId: "product_customer_" + runId.slice(0, 8),
+      quantity: 0.5, unitPrice: 7000, total: 3500, date: financialDate,
+      saleType: "credit", clientId: "client_" + runId.slice(0, 8),
+      method: "Crédit client", paidAmount: 0, creditAmount: 3500,
+      cashPart: 0, mobilePart: 0, debtId: creditDebtId
+    };
+    const response = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: creditSaleId, type: "sale", record
+    });
+    assert(response.status === 201 && response.data.ok === true && response.data.stockDeducted === true,
+      "Vente à crédit refusée (HTTP " + response.status + ").");
+    const snapshot = (await financialMainRef.get()).data().db;
+    const debt = snapshot.debts.find(item => item.id === creditDebtId);
+    const product = snapshot.products.find(item => item.id === "product_customer_" + runId.slice(0, 8));
+    assert(debt && debt.saleId === creditSaleId && debt.amount === 3500 && product.quantity === 1,
+      "Dette liée ou débit de stock non atomique.");
+    return { debtId: debt.id, stockAfterSale: product.quantity };
+  });
 
   await check("registre financier TEST — retour client partiel, avoir et restauration atomique du stock", async () => {
     const record = {
