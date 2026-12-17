@@ -1156,11 +1156,39 @@ function comptivaCancelUnpaidCreditSale(database,saleId,nowIso){
  debt.cancelledAt=timestamp;
  return{ok:true,saleId:sale.id,stockRestored:!!product};
 }
-function cancelUnpaidCreditSale(saleId){
+async function cancelUnpaidCreditSale(saleId){
  const sale=(Array.isArray(db.sales)?db.sales:[]).find(s=>s&&s.id===saleId);
  if(!sale){flash('Vente introuvable.');return}
  if(!confirm('Annuler cette vente à crédit non remboursée ? Le stock suivi sera restauré une seule fois. Cette action est conservée dans l’historique.'))return;
  const previousDB=JSON.parse(JSON.stringify(db));
+ if(typeof comptivaIsTestPreview==='function'&&comptivaIsTestPreview()){
+  const previewDB=JSON.parse(JSON.stringify(db));
+  const preview=comptivaCancelUnpaidCreditSale(previewDB,saleId,new Date().toISOString());
+  if(!preview.ok){flash('Annulation bloquée : '+preview.reason+'. Aucune donnée n’a été modifiée.');return}
+  try{
+   const operationId='cancel_'+saleId;
+   const serverResult=await comptivaWorkerRequest('/api/financial/entry',{method:'POST',body:{operationId,type:'saleCancellation',record:{id:operationId,saleId}}});
+   const applied=comptivaCancelUnpaidCreditSale(db,saleId,serverResult.cancelledAt);
+   if(!applied.ok){
+    krediLocalDirty=true;
+    try{localStorage.setItem('comptiva_pending_'+krediUser.uid,'1')}catch(_){}
+    flash('Annulation confirmée côté serveur. Actualisation des données locales nécessaire avant toute nouvelle opération.');
+    return;
+   }
+   if(!saveDB()){
+    db=previousDB;renderDashboard();renderSales();renderDebts();renderReports();renderStock();
+    krediLocalDirty=true;
+    try{localStorage.setItem('comptiva_pending_'+krediUser.uid,'1')}catch(_){}
+    flash('Annulation confirmée côté serveur ; sauvegarde locale à rétablir. Recharge les données avant de continuer.');
+    return;
+   }
+   renderDashboard();renderSales();renderDebts();renderReports();renderStock();
+   flash(serverResult.stockRestored?'Vente annulée par le serveur TEST ; stock restauré une seule fois.':'Vente annulée par le serveur TEST ; aucun produit suivi à restaurer.');
+  }catch(error){
+   alert('Annulation non confirmée par le serveur TEST. Aucune modification locale n’a été enregistrée. '+(error&&error.message?error.message:''));
+  }
+  return;
+ }
  const result=comptivaCancelUnpaidCreditSale(db,saleId,new Date().toISOString());
  if(!result.ok){
   const messages={'invalid-cancellation-timestamp':'Annulation bloquée : horodatage invalide. Aucune donnée n’a été modifiée.','already-cancelled':'Cette vente est déjà annulée.','refund-required':'Annulation bloquée : cette vente est payée ou n’est pas une vente à crédit. Le remboursement doit être traité séparément.','linked-debt-not-unique':'Annulation bloquée : la dette liée est absente ou en double.','repayments-exist':'Annulation bloquée : des remboursements existent déjà pour cette dette. Un avoir ou un remboursement doit être traité sans effacer l’historique.','stock-not-verifiable':'Annulation bloquée : le stock lié à cette vente ne peut pas être vérifié.','stock-overflow':'Annulation bloquée : la quantité de stock restaurée est invalide.'};
