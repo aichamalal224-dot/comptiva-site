@@ -99,3 +99,13 @@ test("coalesce deux appels flush simultanés pour un même commerçant",async()=
  assert.equal(a.sent,1);assert.equal(b.sent,1);
  assert.equal(outbox.count("merchant-a"),0);
 });
+
+
+test("détecte une signature altérée dans une file persistée",()=>{
+ const storage=memoryStorage(),outbox=createFinancialOutbox({storage,send:async()=>({status:201})});
+ outbox.enqueue("merchant-a",operation);
+ const key=financialOutboxKey("merchant-a");
+ const queue=JSON.parse(storage.getItem(key));queue[0].signature="tampered";
+ storage.setItem(key,JSON.stringify(queue));
+ assert.throws(()=>outbox.count("merchant-a"),/OUTBOX_CORRUPT/);
+});
