@@ -76,3 +76,35 @@ test("refuse les champs supplémentaires, méthodes inconnues, mauvais chemin d'
  assert.equal((await harness().handler(req({operationId:purchase.id,type:"purchase",record:purchase}),{COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva-6c3cb"})).status,503);
  assert.equal((await harness().handler(req({}, "GET"),env)).status,405);
 });
+
+
+test("annule une vente à crédit impayée et restaure le stock dans la même transaction",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=1.5;
+ db.sales.push({id:"sale-1",product:"Riz",stockProductId:"product-1",quantity:2,unitPrice:7000,total:14000,saleType:"credit",paidAmount:0,creditAmount:14000});
+ db.debts.push({id:"debt-1",saleId:"sale-1",amount:14000,clientId:"client-1"});
+ const operationId="cancel_sale-1";
+ const body={operationId,type:"saleCancellation",record:{id:operationId,saleId:"sale-1"}};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req(body),env);
+ assert.equal(response.status,201);
+ const result=await response.json();
+ assert.equal(result.ok,true);assert.equal(result.stockRestored,true);
+ assert.equal(result.cancelledAt,"2026-12-17T12:00:00.000Z");
+ assert.equal(h.writes.length,2);
+ const updated=h.writes[0].fields.db.mapValue.fields;
+ assert.equal(updated.products.arrayValue.values[0].mapValue.fields.quantity.doubleValue,3.5);
+ assert.equal(updated.sales.arrayValue.values[0].mapValue.fields.cancelledAt.stringValue,result.cancelledAt);
+ assert.equal(updated.debts.arrayValue.values[0].mapValue.fields.cancelledAt.stringValue,result.cancelledAt);
+});
+
+test("refuse l’annulation si un remboursement existe ou si la vente est déjà réglée",async()=>{
+ const db=baseDb();
+ db.sales.push({id:"sale-2",product:"Riz",stockProductId:"product-1",quantity:1,unitPrice:7000,total:7000,saleType:"credit",paidAmount:0,creditAmount:7000});
+ db.debts.push({id:"debt-2",saleId:"sale-2",amount:7000,clientId:"client-1"});
+ db.payments.push({id:"payment-1",debtId:"debt-2",amount:1000});
+ const operationId="cancel_sale-2";
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId,type:"saleCancellation",record:{id:operationId,saleId:"sale-2"}}),env);
+ assert.equal(response.status,409);assert.equal(h.writes,null);
+});
