@@ -173,7 +173,7 @@ test("XOF subscription request stores the server-defined 5000 FCFA price", async
   assert.equal(response.status, 201);
   assert.equal(committed[0].fields.amount.integerValue, "5000");
   assert.equal(committed[0].fields.currency.stringValue, "XOF");
-  assert.match(committed[2].fields.message.stringValue, /5\\u202f000 FCFA|5 000 FCFA/);
+  assert.ok(committed[2].fields.message.stringValue.includes("5 000 FCFA"));
 });
 
 test("unsupported billing currency is rejected before authentication", async () => {
