@@ -1529,6 +1529,9 @@ describe('COMPTIVA financial ledger server-only write guards', function () {
     await assertFails(updateDoc(expenseRef, { amount: 2 }));
     await assertFails(deleteDoc(expenseRef));
 
+    const financialLedgerRef = doc(owner, 'organizations/' + orgId + '/financialLedger/client-created');
+    await assertFails(setDoc(financialLedgerRef, { operationType: 'expense', amount: 1, currency: 'GNF' }));
+
     // Les écritures Admin SDK des Cloud Functions restent possibles malgré les règles client.
     await testEnv.withSecurityRulesDisabled(async context => {
       const admin = context.firestore();
