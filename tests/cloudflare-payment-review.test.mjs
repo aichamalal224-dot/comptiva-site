@@ -107,3 +107,21 @@ test("already processed payment request cannot be reviewed twice", async () => {
   assert.equal(response.status, 409);
   assert.equal(getCommitted(), undefined);
 });
+
+
+test("Creator confirmation accepts the exact server-defined XOF price and records billing currency", async () => {
+  const { handler, getCommitted } = fixture({ request: { amount: 5000, currency: "XOF" } });
+  const response = await handler(req({ requestId: "request-1", decision: "confirm_manual", note: "5 000 FCFA reçus et vérifiés." }), env);
+  assert.equal(response.status, 200);
+  const subscription = getCommitted().writes.find(write => write.path === "merchantSubscriptions/merchant-1");
+  assert.equal(subscription.fields.lastPaymentAmount.integerValue, "5000");
+  assert.equal(subscription.fields.lastPaymentCurrency.stringValue, "XOF");
+  assert.equal(subscription.fields.billingCurrency.stringValue, "XOF");
+});
+
+test("Creator confirmation refuses an XOF request with a GNF price", async () => {
+  const { handler, getCommitted } = fixture({ request: { amount: 75000, currency: "XOF" } });
+  const response = await handler(req({ requestId: "request-1", decision: "confirm_manual", note: "Vérification." }), env);
+  assert.equal(response.status, 409);
+  assert.equal(getCommitted(), undefined);
+});
