@@ -1860,8 +1860,10 @@ async function krediTrackMerchant(user){
  try{
   await krediStore.collection('merchantDirectory').doc(uid).set({uid,email:user.email||'',displayName:name,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
   if(!krediUser||krediUser.uid!==uid)return;
-  // Create the one-time trial only after the merchant directory record is confirmed.
-  // Repeated logins are idempotent and never reset the original trial dates.
+  // Only a just-created account carries this local intent marker. Ordinary logins
+  // never start a trial for older accounts that happen to lack a subscription.
+  const pendingEmail=(()=>{try{return localStorage.getItem('comptiva_trial_pending_email')||''}catch(_){return ''}})();
+  if(!user.email||pendingEmail.toLowerCase()!==String(user.email).trim().toLowerCase())return;
   await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{}});
   if(!krediUser||krediUser.uid!==uid)return;
   const snapshot=await krediStore.collection('merchantSubscriptions').doc(uid).get({source:'server'});
@@ -1871,6 +1873,7 @@ async function krediTrackMerchant(user){
   renderSubscription();
   const status=document.getElementById('trialAutoStatus');
   if(status)status.textContent=saved===true?'Essai gratuit de 14 jours activé et enregistré par le serveur COMPTIVA.':saved===null?'Fiche d’abonnement incohérente : contacte l’assistance.':'Essai confirmé sur le serveur ; vérifie le stockage local de cet appareil.';
+  try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}
  }catch(error){
   if(!krediUser||krediUser.uid!==uid)return;
   console.error('[COMPTIVA] Activation automatique de l’essai non confirmée.',error);
@@ -2546,7 +2549,7 @@ async function krediSignIn(){
     if(form)form.removeAttribute('aria-busy');
   }
 }
-async function krediSignUp(){if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}const b=document.getElementById('authSubmit');if(b)b.disabled=true;krediAuthMessage('Création du compte en cours…',true);try{const credential=await krediAuth.createUserWithEmailAndPassword(email,password);if(credential&&credential.user){krediUser=credential.user;krediAuthMessage('Compte créé. Ouverture de votre espace…',true)}}catch(e){console.error('[COMPTIVA] Échec de création du compte Firebase Auth :',e);krediAuthMessage(krediFriendlyError(e))}finally{if(b)b.disabled=false}}
+async function krediSignUp(){if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}const b=document.getElementById('authSubmit');if(b)b.disabled=true;krediAuthMessage('Création du compte en cours…',true);try{localStorage.setItem('comptiva_trial_pending_email',email.toLowerCase());const credential=await krediAuth.createUserWithEmailAndPassword(email,password);if(credential&&credential.user){krediUser=credential.user;krediAuthMessage('Compte créé. Enregistrement automatique de votre essai de 14 jours…',true)}}catch(e){try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}console.error('[COMPTIVA] Échec de création du compte Firebase Auth :',e);krediAuthMessage(krediFriendlyError(e))}finally{if(b)b.disabled=false}}
 async function krediForgotPassword(){if(!krediAuth){krediAuthMessage('Firebase n’est pas encore chargé.');return}const email=document.getElementById('cloudEmail').value.trim();if(!email){krediAuthMessage('Saisissez votre adresse e-mail pour recevoir le lien de réinitialisation.');return}try{await krediAuth.sendPasswordResetEmail(email);krediAuthMessage('Un lien de réinitialisation a été envoyé si ce compte existe.',true)}catch(e){krediAuthMessage(krediFriendlyError(e))}}
 async function krediSignOut(){
   if(!krediAuth){krediStatus('Firebase n’est pas initialisé.');return}
