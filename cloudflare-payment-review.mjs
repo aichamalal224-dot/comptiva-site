@@ -101,9 +101,12 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
 
       if (decision === "confirm_manual") {
         const merchantUid = current.merchantUid;
-        if (!safeId(merchantUid) || current.amount !== 75000 || current.currency !== "GNF" ||
+        const validSubscriptionPrice =
+          (current.currency === "GNF" && current.amount === 75000) ||
+          (current.currency === "XOF" && current.amount === 5200);
+        if (!safeId(merchantUid) || !validSubscriptionPrice ||
             !["Orange Money", "MTN MoMo"].includes(current.method)) {
-          return json({ error: "Seuls les paiements Orange Money ou MTN MoMo de 75 000 GNF peuvent être activés." }, 409);
+          return json({ error: "Le montant ou la devise de cette demande d'abonnement est invalide." }, 409);
         }
         const directoryDocument = await getDocument(env, "merchantDirectory/" + merchantUid, transaction);
         const directory = fields(directoryDocument);
