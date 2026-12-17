@@ -1856,10 +1856,31 @@ async function updateCreatorAdRequest(button){
  }
 }
 async function krediTrackMerchant(user){
- if(!user||!user.uid||krediUserIsCreator(user)||!krediStore)return;
+ if(!user||!user.uid||krediUserIsCreator(user))return;
  const uid=user.uid,name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');
  const pendingEmail=(()=>{try{return localStorage.getItem('comptiva_trial_pending_email')||''}catch(_){return ''}})();
  const isNewRegistration=!!user.email&&pendingEmail.toLowerCase()===String(user.email).trim().toLowerCase();
+ if(isNewRegistration){
+  try{
+   // Refresh the Firebase user and ID token so the Worker receives the
+   // authoritative email_verified claim, not a stale client-side value.
+   await user.reload();
+   if(!krediUser||krediUser.uid!==uid)return;
+   if(user.emailVerified!==true){
+    const status=document.getElementById('trialAutoStatus');
+    if(status)status.textContent='Vérifie ton adresse e-mail avec le lien envoyé par COMPTIVA, puis actualise la page. Ton essai de 14 jours commencera après vérification.';
+    krediStatus('Compte créé · vérification de l’adresse e-mail en attente. L’essai gratuit n’a pas encore commencé.');
+    return;
+   }
+   await user.getIdToken(true);
+  }catch(verificationError){
+   console.error('[COMPTIVA] Vérification de l’adresse e-mail non confirmée.',verificationError);
+   const status=document.getElementById('trialAutoStatus');
+   if(status)status.textContent='Vérification de l’adresse e-mail impossible pour le moment. Actualise la page après avoir vérifié ta connexion.';
+   return;
+  }
+ }
+ if(!krediStore)return;
  try{
   if(isNewRegistration){
    // The Worker creates merchantDirectory and merchantSubscriptions together.
@@ -2559,7 +2580,7 @@ async function krediSignIn(){
     if(form)form.removeAttribute('aria-busy');
   }
 }
-async function krediSignUp(){if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}const b=document.getElementById('authSubmit');if(b)b.disabled=true;krediAuthMessage('Création du compte en cours…',true);try{localStorage.setItem('comptiva_trial_pending_email',email.toLowerCase());const credential=await krediAuth.createUserWithEmailAndPassword(email,password);if(credential&&credential.user){krediUser=credential.user;krediAuthMessage('Compte créé. Enregistrement automatique de votre essai de 14 jours…',true)}}catch(e){try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}console.error('[COMPTIVA] Échec de création du compte Firebase Auth :',e);krediAuthMessage(krediFriendlyError(e))}finally{if(b)b.disabled=false}}
+async function krediSignUp(){if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}const b=document.getElementById('authSubmit');if(b)b.disabled=true;krediAuthMessage('Création du compte en cours…',true);let createdUser=null;try{localStorage.setItem('comptiva_trial_pending_email',email.toLowerCase());const credential=await krediAuth.createUserWithEmailAndPassword(email,password);if(credential&&credential.user){createdUser=credential.user;krediUser=createdUser;await createdUser.sendEmailVerification();krediAuthMessage('Compte créé. Un lien de vérification vient d’être envoyé à ton adresse e-mail. Vérifie ton adresse puis actualise COMPTIVA : tes 14 jours gratuits commenceront automatiquement après confirmation.',true)}}catch(e){if(!createdUser){try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}}console.error('[COMPTIVA] Création du compte ou envoi du lien de vérification :',e);krediAuthMessage(createdUser?'Compte créé, mais l’envoi du lien de vérification a échoué. Vérifie ta connexion et réessaie depuis ton compte. Ton essai ne commencera pas avant la vérification.':krediFriendlyError(e))}finally{if(b)b.disabled=false}}
 async function krediForgotPassword(){if(!krediAuth){krediAuthMessage('Firebase n’est pas encore chargé.');return}const email=document.getElementById('cloudEmail').value.trim();if(!email){krediAuthMessage('Saisissez votre adresse e-mail pour recevoir le lien de réinitialisation.');return}try{await krediAuth.sendPasswordResetEmail(email);krediAuthMessage('Un lien de réinitialisation a été envoyé si ce compte existe.',true)}catch(e){krediAuthMessage(krediFriendlyError(e))}}
 async function krediSignOut(){
   if(!krediAuth){krediStatus('Firebase n’est pas initialisé.');return}
