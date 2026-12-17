@@ -17,6 +17,7 @@
     if(organization)return organization.currency==='XOF'?'FCFA':'GNF';
     return typeof window.comptivaCurrencyLabel==='function'?window.comptivaCurrencyLabel():'GNF';
   }
+  window.comptivaMultiStoreCurrencyLabel=currencyUnit;
   function storeRows(){
     const node=$('multiStoreList'); if(!node)return;
     node.innerHTML=stores.length?'<div class="table-wrap"><table><thead><tr><th>Magasin</th><th>Identifiant</th></tr></thead><tbody>'+
