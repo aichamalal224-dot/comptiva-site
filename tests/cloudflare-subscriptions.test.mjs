@@ -26,7 +26,7 @@ test("merchant trial is created atomically for 14 days", async () => {
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 201);
-  assert.deepEqual(await response.json(), { created: true, uid: "merchant-1", status: "trial" });
+  assert.deepEqual(await response.json(), { ok: true, created: true, uid: "merchant-1", status: "trial" });
   const write = committed.writes[0];
   assert.equal(write.path, "merchantSubscriptions/merchant-1");
   assert.equal(write.fields.status.stringValue, "trial");
@@ -47,7 +47,7 @@ test("existing subscription prevents a second trial", async () => {
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { created: false });
+  assert.deepEqual(await response.json(), { ok: true, created: false });
   assert.equal(commits, 0);
   assert.equal(rollbacks, 1);
 });
