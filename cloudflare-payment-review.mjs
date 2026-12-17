@@ -185,6 +185,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         updateMask: requestMask,
         transforms: requestTransforms
       });
+      // Keep the exact verified amount and currency in the immutable Creator audit entry.
       writes.push({
         type: "create",
         path: "creatorAuditLog/" + auditId,
