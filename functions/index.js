@@ -227,33 +227,14 @@ exports.reviewMerchantPaymentRequest = onCall({ region: REGION }, async function
 });
 
 // Création de l'essai marchand avec une échéance calculée exclusivement côté serveur.
+// Legacy callable retained as a fail-closed tombstone. All new trial creation
+// must pass through the Cloudflare Worker, which verifies email_verified and
+// atomically creates merchantDirectory + merchantSubscriptions for first-time
+// registrations. This prevents the old callable from bypassing eligibility.
 exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
-  if (isCreatorAuth(request.auth)) fail('permission-denied', 'Le compte Créateur ne peut pas démarrer un essai marchand.');
-  const directoryRef = db.collection('merchantDirectory').doc(uid);
-  const subscriptionRef = db.collection('merchantSubscriptions').doc(uid);
-  const result = await db.runTransaction(async tx => {
-    const [directorySnap, subscriptionSnap] = await Promise.all([
-      tx.get(directoryRef), tx.get(subscriptionRef)
-    ]);
-    if (!directorySnap.exists || (directorySnap.data() || {}).uid !== uid) {
-      fail('failed-precondition', 'Le compte marchand doit être enregistré avant de démarrer un essai.');
-    }
-    if (subscriptionSnap.exists) {
-      return { created: false };
-    }
-    const startedAt = Date.now();
-    const trialStart = Timestamp.fromMillis(startedAt);
-    const trialEnd = Timestamp.fromMillis(startedAt + 14 * 24 * 60 * 60 * 1000);
-    const subscription = {
-      uid, status: 'trial', trialStart, trialEnd,
-      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
-    };
-    tx.create(subscriptionRef, subscription);
-    return { created: true, uid, status: 'trial' };
-  });
-  return result;
+  fail('failed-precondition', 'Cette ancienne route d’essai est désactivée. Utilisez le parcours d’inscription sécurisé COMPTIVA.');
 });
 const nonNegativeQty = value => typeof value === 'number' && Number.isFinite(value) &&
   value >= 0 && Number.isSafeInteger(Math.round(value * 100)) &&
