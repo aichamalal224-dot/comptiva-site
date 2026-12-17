@@ -225,10 +225,6 @@ export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, ac
 }
 
 
-function cappedResult(items, limit = 200) {
-  return { items, truncated: items.length === limit };
-}
-
 export async function getStoreSupplierReturnablePurchasesReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
   const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/purchases", { limit: 200 });
