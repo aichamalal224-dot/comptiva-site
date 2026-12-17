@@ -347,7 +347,7 @@ const classicCurrencyChecks = [
   ["classic sale form uses the selected product currency price", "function updateClassicSaleProductPrice()"],
   ["existing classic products can update accepted currency prices", "title='Gérer les prix du produit'"],
   ["classic product price edits preserve the stock record", "product.purchasePrices=purchasePrices;product.salePrices=salePrices;"],
-  ["stock page exposes the product price editor", "productPrices",{x:1}],
+  ["stock page exposes the product price editor", "openForm(\"productPrices\""],
   ["product currency maps are validated before saving", "Object.entries(map)"]
 ];
 for (const [label, marker] of classicCurrencyChecks) {
