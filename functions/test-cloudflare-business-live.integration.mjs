@@ -421,7 +421,7 @@ try {
     });
     assert(excessive.status === 409 &&
       !(await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + excessiveId).get()).exists,
-      "Une vente supérieure au stock a été acceptée.");
+      "Contrôle survente incorrect : HTTP " + excessive.status + ", réponse " + JSON.stringify(excessive.data) + ", écriture audit " + (await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + excessiveId).get()).exists + ", stock " + (await financialMainRef.get()).data().db.products.find(item => item.id === "product_customer_" + runId.slice(0, 8)).quantity + ".");
     return { stockAfterSale: product.quantity, replay: "idempotent", oversell: "blocked" };
   });
 
