@@ -317,8 +317,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(data.status, 'trial');
     assert.ok(data.trialStart instanceof Timestamp);
     assert.ok(data.trialEnd instanceof Timestamp);
-    assert.equal(data.trialStart.toMillis(), expectedStart);
-    assert.equal(data.trialEnd.toMillis(), expectedStart + 14 * 24 * 60 * 60 * 1000);
+    assert.ok(Math.abs(data.trialStart.toMillis() - expectedStart) < 1000,
+      'la date Auth est conservée à la précision fournie par Firebase');
+    assert.equal(data.trialEnd.toMillis() - data.trialStart.toMillis(), 14 * 24 * 60 * 60 * 1000);
     const originalEnd = data.trialEnd.toMillis();
     const start = callable('startMerchantTrial');
     const first = await start({ uid: ownerUid });
@@ -348,8 +349,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(directory.data().uid, unregisteredUid);
     assert.equal(subscription.exists, true, 'l’essai est créé automatiquement à l’inscription');
     assert.equal(subscription.data().status, 'trial');
-    assert.equal(subscription.data().trialStart.toMillis(), expectedStart);
-    assert.equal(subscription.data().trialEnd.toMillis(), expectedStart + 14 * 24 * 60 * 60 * 1000);
+    assert.ok(Math.abs(subscription.data().trialStart.toMillis() - expectedStart) < 1000);
+    assert.equal(subscription.data().trialEnd.toMillis() - subscription.data().trialStart.toMillis(), 14 * 24 * 60 * 60 * 1000);
     assert.equal((await callable('startMerchantTrial')({})).data.created, false);
   });
 
