@@ -12,7 +12,14 @@ import {
 import { decodeFields } from "./cloudflare-authorization.mjs";
 import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
+const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
+const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
 const safeId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const isCreator = principal => !!principal && !!principal.claims
+  && principal.claims.sub === principal.uid
+  && (principal.uid === CREATOR_UID
+    || (principal.claims.email_verified === true
+      && String(principal.claims.email || "").trim().toLowerCase() === CREATOR_EMAIL));
 const json = (data, status=200) => new Response(JSON.stringify(data), {
   status, headers: { "Content-Type":"application/json; charset=utf-8", "Cache-Control":"no-store" }
 });
@@ -44,7 +51,8 @@ export function createComptivaMarkNotificationReadHandler(deps={}) {
       return json({error:"Authentification requise."},401);
     }
 
-    const path="userNotifications/"+principal.uid+"/items/"+body.notificationId;
+    const notificationOwnerUid=isCreator(principal)?CREATOR_UID:principal.uid;
+    const path="userNotifications/"+notificationOwnerUid+"/items/"+body.notificationId;
     let tx=null,committed=false;
     try {
       tx=await begin(env);
