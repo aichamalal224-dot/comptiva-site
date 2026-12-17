@@ -780,11 +780,14 @@ function currencyLabel(){return currencyCode()==='XOF'?'FCFA':'GNF'}
 window.comptivaCurrencyCode=currencyCode;
 window.comptivaCurrencyLabel=currencyLabel;
 function applyCurrencyLabels(){
- const label=currencyLabel();
+ const activePage=document.querySelector('[id^="page-"]:not(.hidden)');
+ const activeMultiStore=activePage&&activePage.id==='page-multi-store';
+ const activeLabel=activeMultiStore&&typeof window.comptivaMultiStoreCurrencyLabel==='function'?window.comptivaMultiStoreCurrencyLabel():currencyLabel();
  const note=document.querySelector('.side-note');
- if(note)note.innerHTML='Votre espace de gestion commerciale<br>Montants en '+label+' · Interface française';
+ if(note)note.innerHTML='Votre espace de gestion commerciale<br>Montants en '+activeLabel+' · Interface française';
  document.querySelectorAll('.app label').forEach(element=>{
   if(element.closest('#page-subscription')||element.closest('#page-creator'))return;
+  const label=element.closest('#page-multi-store')&&typeof window.comptivaMultiStoreCurrencyLabel==='function'?window.comptivaMultiStoreCurrencyLabel():currencyLabel();
   if(/\bGNF\b/.test(element.textContent))element.textContent=element.textContent.replace(/\bGNF\b/g,label);
  });
 }
