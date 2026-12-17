@@ -1465,3 +1465,73 @@ describe('COMPTIVA order and patron-task Firestore isolation', function () {
       'organizations/' + orgId + '/orders/order-a')));
   });
 });
+
+
+describe('COMPTIVA financial ledger server-only write guards', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    testEnv = await initializeTestEnvironment({
+      projectId: 'demo-comptiva-financial-ledger-rules',
+      firestore: {
+        rules: fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8')
+      }
+    });
+  });
+
+  afterEach(async () => {
+    await testEnv.clearFirestore();
+  });
+
+  after(async () => {
+    await testEnv.cleanup();
+  });
+
+  it('allows the owner to read purchase and expense history but denies all direct client mutations', async () => {
+    const ownerUid = 'financial-owner';
+    const orgId = ownerUid;
+    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId), {
+        ownerUid, name: 'Commerce financier', status: 'active'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a'), {
+        name: 'Boutique A', status: 'active'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/purchases/purchase-server'), {
+        amount: 125000, currency: 'GNF', status: 'recorded'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/expenses/expense-server'), {
+        amount: 15000, currency: 'GNF', status: 'recorded'
+      });
+    });
+
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    const purchaseRef = doc(owner, 'organizations/' + orgId + '/stores/store-a/purchases/purchase-server');
+    const expenseRef = doc(owner, 'organizations/' + orgId + '/stores/store-a/expenses/expense-server');
+    await assertSucceeds(getDoc(purchaseRef));
+    await assertSucceeds(getDoc(expenseRef));
+
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/purchases/client-created'), {
+      amount: 1, currency: 'GNF'
+    }));
+    await assertFails(updateDoc(purchaseRef, { amount: 2 }));
+    await assertFails(deleteDoc(purchaseRef));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/expenses/client-created'), {
+      amount: 1, currency: 'GNF'
+    }));
+    await assertFails(updateDoc(expenseRef, { amount: 2 }));
+    await assertFails(deleteDoc(expenseRef));
+
+    // Les écritures Admin SDK des Cloud Functions restent possibles malgré les règles client.
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/expenses/server-created'), {
+        amount: 20000, currency: 'GNF', status: 'recorded'
+      });
+      const saved = await getDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/expenses/server-created'));
+      assert.equal(saved.data().amount, 20000);
+    });
+  });
+});
