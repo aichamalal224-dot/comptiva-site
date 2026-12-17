@@ -407,8 +407,8 @@ try {
       "Vente payée refusée ou débit de stock non confirmé (HTTP " + response.status + " : " + (response.data?.error || "sans détail") + ").");
     const snapshot = (await financialMainRef.get()).data().db;
     const product = snapshot.products.find(item => item.id === "product_customer_" + runId.slice(0, 8));
-    assert(product.quantity === 1.5 && snapshot.sales.some(item => item.id === paidSaleId),
-      "Vente et débit de stock non atomiques.");
+    assert(product.quantity === 2.0 && snapshot.sales.some(item => item.id === paidSaleId),
+      "Vente et débit de stock non atomiques (stock attendu 2 après retour client puis vente de 0,5 ; obtenu " + product.quantity + ").");
     const audit = await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + paidSaleId).get();
     assert(audit.exists && audit.data().type === "sale", "Audit de vente absent.");
     const replay = await call("/api/financial/entry", ownerToken, "POST", { operationId: paidSaleId, type: "sale", record });
@@ -441,8 +441,8 @@ try {
     const snapshot = (await financialMainRef.get()).data().db;
     const debt = snapshot.debts.find(item => item.id === creditDebtId);
     const product = snapshot.products.find(item => item.id === "product_customer_" + runId.slice(0, 8));
-    assert(debt && debt.saleId === creditSaleId && debt.amount === 3500 && product.quantity === 1,
-      "Dette liée ou débit de stock non atomique.");
+    assert(debt && debt.saleId === creditSaleId && debt.amount === 3500 && product.quantity === 1.5,
+      "Dette liée ou débit de stock non atomique (stock attendu 1,5 après seconde vente ; obtenu " + product.quantity + ").");
     return { debtId: debt.id, stockAfterSale: product.quantity };
   });
 
