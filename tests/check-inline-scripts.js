@@ -70,8 +70,8 @@ if (!html.includes('Essai gratuit automatique') ||
     !html.includes('Les 14 jours commencent automatiquement dès la création de ton compte COMPTIVA') ||
     !html.includes('trialAutoStatus') ||
     html.includes('startTrialButton') ||
-    html.includes("'/api/subscriptions/start-trial'")) {
-  throw new Error('Merchant UI must explain automatic 14-day signup trial and remove manual trial start.');
+    !signupUi.includes("comptivaWorkerRequest('/api/subscriptions/start-trial'")) {
+  throw new Error('Merchant UI must start the 14-day trial automatically through the authenticated Worker after signup, without a manual start button.');
 }
 if (!html.includes('window.comptivaSignupPending') ||
     !html.includes("merchantSubscriptions').doc(requestedUid).get({source:'server'})") ||
