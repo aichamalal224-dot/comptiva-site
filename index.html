@@ -601,6 +601,16 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
            <button class="primary" type="button" id="multiStoreOwnerPriceSaveButton" onclick="comptivaUpdateProductPrice()">Enregistrer le prix</button>
            <p id="multiStoreOwnerPriceStatus" role="status" aria-live="polite"></p>
          </div>
+         <div class="card" style="margin-top:14px" id="multiStoreCurrencyConfigCard">
+           <h3>Configurer les devises du magasin</h3>
+           <p class="footer">Choisis le magasin dans le formulaire de vente ci-dessus. L’activation est refusée si un produit n’a pas tous les prix requis. Aucun taux de conversion n’est appliqué.</p>
+           <div class="formgrid">
+             <div class="field"><label for="multiStoreOwnerCurrencyMode">Devises acceptées</label><select id="multiStoreOwnerCurrencyMode"><option value="GNF_ONLY">GNF uniquement</option><option value="XOF_ONLY">FCFA (XOF) uniquement</option><option value="GNF_AND_XOF">GNF et FCFA</option></select></div>
+             <div class="field"><label for="multiStoreOwnerPrimaryCurrency">Devise principale</label><select id="multiStoreOwnerPrimaryCurrency"><option value="GNF">GNF</option><option value="XOF">FCFA (XOF)</option></select></div>
+           </div>
+           <button class="primary" type="button" id="multiStoreOwnerCurrencySaveButton" onclick="comptivaUpdateStoreCurrencyConfig()">Enregistrer la configuration</button>
+           <p id="multiStoreOwnerCurrencyStatus" role="status" aria-live="polite"></p>
+         </div>
         <div class="card" style="margin-top:14px"><h3>Mes magasins</h3><div id="multiStoreList"></div>
           <div class="formgrid" style="margin-top:14px"><div class="field"><label for="multiStoreNewStoreName">Nom du nouveau magasin</label><input id="multiStoreNewStoreName" maxlength="80" placeholder="Ex. Boutique Matam"></div></div>
           <div class="formactions"><button class="primary" type="button" onclick="comptivaCreateStore()">+ Ajouter un magasin</button></div>
