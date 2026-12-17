@@ -476,9 +476,6 @@ describe('COMPTIVA Firestore security rules', function () {
   it('restricts subscription reads and prevents merchants from granting themselves paid status', async () => {
     const merchantA = testEnv.authenticatedContext('merchant-a').firestore();
     const merchantB = testEnv.authenticatedContext('merchant-b').firestore();
-    const creatorByEmail = testEnv.authenticatedContext('creator-email-uid', {
-      email: 'mamadoumalald214@gmail.com', email_verified: true
-    }).firestore();
     const creator = testEnv.authenticatedContext(CREATOR_UID).firestore();
     await seedSubscription('merchant-a', 'trial', 10 * 86400000);
     await testEnv.withSecurityRulesDisabled(async context => {
@@ -1606,6 +1603,9 @@ describe('COMPTIVA notification Firestore isolation', function () {
 
     const merchantA = testEnv.authenticatedContext('merchant-a').firestore();
     const merchantB = testEnv.authenticatedContext('merchant-b').firestore();
+    const creatorByEmail = testEnv.authenticatedContext('creator-email-uid', {
+      email: 'mamadoumalald214@gmail.com', email_verified: true
+    }).firestore();
     const ownNotification = doc(merchantA, 'userNotifications/merchant-a/items/event-a');
     const otherNotification = doc(merchantA, 'userNotifications/merchant-b/items/event-b');
 
