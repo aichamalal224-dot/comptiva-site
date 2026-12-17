@@ -1858,30 +1858,39 @@ async function updateCreatorAdRequest(button){
 async function krediTrackMerchant(user){
  if(!user||!user.uid||krediUserIsCreator(user)||!krediStore)return;
  const uid=user.uid,name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');
+ const pendingEmail=(()=>{try{return localStorage.getItem('comptiva_trial_pending_email')||''}catch(_){return ''}})();
+ const isNewRegistration=!!user.email&&pendingEmail.toLowerCase()===String(user.email).trim().toLowerCase();
  try{
-  await krediStore.collection('merchantDirectory').doc(uid).set({uid,email:user.email||'',displayName:name,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
-  if(!krediUser||krediUser.uid!==uid)return;
-  // Only a just-created account carries this local intent marker. Ordinary logins
-  // never start a trial for older accounts that happen to lack a subscription.
-  const pendingEmail=(()=>{try{return localStorage.getItem('comptiva_trial_pending_email')||''}catch(_){return ''}})();
-  if(!user.email||pendingEmail.toLowerCase()!==String(user.email).trim().toLowerCase())return;
-  await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{}});
-  if(!krediUser||krediUser.uid!==uid)return;
-  const snapshot=await krediStore.collection('merchantSubscriptions').doc(uid).get({source:'server'});
-  if(!krediUser||krediUser.uid!==uid)return;
-  if(!snapshot.exists)throw new Error('Fiche d’abonnement absente après confirmation serveur.');
-  const saved=krediApplyCloudTrial(snapshot.data());
-  renderSubscription();
-  const status=document.getElementById('trialAutoStatus');
-  if(status)status.textContent=saved===true?'Essai gratuit de 14 jours activé et enregistré par le serveur COMPTIVA.':saved===null?'Fiche d’abonnement incohérente : contacte l’assistance.':'Essai confirmé sur le serveur ; vérifie le stockage local de cet appareil.';
-  try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}
+  if(isNewRegistration){
+   // The Worker creates merchantDirectory and merchantSubscriptions together.
+   // The browser marker only triggers the attempt; it is never proof of eligibility.
+   await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{displayName:name}});
+   if(!krediUser||krediUser.uid!==uid)return;
+   const snapshot=await krediStore.collection('merchantSubscriptions').doc(uid).get({source:'server'});
+   if(!krediUser||krediUser.uid!==uid)return;
+   if(!snapshot.exists)throw new Error('Fiche d’abonnement absente après confirmation serveur.');
+   const saved=krediApplyCloudTrial(snapshot.data());
+   renderSubscription();
+   const status=document.getElementById('trialAutoStatus');
+   if(status)status.textContent=saved===true?'Essai gratuit de 14 jours activé et enregistré par le serveur COMPTIVA.':saved===null?'Fiche d’abonnement incohérente : contacte l’assistance.':'Essai confirmé sur le serveur ; vérifie le stockage local de cet appareil.';
+   try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}
+  }else{
+   await krediStore.collection('merchantDirectory').doc(uid).set({
+    uid,email:user.email||'',displayName:name,
+    updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+   },{merge:true});
+  }
  }catch(error){
   if(!krediUser||krediUser.uid!==uid)return;
+  if(String(error&&error.message||'').includes('Essai gratuit non disponible')){
+   try{localStorage.removeItem('comptiva_trial_pending_email')}catch(_){}
+  }
   console.error('[COMPTIVA] Activation automatique de l’essai non confirmée.',error);
   const status=document.getElementById('trialAutoStatus');
-  if(status)status.textContent='Essai non confirmé : vérifie la connexion. COMPTIVA ne crée aucun essai local.';
+  if(status)status.textContent='Essai non confirmé : '+(error&&error.message?error.message:'vérifie la connexion')+'. Aucun essai local n’a été créé.';
  }
 }
+
 function krediUseAccountStore(uid){
   STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid;krediRecoveryBlocked=false;
   let rawLocal=null;try{rawLocal=localStorage.getItem(STORE)}catch(readError){krediRecoveryBlocked=true;console.error('[COMPTIVA] Lecture du stockage local impossible ; sauvegardes bloquées.',readError);krediStatus('PROTECTION DES DONNÉES : le stockage local est inaccessible. Aucune sauvegarde ne sera écrasée. Vérifiez les autorisations et le stockage du navigateur.')}db=loadDB();if(!db||typeof db!=='object'||Array.isArray(db))db={};
