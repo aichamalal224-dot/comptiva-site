@@ -37,7 +37,7 @@ test("conserve la file si le réseau échoue puis reprend après reconnexion",as
  const offline=await outbox.flush("merchant-a");
  assert.equal(offline.blocked,true);assert.equal(offline.reason,"network");assert.equal(outbox.count("merchant-a"),1);
  online=true;const resumed=await outbox.flush("merchant-a");
- assert.deepEqual(resumed,{sent:1,remaining:0,blocked:false,reason:null});
+ assert.deepEqual(resumed,{sent:1,remaining:0,blocked:false,reason:null,confirmed:[]});
  assert.equal(outbox.count("merchant-a"),0);assert.equal(calls,2);
 });
 
@@ -118,4 +118,13 @@ test("accepte et conserve les deux catégories de retours dans la file hors conn
  outbox.enqueue("merchant-a",{operationId:saleReturn.id,type:"saleReturn",record:saleReturn});
  outbox.enqueue("merchant-a",{operationId:supplierReturn.id,type:"supplierReturn",record:supplierReturn});
  assert.equal(outbox.count("merchant-a"),2);
+});
+
+
+test("retourne au client les confirmations calculées par le serveur",async()=>{
+ const storage=memoryStorage(),confirmation={operationId:"return-sale-1",amount:3500,stockRestored:true,stockRestoredAt:"2026-12-17T12:00:00.000Z"};
+ const outbox=createFinancialOutbox({storage,send:async()=>({status:201,result:confirmation})});
+ outbox.enqueue("merchant-a",{operationId:saleReturn.id,type:"saleReturn",record:saleReturn});
+ const result=await outbox.flush("merchant-a");
+ assert.deepEqual(result.confirmed,[confirmation]);
 });
