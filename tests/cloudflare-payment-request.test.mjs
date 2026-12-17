@@ -42,6 +42,24 @@ test("payment request creates a pending manual-verification record atomically", 
   assert.match(committed.operations[2].fields.message.stringValue, /pas une confirmation de paiement/);
 });
 
+test("new merchants must select a currency before submitting an XOF/GNF subscription payment", async () => {
+  let commits = 0;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: {} }),
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async () => { commits++; },
+    sha256: async () => "g".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Nouvelle boutique", reference: "NO-CURRENCY", method: "Orange Money"
+  }), configuredEnv);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /Choisis d'abord la devise/);
+  assert.equal(commits, 0);
+});
+
 test("subscription payment amount and currency are derived from the merchant's saved XOF profile", async () => {
   let committed;
   const handler = createComptivaPaymentRequestHandler({
