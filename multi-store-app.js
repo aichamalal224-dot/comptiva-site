@@ -567,8 +567,8 @@
       const result=await callComptivaTaskFunction('getStoreCustomerReturnableSales',{orgId:organization.id,storeId});
       customerReturnSales=Array.isArray(result.sales)?result.sales:[];
       select.innerHTML='<option value="">Choisir une vente</option>'+customerReturnSales.map(s=>
-        '<option value="'+esc(s.saleId)+'" data-remaining="'+esc(String(s.remainingQuantity))+'" data-paid="'+esc(String(s.paidAmount))+'">'+
-        esc(s.productName)+' · '+esc(String(s.remainingQuantity))+' restant · encaissé '+esc(String(s.paidAmount))+' '+esc(s.currency)+' · '+esc(s.saleId)+'</option>').join('');
+        '<option value="'+esc(s.saleId)+'" data-remaining="'+esc(String(s.maxReturnQuantity))+'" data-paid="'+esc(String(s.paidAmount))+'">'+
+        esc(s.productName)+' · max retournable '+esc(String(s.maxReturnQuantity))+' · encaissé '+esc(String(s.paidAmount))+' '+esc(s.currency)+' · '+esc(s.saleId)+'</option>').join('');
       if(statusNode)statusNode.textContent=result.truncated?'Liste limitée aux 200 premières ventes.':
         (customerReturnSales.length?'Ventes retournables chargées depuis Firebase.':'Aucune vente retournable.');
     }catch(error){
