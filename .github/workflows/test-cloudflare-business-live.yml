@@ -8,6 +8,12 @@ on:
     paths:
       - "functions/test-cloudflare-business-live.integration.mjs"
       - ".github/workflows/test-cloudflare-business-live.yml"
+  pull_request:
+    branches:
+      - test/cloudflare-firebase-foundation
+    paths:
+      - "functions/test-cloudflare-business-live.integration.mjs"
+      - ".github/workflows/test-cloudflare-business-live.yml"
 
 permissions:
   contents: read
@@ -15,7 +21,11 @@ permissions:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: github.event_name == 'workflow_dispatch' ||
+        github.ref == 'refs/heads/test/cloudflare-firebase-foundation' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.base.ref == 'test/cloudflare-firebase-foundation' &&
+         github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
@@ -49,8 +59,6 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          const r = await fetch(process.env.WORKER_URL + "/health", { headers: { Origin: process.env.TEST_ORIGIN } });
-          const body = await r.json();
           const expectedOperations = [
             "sale-catalog", "open-debts", "incoming-transfers", "transfer-products",
             "seller-presence", "payment-request", "payment-config", "payment-review",
@@ -64,15 +72,29 @@ jobs:
             "record-shared-debt-payment", "process-subscription-reminders",
             "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data"
           ];
-          const actualOperations = Array.isArray(body.enabledOperations)
-            ? [...body.enabledOperations].sort()
-            : [];
           const expectedSorted = [...expectedOperations].sort();
-          if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              JSON.stringify(actualOperations) !== JSON.stringify(expectedSorted)) {
-            throw new Error(`Worker TEST health check failed: HTTP ${r.status}; environment=${body.environment}; operations=${actualOperations.length}`);
+          let last = "Worker TEST non joignable";
+          for (let attempt = 1; attempt <= 18; attempt++) {
+            try {
+              const r = await fetch(process.env.WORKER_URL + "/health", {
+                headers: { Origin: process.env.TEST_ORIGIN },
+                signal: AbortSignal.timeout(10000)
+              });
+              const body = await r.json();
+              const actual = Array.isArray(body.enabledOperations) ? [...body.enabledOperations].sort() : [];
+              if (r.ok && body.ok === true && body.environment === "test" &&
+                  JSON.stringify(actual) === JSON.stringify(expectedSorted)) {
+                console.log(`Worker TEST health OK — ${actual.length} opérations attendues et vérifiées (tentative ${attempt}).`);
+                process.exit(0);
+              }
+              last = `HTTP ${r.status}; environment=${body.environment}; opérations=${actual.length}/${expectedOperations.length}`;
+            } catch (error) {
+              last = error?.message || String(error);
+            }
+            console.log(`Worker TEST pas encore à jour (${attempt}/18) : ${last}`);
+            if (attempt < 18) await new Promise(resolve => setTimeout(resolve, 5000));
           }
-          console.log(`Worker TEST health OK — ${actualOperations.length} opérations attendues et vérifiées.`);
+          throw new Error("Worker TEST health check failed after deployment wait: " + last);
           NODE
       - name: Test real Firebase identities and disposable business data against Worker TEST
         working-directory: functions
