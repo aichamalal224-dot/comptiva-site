@@ -101,6 +101,19 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       return json({ error: "Moyen de paiement non configuré côté serveur." }, 409);
     }
 
+    // Subscription currency follows the merchant's saved profile, never a client-supplied country or amount.
+    // Legacy profiles without a currency remain GNF.
+    let merchantData;
+    try {
+      merchantData = await readDocument(env, "users/" + merchant.uid + "/comptivaData/main");
+    } catch (_) {
+      return json({ error: "Profil du commerce indisponible. Réessaie après synchronisation." }, 503);
+    }
+    const profile = merchantData && merchantData.db && typeof merchantData.db === "object"
+      ? merchantData.db.profile : null;
+    const currency = profile && profile.currency === "XOF" ? "XOF" : "GNF";
+    const amount = currency === "XOF" ? 5200 : 75000;
+
     const normalizedReference = reference.toLocaleLowerCase("en-US");
     const referenceHash = await hash(normalizedReference);
     const requestId = await hash(merchant.uid + ":" + referenceHash);
@@ -114,8 +127,8 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       reference: { stringValue: reference },
       referenceHash: { stringValue: referenceHash },
       method: { stringValue: method },
-      amount: { integerValue: "75000" },
-      currency: { stringValue: "GNF" },
+      amount: { integerValue: String(amount) },
+      currency: { stringValue: currency },
       status: { stringValue: "pending_manual_verification" },
       paymentConfirmed: { booleanValue: false }
     };
@@ -145,7 +158,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
             type: { stringValue: "payment" },
             event: { stringValue: "payment_request_submitted" },
             title: { stringValue: "Nouvelle demande de paiement" },
-            message: { stringValue: business + " — demande reçue, en attente de vérification manuelle. Ce n'est pas une confirmation de paiement." },
+            message: { stringValue: business + " — demande reçue pour " + amount.toLocaleString("fr-FR") + " " + (currency === "XOF" ? "FCFA" : "GNF") + ", en attente de vérification manuelle. Ce n'est pas une confirmation de paiement." },
             status: { stringValue: "unread" },
             merchantUid: { stringValue: merchant.uid },
             requestId: { stringValue: requestId }
