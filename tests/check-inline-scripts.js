@@ -355,7 +355,7 @@ if (!html.includes("currencyModel.resolveRecordCurrency(payment)!==currencyModel
   throw new Error('Repayments and customer credits must preserve the exact originating debt currency.');
 }
 const productPriceHelperStart = html.indexOf('function productPricesByCurrency(product,kind)');
-const productPriceHelperEnd = html.indexOf('\\nfunction moneyForPriceMap(', productPriceHelperStart);
+const productPriceHelperEnd = html.indexOf('\nfunction moneyForPriceMap(', productPriceHelperStart);
 if (productPriceHelperStart < 0 || productPriceHelperEnd < 0) throw new Error('Classic product currency price helper is missing.');
 const productPriceContext = {};
 vm.runInNewContext(html.slice(productPriceHelperStart, productPriceHelperEnd) + '; this.getProductPrices = productPricesByCurrency;', productPriceContext);
