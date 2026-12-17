@@ -39,4 +39,6 @@ test("merchant profile exposes XOF/FCFA and locks currency after financial histo
   assert.match(html, /Franc CFA BCEAO \(FCFA – XOF\)/);
   assert.match(html, /hasFinancialHistory/);
   assert.match(html, /La devise est verrouillée/);
+  assert.match(html, /'name','phone','address','updatedAt','currency'/);
+  assert.match(html, /!\['GNF','XOF'\]\.includes\(data\.profile\.currency\)/);
 });
