@@ -1270,7 +1270,29 @@ async function krediLoadMerchantSubscription(){
  const requestedUid=krediUser.uid;
  const requestedStore=krediStore;
  try{
-  const snap=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
+  let snap=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
+  // Le déclencheur Firebase Auth crée l'essai juste après la création du compte.
+  // Pour ce seul nouvel inscrit, attendre sa transaction serveur plutôt que
+  // d'afficher à tort « Non démarré » pendant le délai du déclencheur.
+  if(!snap.exists&&window.comptivaSignupPending&&
+     (!window.comptivaSignupPendingUid||window.comptivaSignupPendingUid===requestedUid)){
+   for(let attempt=0;attempt<12&&!snap.exists;attempt++){
+    await new Promise(resolve=>setTimeout(resolve,750));
+    if(!krediUser||krediUser.uid!==requestedUid||krediStore!==requestedStore)return;
+    snap=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
+   }
+   if(window.comptivaSignupPendingUid===requestedUid||!window.comptivaSignupPendingUid){
+    window.comptivaSignupPending=false;window.comptivaSignupPendingUid=null;
+   }
+  }
+  if(snap.exists&&window.comptivaSignupPendingUid===requestedUid){
+   window.comptivaSignupPending=false;window.comptivaSignupPendingUid=null;
+   const status=document.getElementById('trialAutoStatus');
+   if(status)status.textContent='Essai gratuit confirmé : les 14 jours sont calculés depuis la création de ton compte.';
+  }else if(!snap.exists&&window.comptivaSignupPending===false){
+   const status=document.getElementById('trialAutoStatus');
+   if(status)status.textContent='Le démarrage automatique de l’essai n’a pas encore été confirmé. Contacte l’assistance COMPTIVA sans recréer de compte.';
+  }
   // Une réponse tardive ne doit jamais modifier l'abonnement du compte suivant.
   if(!krediUser||krediUser.uid!==requestedUid||krediStore!==requestedStore||krediIsCreator()||!snap)return;
   krediApplyCloudTrial(snap.exists?snap.data():null);
