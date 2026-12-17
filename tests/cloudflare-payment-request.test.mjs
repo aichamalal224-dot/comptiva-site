@@ -31,6 +31,8 @@ test("payment request creates a pending manual-verification record atomically", 
   assert.equal(committed.tx, "tx-test");
   assert.equal(committed.operations.length, 3);
   assert.equal(committed.operations[0].fields.amount.integerValue, "75000");
+  assert.equal(committed.operations[0].fields.currency.stringValue, "GNF");
+  assert.equal(committed.operations[0].fields.billingCurrency.stringValue, "GNF");
   assert.equal(committed.operations[0].fields.paymentConfirmed.booleanValue, false);
   assert.equal(committed.operations[0].transforms[0].setToServerValue, "REQUEST_TIME");
   assert.equal(committed.operations[1].fields.requestId.stringValue, body.requestId);
@@ -139,4 +141,29 @@ test("direct submission rejects invalid server configuration and legacy payment 
     const response = await handler(request({ business: "Boutique", reference: "REF", method }), configuredEnv);
     assert.equal(response.status, 400);
   }
+});
+
+
+test("XOF subscription request stores the server-defined 5000 FCFA price", async () => {
+  let committed;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async (_env, tx, operations) => { committed = operations; },
+    sha256: async value => value === "ref-xof" ? "f".repeat(64) : "e".repeat(64)
+  });
+  const response = await handler(request({ business: "Boutique XOF", reference: "REF-XOF", method: "Orange Money", currency: "XOF" }), configuredEnv);
+  assert.equal(response.status, 201);
+  assert.equal(committed[0].fields.amount.integerValue, "5000");
+  assert.equal(committed[0].fields.currency.stringValue, "XOF");
+  assert.match(committed[2].fields.message.stringValue, /5\\u202f000 FCFA|5 000 FCFA/);
+});
+
+test("unsupported billing currency is rejected before authentication", async () => {
+  let authCalls = 0;
+  const handler = createComptivaPaymentRequestHandler({ authenticate: async () => { authCalls++; return principal; } });
+  const response = await handler(request({ business: "Boutique", reference: "REF", method: "Orange Money", currency: "EUR" }), configuredEnv);
+  assert.equal(response.status, 400);
+  assert.equal(authCalls, 0);
 });
