@@ -12,6 +12,8 @@ function memoryStorage() {
 }
 const purchase={id:"purchase-1",item:"Riz",supplier:"Fournisseur",quantity:2,amount:12000,date:"2026-12-17",method:"Espèces",note:""};
 const operation={operationId:purchase.id,type:"purchase",record:purchase};
+const saleReturn={id:"return-sale-1",saleId:"sale-1",quantity:1,date:"2026-12-17",reason:"Produit non conforme",restock:true,settlement:"Avoir client"};
+const supplierReturn={id:"return-supplier-1",purchaseId:"purchase-1",quantity:1,date:"2026-12-17",reason:"Marchandise endommagée",settlement:"Avoir fournisseur"};
 
 test("sépare strictement la file de chaque commerçant",()=>{
  const storage=memoryStorage(),outbox=createFinancialOutbox({storage,send:async()=>({status:201})});
@@ -108,4 +110,12 @@ test("détecte une signature altérée dans une file persistée",()=>{
  const queue=JSON.parse(storage.getItem(key));queue[0].signature="tampered";
  storage.setItem(key,JSON.stringify(queue));
  assert.throws(()=>outbox.count("merchant-a"),/OUTBOX_CORRUPT/);
+});
+
+
+test("accepte et conserve les deux catégories de retours dans la file hors connexion",()=>{
+ const storage=memoryStorage(),outbox=createFinancialOutbox({storage,send:async()=>({status:201})});
+ outbox.enqueue("merchant-a",{operationId:saleReturn.id,type:"saleReturn",record:saleReturn});
+ outbox.enqueue("merchant-a",{operationId:supplierReturn.id,type:"supplierReturn",record:supplierReturn});
+ assert.equal(outbox.count("merchant-a"),2);
 });
