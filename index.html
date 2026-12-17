@@ -489,7 +489,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       </div>
       <div class="card" style="margin-bottom:14px"><h3>Informations sur l’abonnement</h3><p>Bienvenue sur <b>COMPTIVA</b>. Gérez vos ventes, vos clients, les crédits, les remboursements et votre stock au même endroit.</p><p><b>Tarif : 75 000 GNF pour 30 jours, après 14 jours d’essai.</b></p><div class="notice">Les coordonnées officielles sont chargées depuis le service de configuration COMPTIVA. Vérifie toujours le nom du bénéficiaire dans ton application Mobile Money avant de confirmer un transfert.</div><p>Ne transférez aucun argent vers un numéro communiqué en dehors d’une page de paiement officielle. N’indiquez jamais votre code PIN ni un code SMS.</p><button class="soft" onclick="copyMerchantMessage()">Copier les informations sur l’abonnement</button></div>
       <div class="layout">
-        <div class="card"><h3>1. Essai gratuit automatique</h3><p>Les 14 jours commencent automatiquement dès la création de ton compte COMPTIVA. Tu n’as aucune action à effectuer.</p><p>À la fin des 14 jours, un abonnement de 75 000 GNF pour 30 jours sera demandé pour continuer à utiliser les fonctions réservées aux abonnés.</p><p id="trialAutoStatus" class="success" role="status" aria-live="polite">Le démarrage de l’essai est confirmé par le serveur COMPTIVA.</p></div>
+        <div class="card"><h3>1. Essai gratuit automatique</h3><p>Les 14 jours commencent automatiquement dès la création de ton compte COMPTIVA. Tu n’as aucune action à effectuer.</p><p>À la fin des 14 jours, un abonnement de 75 000 GNF pour 30 jours sera demandé pour continuer à utiliser les fonctions réservées aux abonnés.</p><p id="trialAutoStatus" class="success" role="status" aria-live="polite">L’essai sera confirmé par le serveur COMPTIVA après la création du compte.</p></div>
         <div class="card" id="paymentMethodsCard"><div class="pagehead"><div><h3>2. Moyens de paiement</h3><p>Coordonnées officielles récupérées depuis le service sécurisé COMPTIVA.</p></div><button class="soft" type="button" onclick="loadPaymentConfig()">↻ Actualiser</button></div><div id="paymentConfigStatus" class="notice" role="status" aria-live="polite">Chargement des coordonnées de paiement…</div><div id="paymentProviderList" class="formgrid" aria-live="polite"><div class="empty">Vérification de la configuration Orange Money et MTN MoMo…</div></div><p class="footer">Montant : <b>75 000 GNF</b> pour 30 jours. N’effectue aucun transfert si le numéro ou le nom du bénéficiaire n’est pas affiché et vérifié. Ne communique jamais ton code PIN ni un code SMS.</p></div>
         <div class="card"><h3>3. Envoyer la demande de vérification</h3><div class="field"><label for="manualBusiness">Nom de la boutique / entreprise</label><input id="manualBusiness" maxlength="80" placeholder="Ex. Boutique Aminata" required></div><div class="field"><label for="manualPhone">Téléphone du commerçant (facultatif)</label><input id="manualPhone" maxlength="30" placeholder="Ex. +224..."></div><div class="field"><label for="manualReference">Référence de la transaction</label><input id="manualReference" maxlength="80" placeholder="Référence Orange Money"></div><div class="field"><label for="manualMethod">Moyen utilisé</label><select id="manualMethod" required><option value="">Choisir un moyen configuré</option><option value="Orange Money" disabled>Orange Money</option><option value="MTN MoMo" disabled>MTN MoMo</option></select></div><button class="green" id="submitManualPaymentButton" disabled onclick="submitManualPayment()">Envoyer pour vérification</button><p id="manualPaymentAvailability" class="footer" role="status">Envoi indisponible : aucun numéro Mobile Money n’est configuré.</p><p class="footer">N’indique jamais ton code PIN ni un code SMS. La demande ne confirme pas que l’argent a été reçu.</p></div>
       </div>
@@ -1270,28 +1270,25 @@ async function krediLoadMerchantSubscription(){
  const requestedUid=krediUser.uid;
  const requestedStore=krediStore;
  try{
+  const signupPendingForThisUser=!!(window.comptivaSignupPending&&
+   (!window.comptivaSignupPendingUid||window.comptivaSignupPendingUid===requestedUid));
   let snap=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
   // Le déclencheur Firebase Auth crée l'essai juste après la création du compte.
   // Pour ce seul nouvel inscrit, attendre sa transaction serveur plutôt que
   // d'afficher à tort « Non démarré » pendant le délai du déclencheur.
-  if(!snap.exists&&window.comptivaSignupPending&&
-     (!window.comptivaSignupPendingUid||window.comptivaSignupPendingUid===requestedUid)){
+  if(!snap.exists&&signupPendingForThisUser){
    for(let attempt=0;attempt<12&&!snap.exists;attempt++){
     await new Promise(resolve=>setTimeout(resolve,750));
     if(!krediUser||krediUser.uid!==requestedUid||krediStore!==requestedStore)return;
     snap=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
    }
-   if(window.comptivaSignupPendingUid===requestedUid||!window.comptivaSignupPendingUid){
-    window.comptivaSignupPending=false;window.comptivaSignupPendingUid=null;
-   }
   }
-  if(snap.exists&&window.comptivaSignupPendingUid===requestedUid){
+  if(signupPendingForThisUser){
    window.comptivaSignupPending=false;window.comptivaSignupPendingUid=null;
    const status=document.getElementById('trialAutoStatus');
-   if(status)status.textContent='Essai gratuit confirmé : les 14 jours sont calculés depuis la création de ton compte.';
-  }else if(!snap.exists&&window.comptivaSignupPending===false){
-   const status=document.getElementById('trialAutoStatus');
-   if(status)status.textContent='Le démarrage automatique de l’essai n’a pas encore été confirmé. Contacte l’assistance COMPTIVA sans recréer de compte.';
+   if(status)status.textContent=snap.exists
+    ?'Essai gratuit confirmé : les 14 jours sont calculés depuis la création de ton compte.'
+    :'Le démarrage automatique de l’essai n’a pas encore été confirmé. Contacte l’assistance COMPTIVA sans recréer de compte.';
   }
   // Une réponse tardive ne doit jamais modifier l'abonnement du compte suivant.
   if(!krediUser||krediUser.uid!==requestedUid||krediStore!==requestedStore||krediIsCreator()||!snap)return;
