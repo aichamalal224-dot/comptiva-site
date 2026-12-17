@@ -622,6 +622,114 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
   return { ok: true, status: resultingStatus, receiptId, alreadyApplied };
 });
 
+
+/**
+ * Retour fournisseur : transaction unique sur le stock, la pièce d'achat,
+ * le reçu de retour, le mouvement et le journal financier.
+ * Aucun avoir fournisseur n'est accepté.
+ */
+exports.recordSupplierReturn = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, purchaseId, returnId, idempotencyKey, quantity: returnQty,
+    method, reason } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(purchaseId) ||
+      !safeId(returnId) || !safeId(idempotencyKey) ||
+      !nonNegativeQty(returnQty) || returnQty <= 0 ||
+      !['Espèces', 'Orange Money', 'Mobile Money'].includes(method) ||
+      typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 500) {
+    fail('invalid-argument', 'Retour fournisseur invalide : quantité, mode de remboursement ou motif incorrect.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut enregistrer un retour fournisseur.');
+  const purchaseRef = actor.storeRef.collection('purchases').doc(purchaseId);
+  const returnRef = actor.storeRef.collection('supplierReturns').doc(returnId);
+  const productRef = actor.storeRef.collection('products').doc(
+    // Le produit est lu depuis la pièce d'achat dans la transaction.
+    'pending'
+  );
+  const idemRef = actor.orgRef.collection('supplierReturnIdempotency').doc(idempotencyKey);
+  let response = null;
+  await db.runTransaction(async tx => {
+    const [purchaseSnap, returnSnap, idemSnap] = await Promise.all([
+      tx.get(purchaseRef), tx.get(returnRef), tx.get(idemRef)
+    ]);
+    if (!purchaseSnap.exists) fail('not-found', 'Pièce d’achat fournisseur introuvable.');
+    const purchase = purchaseSnap.data() || {};
+    if (purchase.organizationId !== orgId || purchase.storeId !== storeId ||
+        purchase.id !== purchaseId || !safeId(purchase.productId) ||
+        !nonNegativeQty(purchase.quantity) || purchase.quantity <= 0 ||
+        !positiveInt(purchase.unitPrice) || !positiveInt(purchase.amount)) {
+      fail('failed-precondition', 'Pièce d’achat incohérente : retour refusé.');
+    }
+    const actualProductRef = actor.storeRef.collection('products').doc(purchase.productId);
+    const movementRef = actor.orgRef.collection('stockMovements').doc('supplier_return_' + returnId);
+    const ledgerRef = actor.orgRef.collection('financialLedger').doc('supplier_return_' + returnId);
+    const [productSnap, movementSnap, ledgerSnap] = await Promise.all([
+      tx.get(actualProductRef), tx.get(movementRef), tx.get(ledgerRef)
+    ]);
+    const signature = JSON.stringify({ orgId, storeId, purchaseId, returnId, returnQty, method, reason: reason.trim() });
+    if (returnSnap.exists || idemSnap.exists || movementSnap.exists || ledgerSnap.exists) {
+      const prior = returnSnap.exists ? returnSnap.data() || {} : {};
+      const idem = idemSnap.exists ? idemSnap.data() || {} : {};
+      const movement = movementSnap.exists ? movementSnap.data() || {} : {};
+      const ledger = ledgerSnap.exists ? ledgerSnap.data() || {} : {};
+      if (returnSnap.exists && idemSnap.exists && movementSnap.exists && ledgerSnap.exists &&
+          idem.signature === signature && prior.purchaseId === purchaseId &&
+          prior.quantity === returnQty && prior.method === method &&
+          movement.movementType === 'supplier_return' && movement.operationId === returnId &&
+          movement.productId === purchase.productId && movement.quantityDelta === -returnQty &&
+          ledger.operationType === 'supplier_return' && ledger.operationId === returnId &&
+          ledger.direction === 'inflow' && ledger.amount === prior.refundAmount &&
+          ledger.currency === (purchase.currency || 'GNF')) {
+        response = { ok: true, returnId, refundAmount: prior.refundAmount, currency: purchase.currency || 'GNF', alreadyApplied: true };
+        return;
+      }
+      fail('data-loss', 'Retour déjà référencé mais historique de stock ou financier incomplet/incohérent.');
+    }
+    if (!productSnap.exists) fail('not-found', 'Produit du retour introuvable dans ce magasin.');
+    const product = productSnap.data() || {};
+    if (product.organizationId !== orgId || product.storeId !== storeId ||
+        (product.productId && product.productId !== purchase.productId) ||
+        !nonNegativeQty(product.quantity)) {
+      fail('failed-precondition', 'Fiche produit ou stock invalide.');
+    }
+    const alreadyReturned = purchase.returnedQuantity === undefined ? 0 : purchase.returnedQuantity;
+    if (!nonNegativeQty(alreadyReturned) || alreadyReturned > purchase.quantity ||
+        quantity(alreadyReturned) + quantity(returnQty) > quantity(purchase.quantity)) {
+      fail('failed-precondition', 'Le retour dépasse la quantité réellement reçue encore disponible au retour.');
+    }
+    if (quantity(product.quantity) < quantity(returnQty)) {
+      fail('failed-precondition', 'Stock insuffisant : les articles retournés ne sont plus disponibles.');
+    }
+    const refundAmount = Math.round(returnQty * purchase.unitPrice);
+    if (!positiveInt(refundAmount) || refundAmount > purchase.amount) {
+      fail('failed-precondition', 'Montant de remboursement fournisseur invalide.');
+    }
+    const nextReturned = fromUnits(quantity(alreadyReturned) + quantity(returnQty));
+    tx.update(actualProductRef, { quantity: fromUnits(quantity(product.quantity) - quantity(returnQty)),
+      updatedAt: FieldValue.serverTimestamp() });
+    tx.update(purchaseRef, { returnedQuantity: nextReturned,
+      returnedAmount: (purchase.returnedAmount || 0) + refundAmount,
+      updatedAt: FieldValue.serverTimestamp() });
+    tx.create(returnRef, { id: returnId, organizationId: orgId, storeId, purchaseId,
+      productId: purchase.productId, supplierName: purchase.supplier || '',
+      quantity: returnQty, refundAmount, currency: purchase.currency || 'GNF',
+      method, reason: reason.trim(), createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(movementRef, { id: movementRef.id, organizationId: orgId, storeId,
+      productId: purchase.productId, movementType: 'supplier_return', operationId: returnId,
+      quantityDelta: -returnQty, idempotencyKey: 'supplier_return_' + idempotencyKey,
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(ledgerRef, { id: ledgerRef.id, organizationId: orgId, storeId,
+      operationType: 'supplier_return', operationId: returnId, direction: 'inflow',
+      amount: refundAmount, currency: purchase.currency || 'GNF', method,
+      purchaseId, supplierName: purchase.supplier || '',
+      idempotencyKey, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { returnId, signature, purchaseId, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp() });
+    response = { ok: true, returnId, refundAmount, currency: purchase.currency || 'GNF', alreadyApplied: false };
+  });
+  return response;
+});
+
 exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId } = request.data || {};
   const actor = await actorFor.call(request, orgId, storeId, 'debts:read');
