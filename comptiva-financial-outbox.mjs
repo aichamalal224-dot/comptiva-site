@@ -14,8 +14,10 @@ function readQueue(storage, key) {
   try { parsed = JSON.parse(raw); } catch { throw new Error("OUTBOX_CORRUPT"); }
   if (!Array.isArray(parsed) || parsed.some(item =>
     !item || typeof item !== "object" || !SAFE_OPERATION.test(item.operationId || "") ||
-    !TYPES.has(item.type) || !item.record || item.record.id !== item.operationId ||
-    typeof item.signature !== "string"
+    !TYPES.has(item.type) || !item.record || typeof item.record !== "object" ||
+    Array.isArray(item.record) || item.record.id !== item.operationId ||
+    typeof item.signature !== "string" ||
+    item.signature !== JSON.stringify({ type: item.type, record: item.record })
   )) throw new Error("OUTBOX_CORRUPT");
   return parsed;
 }
@@ -70,7 +72,9 @@ export function createFinancialOutbox({ storage, send }) {
           )));
         }
       } catch (error) {
-        return { sent, remaining: readQueue(storage, key).length, blocked: true, reason: "storage", error };
+        let remaining = null;
+        try { remaining = readQueue(storage, key).length; } catch { /* preserve unknown count */ }
+        return { sent, remaining, blocked: true, reason: "storage", error };
       }
       sent += 1;
     }
