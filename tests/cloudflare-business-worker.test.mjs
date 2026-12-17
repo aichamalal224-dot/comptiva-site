@@ -28,7 +28,7 @@ test("test Worker health is explicit and never exposes production origin", async
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
     "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review",
-    "manual-subscription-activation", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data"
+    "manual-subscription-activation", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "preview-legacy-migration", "migrate-legacy-data", "financial-ledger-entry"
   ]);
 });
 
@@ -156,6 +156,7 @@ test("all remaining mounted business routes are wired and fail closed on malform
     ["https://worker.test/api/transfers/dispatch", "POST"],
     ["https://worker.test/api/transfers/receive", "POST"],
     ["https://worker.test/api/sales/record", "POST"],
+    ["https://worker.test/api/financial/entry", "POST"],
     ["https://worker.test/api/orders/patron-task/transition", "POST"],
     ["https://worker.test/api/payments/request", "POST"],
     ["https://worker.test/api/admin/payment-requests/review", "POST"],
