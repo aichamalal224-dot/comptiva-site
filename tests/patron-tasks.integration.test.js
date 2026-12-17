@@ -1179,7 +1179,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     } });
     const minimal = await callable('previewLegacyDataMigration')({ orgId, storeId: 'store-a' });
     assert.equal(minimal.data.status, 'preview_ready');
-    for (const table of ['payments', 'purchases', 'expenses', 'products']) {
+    for (const table of ['payments', 'customerCredits', 'purchases', 'expenses', 'products']) {
       assert.equal(minimal.data.tables[table].count, 0);
       assert.equal(minimal.data.tables[table].invalidRows, 0);
     }
@@ -1222,6 +1222,12 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
         amount: 100, date: '2026-12-01', due: '2026-12-15' }],
       payments: [{ id: 'valid-payment', debtId: 'valid-debt', amount: 25,
         date: '2026-12-02', method: 'Orange Money' }],
+      customerCredits: [
+        { id: 'valid-credit-issued', clientId: 'valid-client', type: 'issued', amount: 20,
+          currency: 'GNF', sourcePaymentId: 'valid-payment', sourceDebtId: 'valid-debt' },
+        { id: 'valid-credit-applied', clientId: 'valid-client', type: 'applied', amount: 5,
+          currency: 'GNF', sourceCreditId: 'valid-credit-issued', debtId: 'valid-debt', paymentId: 'valid-payment' }
+      ],
       purchases: [{ id: 'valid-purchase', productId: 'valid-product', quantity: 2,
         amount: 80, date: '2026-12-01', method: 'Espèces' }],
       expenses: [{ id: 'valid-expense', amount: 15, date: '2026-12-02', method: 'Mobile Money' }]
@@ -1230,11 +1236,12 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(validPreview.data.status, 'preview_ready');
     assert.deepEqual(validPreview.data.blockers, []);
     assert.equal(validPreview.data.writable, false);
-    for (const table of ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products']) {
-      assert.equal(validPreview.data.tables[table].count, table === 'sales' ? 2 : 1, table);      assert.equal(validPreview.data.tables[table].invalidRows, 0, table);
+    for (const table of ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products']) {
+      assert.equal(validPreview.data.tables[table].count, table === 'sales' ? 2 : table === 'customerCredits' ? 2 : 1, table);      assert.equal(validPreview.data.tables[table].invalidRows, 0, table);
       assert.equal(validPreview.data.tables[table].collisions, 0, table);
     }
     assert.equal((await legacyRef.get()).data().db.sales.length, 2);
+    assert.equal((await org.collection('stores').doc('store-a').collection('customerCredits').doc('valid-credit-issued').get()).exists, false);
     assert.equal((await org.collection('stores').doc('store-a').collection('sales').doc('valid-credit-sale').get()).exists, false);
     assert.equal((await org.collection('stores').doc('store-a').collection('sales').doc('legacy-partial-credit-sale').get()).exists, false);
 
@@ -1251,6 +1258,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       {
         db: { clients: [{ id: 'client-ok' }], sales: [], debts: [], payments: [{ id: 'payment-x', debtId: 'missing-debt', amount: 20, date: '2026-12-01' }] },
         blocker: 'financial:payment_debt_reference_invalid'
+      },
+      {
+        db: { clients: [{ id: 'client-ok' }], sales: [], debts: [],
+          customerCredits: [{ id: 'credit-x', clientId: 'missing-client', type: 'issued', amount: 20, currency: 'GNF' }] },
+        blocker: 'financial:customer_credit_client_reference_invalid'
       },
       {
         db: {
