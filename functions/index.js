@@ -767,6 +767,100 @@ exports.recordStoreExpense = onCall({ region: REGION }, async function(request) 
   return response;
 });
 
+exports.getStoreCancellableCreditSales = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  const actor = await actorFor.call(request, orgId, storeId, 'sales:read');
+  const snapshot = await actor.storeRef.collection('sales').limit(200).get();
+  const sales = snapshot.docs.map(doc => {
+    const sale = doc.data() || {};
+    if (sale.organizationId !== orgId || sale.storeId !== storeId ||
+        sale.saleType !== 'credit' || sale.paidAmount !== 0 || sale.cancelledAt ||
+        !safeId(sale.id) || sale.id !== doc.id || !safeId(sale.debtId) ||
+        !safeId(sale.productId) || !nonNegativeQty(sale.quantity)) return null;
+    return { saleId: doc.id, productName: typeof sale.productName === 'string' ? sale.productName : doc.id,
+      quantity: sale.quantity, total: sale.total, creditAmount: sale.creditAmount, date: sale.date || null };
+  }).filter(Boolean);
+  return { sales, truncated: snapshot.size === 200 };
+});
+
+exports.cancelUnpaidStoreCreditSale = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, saleId, idempotencyKey } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(saleId) || !safeId(idempotencyKey)) {
+    fail('invalid-argument', 'Référence d’annulation invalide.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'sales:cancel');
+  const saleRef = actor.storeRef.collection('sales').doc(saleId);
+  const initialSaleSnap = await saleRef.get();
+  if (!initialSaleSnap.exists) fail('not-found', 'Vente introuvable.');
+  const initialSale = initialSaleSnap.data() || {};
+  if (!safeId(initialSale.debtId) || !safeId(initialSale.productId)) {
+    fail('failed-precondition', 'Vente non éligible à cette annulation sécurisée.');
+  }
+  const debtRef = actor.storeRef.collection('debts').doc(initialSale.debtId);
+  const productRef = actor.storeRef.collection('products').doc(initialSale.productId);
+  const idemRef = actor.orgRef.collection('saleCancellationIdempotency').doc(idempotencyKey);
+  const movementRef = actor.orgRef.collection('stockMovements').doc('sale_cancel_' + saleId);
+  const ledgerRef = actor.orgRef.collection('financialLedger').doc('sale_cancellation_' + saleId);
+  const paymentHistory = db.collectionGroup('payments')
+    .where('organizationId', '==', orgId).where('debtId', '==', initialSale.debtId);
+  const signature = JSON.stringify({ orgId, storeId, saleId });
+  let response = null;
+  await db.runTransaction(async tx => {
+    const [saleSnap, debtSnap, productSnap, idemSnap, movementSnap, ledgerSnap, paymentsSnap] = await Promise.all([
+      tx.get(saleRef), tx.get(debtRef), tx.get(productRef), tx.get(idemRef),
+      tx.get(movementRef), tx.get(ledgerRef), tx.get(paymentHistory)
+    ]);
+    if (!saleSnap.exists) fail('not-found', 'Vente introuvable.');
+    const sale = saleSnap.data() || {};
+    if (idemSnap.exists || movementSnap.exists || ledgerSnap.exists) {
+      const prior = idemSnap.exists ? idemSnap.data() : {};
+      if (prior.signature === signature && sale.cancelledAt && movementSnap.exists && ledgerSnap.exists) {
+        response = { ok: true, saleId, alreadyApplied: true };
+        return;
+      }
+      fail('already-exists', 'Cette annulation ou sa clé d’idempotence a déjà servi.');
+    }
+    if (sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== saleId ||
+        sale.saleType !== 'credit' || sale.paidAmount !== 0 || sale.cancelledAt ||
+        sale.debtId !== initialSale.debtId || sale.productId !== initialSale.productId ||
+        !nonNegativeQty(sale.quantity) || sale.quantity <= 0) {
+      fail('failed-precondition', 'Seule une vente à crédit entièrement impayée et non annulée peut être annulée.');
+    }
+    if (!debtSnap.exists || !productSnap.exists) fail('failed-precondition', 'Dette ou produit lié introuvable.');
+    const debt = debtSnap.data() || {}, product = productSnap.data() || {};
+    if (debt.organizationId !== orgId || debt.storeId !== storeId || debt.saleId !== saleId ||
+        debt.amount !== sale.creditAmount || debt.paidAmount !== 0 ||
+        debt.remaining !== debt.amount || debt.status !== 'unpaid' ||
+        product.organizationId !== orgId || product.storeId !== storeId ||
+        (product.productId && product.productId !== sale.productId) ||
+        !nonNegativeQty(product.quantity)) {
+      fail('failed-precondition', 'Dette ou stock incohérent : annulation refusée.');
+    }
+    if (!paymentsSnap.empty) fail('failed-precondition', 'Des remboursements existent pour cette dette : annulation refusée.');
+    const nextUnits = quantity(product.quantity) + quantity(sale.quantity);
+    if (!Number.isSafeInteger(nextUnits) || nextUnits > Number.MAX_SAFE_INTEGER) {
+      fail('failed-precondition', 'Le stock restauré dépasserait la limite représentable.');
+    }
+    tx.update(productRef, { quantity: fromUnits(nextUnits), updatedAt: FieldValue.serverTimestamp() });
+    tx.update(debtRef, { status: 'cancelled', remaining: 0, cancelledAt: FieldValue.serverTimestamp(),
+      cancellationId: 'sale_cancel_' + saleId, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(saleRef, { cancelledAt: FieldValue.serverTimestamp(), cancellationId: 'sale_cancel_' + saleId,
+      cancellationReason: 'unpaid_credit_sale', updatedAt: FieldValue.serverTimestamp() });
+    tx.create(movementRef, { id: movementRef.id, organizationId: orgId, storeId,
+      productId: sale.productId, movementType: 'sale_cancellation', operationId: saleId,
+      quantityDelta: sale.quantity, idempotencyKey: 'sale_cancel_' + idempotencyKey,
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(ledgerRef, { id: ledgerRef.id, organizationId: orgId, storeId,
+      operationType: 'sale_cancellation', operationId: saleId, direction: 'reversal',
+      amount: sale.creditAmount, currency: sale.currency || null, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { saleId, signature, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp() });
+    response = { ok: true, saleId, stockRestored: sale.quantity, alreadyApplied: false };
+  });
+  return response;
+});
+
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
   const { orgId, fromStoreId, transferId, idempotencyKey } = request.data || {};
   if (!safeId(orgId) || !safeId(fromStoreId) || !safeId(transferId) || !safeId(idempotencyKey)) {
