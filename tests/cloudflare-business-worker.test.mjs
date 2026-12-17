@@ -166,7 +166,8 @@ test("all remaining mounted business routes are wired and fail closed on malform
     ["https://worker.test/api/stores/org-1/store-1/open-debts", "POST"],
     ["https://worker.test/api/stores/org-1/store-1/incoming-transfers", "POST"],
     ["https://worker.test/api/stores/org-1/store-1/transfer-products", "POST"],
-    ["https://worker.test/api/stores/org-1/store-1/seller-presence", "POST"]
+    ["https://worker.test/api/stores/org-1/store-1/seller-presence", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/product-prices-update", "POST"]
   ];
   for (const [url, method] of cases) {
     const response = await worker.fetch(new Request(url, {
