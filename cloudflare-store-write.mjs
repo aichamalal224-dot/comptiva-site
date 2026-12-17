@@ -9,6 +9,7 @@ import {
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
+import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
 function jsonBody(request) {
   return request.json().catch(() => null);
@@ -24,10 +25,16 @@ export function createComptivaStoreWriteOperations(
   const commit = deps.commit || commitFirestoreTransaction;
   const rollback = deps.rollback || rollbackFirestoreTransaction;
   const makeId = deps.makeId || (() => crypto.randomUUID().replace(/-/g, ""));
+  const isTestEnvironment = deps.isTestEnvironment || isComptivaFirebaseEnvironment;
   return Object.freeze({
     "product-prices-update": Object.freeze({
       action: "products:manage",
       execute: async ({ request, env, orgId, storeId, access }) => {
+        if (!isTestEnvironment(env)) {
+          const error = new Error("Mise à jour des prix indisponible hors environnement TEST.");
+          error.code = "permission-denied";
+          throw error;
+        }
         if (!access || access.role !== "owner" || access.orgId !== orgId ||
             access.storeId !== storeId || typeof access.uid !== "string") {
           const error = new Error("Seul le patron du magasin peut modifier les prix produits.");
