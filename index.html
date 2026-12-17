@@ -1469,6 +1469,10 @@ function comptivaApplyFinancialOutboxConfirmations(confirmations){
    const payment=(db.payments||[]).find(item=>item&&item.id===operationId);
    if(payment){
     payment.amount=confirmation.appliedAmount;
+    if(Number.isSafeInteger(confirmation.creditRemaining)&&confirmation.creditRemaining>=0){
+     const applied=(db.customerCredits||[]).find(item=>item&&item.id===operationId+'_applied'&&item.type==='applied');
+     if(applied)applied.amount=confirmation.appliedAmount;
+    }
     if(Number.isSafeInteger(confirmation.surplus)&&confirmation.surplus>=0){
      payment.creditAmount=confirmation.surplus;
      const issued=(db.customerCredits||[]).find(item=>item&&item.id===operationId+'_credit'&&item.type==='issued');
