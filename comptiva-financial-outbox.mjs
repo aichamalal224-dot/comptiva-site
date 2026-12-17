@@ -30,6 +30,52 @@ export function createFinancialOutbox({ storage, send }) {
       typeof storage.setItem !== "function" || typeof send !== "function")
     throw new Error("OUTBOX_INVALID_DEPENDENCIES");
 
+  const activeFlushes = new Map();
+
+  async function flushQueue(uid, key) {
+    let sent = 0;
+    while (true) {
+      // Always re-read: an operation may have been enqueued while the previous
+      // request was in flight. Never write back a stale snapshot of the queue.
+      const queue = readQueue(storage, key);
+      if (queue.length === 0) return { sent, remaining: 0, blocked: false, reason: null };
+      const item = queue[0];
+      let response;
+      try {
+        response = await send({
+          operationId: item.operationId,
+          type: item.type,
+          record: item.record
+        });
+      } catch (error) {
+        return { sent, remaining: readQueue(storage, key).length, blocked: true, reason: "network", error };
+      }
+      const status = Number(response?.status);
+      if (!(status === 200 || status === 201)) {
+        return {
+          sent, remaining: readQueue(storage, key).length, blocked: true,
+          reason: status >= 400 && status < 500 ? "rejected" : "server",
+          status
+        };
+      }
+
+      // Remove only the exact acknowledged version. If persistence fails, keep
+      // the operation for an idempotent retry rather than reporting it as cleared.
+      try {
+        const latest = readQueue(storage, key);
+        const current = latest.find(candidate => candidate.operationId === item.operationId);
+        if (current && current.signature === item.signature) {
+          storage.setItem(key, JSON.stringify(latest.filter(candidate =>
+            !(candidate.operationId === item.operationId && candidate.signature === item.signature)
+          )));
+        }
+      } catch (error) {
+        return { sent, remaining: readQueue(storage, key).length, blocked: true, reason: "storage", error };
+      }
+      sent += 1;
+    }
+  }
+
   return {
     count(uid) {
       return readQueue(storage, financialOutboxKey(uid)).length;
@@ -57,35 +103,15 @@ export function createFinancialOutbox({ storage, send }) {
       storage.setItem(key, JSON.stringify(next));
       return { queued: true, duplicate: false, count: next.length };
     },
-    async flush(uid) {
+    flush(uid) {
       const key = financialOutboxKey(uid);
-      let queue = readQueue(storage, key);
-      let sent = 0;
-      for (const item of queue) {
-        let response;
-        try {
-          response = await send({
-            operationId: item.operationId,
-            type: item.type,
-            record: item.record
-          });
-        } catch (error) {
-          return { sent, remaining: queue.length, blocked: true, reason: "network", error };
-        }
-        const status = Number(response?.status);
-        if (!(status === 200 || status === 201)) {
-          return {
-            sent, remaining: queue.length, blocked: true,
-            reason: status >= 400 && status < 500 ? "rejected" : "server",
-            status
-          };
-        }
-        // Remove only after the server acknowledges this idempotent operation.
-        queue = queue.filter(candidate => candidate.operationId !== item.operationId);
-        storage.setItem(key, JSON.stringify(queue));
-        sent += 1;
-      }
-      return { sent, remaining: 0, blocked: false, reason: null };
+      const active = activeFlushes.get(uid);
+      if (active) return active;
+      const task = flushQueue(uid, key).finally(() => {
+        if (activeFlushes.get(uid) === task) activeFlushes.delete(uid);
+      });
+      activeFlushes.set(uid, task);
+      return task;
     }
   };
 }
