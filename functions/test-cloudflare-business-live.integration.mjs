@@ -273,6 +273,9 @@ try {
   const paidSaleId = "sale_paid_" + runId.slice(0, 10);
   const creditSaleId = "sale_credit_" + runId.slice(0, 10);
   const creditDebtId = "debt_sale_" + runId.slice(0, 10);
+  const partialDebtId = "debt_partial_" + runId.slice(0, 10);
+  const overpayDebtId = "debt_overpay_" + runId.slice(0, 10);
+  const creditApplyDebtId = "debt_apply_" + runId.slice(0, 10);
   await financialMainRef.set({ db: {
     products: [
       { id: "product_customer_" + runId.slice(0, 8), name: "Riz TEST", quantity: 2, purchasePrice: 5000, salePrice: 7000, alertAt: 0 },
@@ -289,7 +292,13 @@ try {
       productId: "product_supplier_" + runId.slice(0, 8), quantity: 4, amount: 20000,
       date: financialDate, method: "Espèces", note: "Achat jetable d'intégration"
     }],
-    expenses: [], debts: [], payments: [], clients: [{ id: "client_" + runId.slice(0, 8), name: "Client TEST" }], customerCredits: []
+    expenses: [],
+    debts: [
+      { id: partialDebtId, clientId: "client_" + runId.slice(0, 8), amount: 3500, date: financialDate, description: "Dette partielle TEST" },
+      { id: overpayDebtId, clientId: "client_" + runId.slice(0, 8), amount: 2000, date: financialDate, description: "Dette trop-perçu TEST" },
+      { id: creditApplyDebtId, clientId: "client_" + runId.slice(0, 8), amount: 1000, date: financialDate, description: "Dette réglée par avoir TEST" }
+    ],
+    payments: [], clients: [{ id: "client_" + runId.slice(0, 8), name: "Client TEST" }], customerCredits: []
   }});
   createdPaths.push("users/" + ownerUid + "/comptivaData/main");
 
@@ -446,6 +455,52 @@ try {
     return { debtId: debt.id, stockAfterSale: product.quantity };
   });
 
+
+  await check("registre financier TEST — paiement partiel, paiement total et idempotence", async () => {
+    const paymentId = "pay_partial_" + runId.slice(0, 10);
+    const record = { id: paymentId, debtId: partialDebtId, amount: 1000, date: financialDate, method: "Espèces" };
+    const first = await call("/api/financial/entry", ownerToken, "POST", { operationId: paymentId, type: "debtPayment", record });
+    assert(first.status === 201 && first.data.appliedAmount === 1000 && first.data.remainingAfter === 2500,
+      "Paiement partiel incorrect : " + JSON.stringify(first.data));
+    const replay = await call("/api/financial/entry", ownerToken, "POST", { operationId: paymentId, type: "debtPayment", record });
+    assert(replay.status === 200 && replay.data.alreadyApplied === true, "Le rejeu du paiement n'est pas idempotent.");
+    const finalId = paymentId + "_final";
+    const finalRecord = { id: finalId, debtId: partialDebtId, amount: 2500, date: financialDate, method: "Orange Money" };
+    const finalPayment = await call("/api/financial/entry", ownerToken, "POST", { operationId: finalId, type: "debtPayment", record: finalRecord });
+    const snapshot = (await financialMainRef.get()).data().db;
+    const debtPayments = snapshot.payments.filter(item => item.debtId === partialDebtId);
+    assert(finalPayment.status === 201 && finalPayment.data.remainingAfter === 0 &&
+      debtPayments.reduce((sum,item) => sum + item.amount,0) === 3500,
+      "Le paiement total ou le solde de dette n'est pas cohérent.");
+    return { partial: 1000, final: 2500, remaining: 0, replay: "idempotent" };
+  });
+
+  await check("registre financier TEST — trop-perçu converti en avoir puis utilisé sans dépassement", async () => {
+    const paymentId = "pay_overpay_" + runId.slice(0, 10);
+    const record = { id: paymentId, debtId: overpayDebtId, amount: 2500, date: financialDate, method: "Mobile Money" };
+    const paid = await call("/api/financial/entry", ownerToken, "POST", { operationId: paymentId, type: "debtPayment", record });
+    assert(paid.status === 201 && paid.data.appliedAmount === 2000 && paid.data.surplus === 500,
+      "Le trop-perçu n'a pas été isolé en avoir : " + JSON.stringify(paid.data));
+    const creditId = paymentId + "_credit";
+    const applyId = "apply_credit_" + runId.slice(0, 10);
+    const applyRecord = { id: applyId, debtId: creditApplyDebtId, creditId, amount: 400, date: financialDate };
+    const applied = await call("/api/financial/entry", ownerToken, "POST", { operationId: applyId, type: "creditApply", record: applyRecord });
+    assert(applied.status === 201 && applied.data.appliedAmount === 400 &&
+      applied.data.remainingAfter === 600 && applied.data.creditRemaining === 100,
+      "L'avoir n'a pas été appliqué correctement : " + JSON.stringify(applied.data));
+    const excessiveId = applyId + "_extra";
+    const excessive = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: excessiveId, type: "creditApply",
+      record: { ...applyRecord, id: excessiveId, amount: 200 }
+    });
+    const snapshot = (await financialMainRef.get()).data().db;
+    const issued = snapshot.customerCredits.find(item => item.id === creditId);
+    const used = snapshot.customerCredits.filter(item => item.type === "applied" && item.sourceCreditId === creditId)
+      .reduce((sum,item) => sum + item.amount,0);
+    assert(excessive.status === 409 && issued.amount - used === 100,
+      "Le serveur a autorisé une utilisation d'avoir supérieure au solde disponible.");
+    return { overpaymentCredit: 500, applied: 400, creditRemaining: 100, excessiveUse: "blocked" };
+  });
 
   await check("identités Firebase TEST réelles (patron, vendeur, commerçant essai)", async () => {
     assert(ownerToken && sellerToken && trialToken, "Jeton ID Firebase absent.");
