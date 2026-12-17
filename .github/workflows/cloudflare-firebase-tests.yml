@@ -1,8 +1,9 @@
 name: COMPTIVA Cloudflare Firebase foundation tests
 
 on:
+  workflow_dispatch:
   push:
-    branches: [test/cloudflare-business-worker-isolated-v2, test/cloudflare-firebase-foundation]
+    branches: [test/cloudflare-business-worker-isolated-v2, test/cloudflare-firebase-foundation, fix/server-customer-returns-transactional]
     paths:
       - "index.html"
       - "cloudflare-*.mjs"
