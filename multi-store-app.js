@@ -24,7 +24,7 @@
     const taskStore=$('multiStoreTaskStore');if(taskStore)taskStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');
     const migrationTarget=$('multiStoreMigrationTarget');if(migrationTarget){const previous=migrationTarget.value;migrationTarget.innerHTML='<option value="">Choisir le magasin cible</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===previous&&s.status==='active'))migrationTarget.value=previous;else if(stores.filter(s=>s.status==='active').length===1)migrationTarget.value=stores.find(s=>s.status==='active').id;}
     refreshTaskSellerChoices();
-    ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore','multiStoreSupplierStore','multiStoreSupplierReturnStore','multiStoreCustomerReturnStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
+    ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore','multiStoreSupplierStore','multiStoreSupplierReturnStore','multiStoreCustomerReturnStore','multiStoreCustomerCreditStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
   }
   function refreshTaskSellerChoices(){
     const node=$('multiStoreTaskSeller');if(!node)return;
@@ -555,6 +555,35 @@
     }finally{finishOperation(button,success);}
   };
 
+
+
+  window.comptivaApplyCustomerCredit=async function(){
+    const button=$('multiStoreCustomerCreditApplyButton'),statusNode=$('multiStoreCustomerCreditApplyStatus');
+    const storeId=$('multiStoreCustomerCreditStore')?.value;
+    const debtId=$('multiStoreCustomerCreditDebt')?.value.trim();
+    const creditId=$('multiStoreCustomerCreditId')?.value.trim();
+    const amount=Number($('multiStoreCustomerCreditAmount')?.value);
+    if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
+    if(!storeId||!debtId||!creditId||!Number.isSafeInteger(amount)||amount<=0){
+      statusNode.textContent='Indiquez le magasin, la dette, l’avoir et un montant entier positif.';return;
+    }
+    const payload={storeId,debtId,creditId,amount};
+    const pending=pendingOperation('multiStoreCustomerCreditApplyButton','customer_credit_apply',payload);
+    if(pending.error){statusNode.textContent=pending.error;return;}
+    button.disabled=true;statusNode.textContent='Vérification du solde de l’avoir et de la dette côté serveur…';
+    let success=false;
+    try{
+      const result=await callComptivaTaskFunction('applyStoreCustomerCreditToDebt',{
+        orgId:organization.id,storeId,debtId,creditId,paymentId:pending.id,
+        idempotencyKey:pending.id+'_key',amount
+      });
+      statusNode.textContent='Avoir appliqué au registre : '+result.amount+' · aucune entrée de caisse créée.';
+      $('multiStoreCustomerCreditAmount').value='';
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+      success=true;
+    }catch(error){statusNode.textContent='Utilisation refusée : '+(error.message||error)+'.';}
+    finally{finishOperation(button,success);}
+  };
 
   let customerReturnSales=[];
   window.comptivaLoadCustomerReturnSales=async function(){
