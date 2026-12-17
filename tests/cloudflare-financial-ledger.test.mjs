@@ -90,7 +90,7 @@ test("shared debt repayments append an inflow ledger event and verify it on retr
 
 test("owner cancellation UI loads eligible sales and invokes the server callable", () => {
   assert.match(htmlSource, /id="multiStoreOwnerCancellableSale"/);
-  assert.match(appSource, /callComptivaTaskFunction\('getStoreCancellableCreditSales'/);
+  assert.match(appSource, /callComptivaStoreQueryOperation\(organization\.id,storeId,'cancellable-credit-sales'\)/);
   assert.match(appSource, /callComptivaTaskFunction\('cancelUnpaidStoreCreditSale'/);
   assert.match(appSource, /pendingOperation\('multiStoreOwnerCancelSaleButton'/);
 });
