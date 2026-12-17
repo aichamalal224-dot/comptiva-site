@@ -141,20 +141,21 @@
     else setSellerPresence(activeOrgId,false);
   });
 
-  async function callComptivaMigrationEndpoint(path,data){
+  async function callComptivaBusinessEndpoint(path,data,query={}){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
       ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
-    if(!/^https:\/\//.test(api)||!['/api/migration/preview','/api/migration/run'].includes(path))
-      throw new Error('Service sécurisé de migration TEST indisponible.');
+    const allowedPaths=['/api/migration/preview','/api/migration/run','/api/sales/record','/api/stores/currency/configure'];
+    if(!/^https:\/\//.test(api)||!allowedPaths.includes(path))
+      throw new Error('Service métier sécurisé TEST indisponible.');
+    const queryString=Object.entries(query).map(([key,value])=>encodeURIComponent(key)+'='+encodeURIComponent(String(value))).join('&');
     const token=await krediUser.getIdToken();
-    const response=await fetch(api+path,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+    const response=await fetch(api+path+(queryString?'?'+queryString:''),{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
     const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||('Migration refusée (HTTP '+response.status+').'));
+    if(!response.ok)throw new Error(result.error||('Opération refusée (HTTP '+response.status+').'));
     return result;
   }
-
   async function callComptivaTaskFunction(name,data){
     const token=await krediUser.getIdToken();
     const firebaseApp=window.firebase&&firebase.apps&&firebase.apps[0];
@@ -320,7 +321,7 @@
       const selectedId=$('multiStoreMigrationTarget')?.value;
       const target=stores.find(s=>s.id===selectedId&&s.status==='active')||stores.find(s=>s.status==='active')||stores[0];
       if(!target)throw new Error('Aucun magasin actif disponible pour préparer la migration.');
-      const result=await callComptivaMigrationEndpoint('/api/migration/preview',{orgId:organization.id,storeId:target.id});
+      const result=await callComptivaBusinessEndpoint('/api/migration/preview',{orgId:organization.id,storeId:target.id});
       const counts=Object.entries(result.tables||{}).map(([name,value])=>name+': '+value.count+' ligne(s), '+value.collisions+' conflit(s), '+value.invalidRows+' ligne(s) invalide(s)').join(' · ');
       const profileSummary=result.profile?.present?'Profil commerce : présent'+(result.profile.collision?' (conflit de destination)':' (sera copié)'):'Profil commerce : absent';
       const blockers=(result.blockers||[]).join(' · ');
@@ -337,7 +338,7 @@
     const node=$('multiStoreDashboardStatus');
     if(node)node.textContent='Migration en cours : copie sécurisée du prochain lot…';
     try{
-      const result=await callComptivaMigrationEndpoint('/api/migration/run',{orgId:organization.id,storeId:target.id,confirm:true});
+      const result=await callComptivaBusinessEndpoint('/api/migration/run',{orgId:organization.id,storeId:target.id,confirm:true});
       if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
       if(node)node.textContent=result.status==='completed'
         ?'Migration terminée : '+result.migrated+' ligne(s) copiée(s). Les données historiques d’origine sont conservées.'
@@ -535,7 +536,7 @@
     if(operation.error){statusNode.textContent=operation.error;return;}
     button.disabled=true;statusNode.textContent='Enregistrement sécurisé en cours…';
     try{
-      const result=await callComptivaTaskFunction('recordStoreSale',{orgId:organization.id,storeId,saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone});
+      const result=await callComptivaBusinessEndpoint('/api/sales/record',{saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone,currency:'GNF'},{orgId:organization.id,storeId});
       finishOperation(button,true);
       statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' GNF'+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
       $('multiStoreSellerSalesQuantity').value='1';$('multiStoreSellerSalesClient').value='';$('multiStoreSellerSalesPhone').value='';
@@ -583,7 +584,7 @@
     if(operation.error){statusNode.textContent=operation.error;return;}
     button.disabled=true;statusNode.textContent='Enregistrement sécurisé en cours…';
     try{
-      const result=await callComptivaTaskFunction('recordStoreSale',{orgId:organization.id,storeId,saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone});
+      const result=await callComptivaBusinessEndpoint('/api/sales/record',{saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone,currency:'GNF'},{orgId:organization.id,storeId});
       finishOperation(button,true);
       statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' GNF'+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
       $('multiStoreOwnerSalesQuantity').value='1';$('multiStoreOwnerSalesClient').value='';$('multiStoreOwnerSalesPhone').value='';
