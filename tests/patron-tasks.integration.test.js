@@ -46,6 +46,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.match(app, /multiStoreSellerSalesCurrency/);
     assert.match(app, /saleUnitPrice\(product,currency\)/);
     assert.match(app, /validateSaleCatalogPrices/);
+    assert.match(html, /id="multiStoreProductPriceCard"/);
+    assert.match(html, /id="multiStoreOwnerPriceCurrency"/);
+    assert.match(app, /callComptivaStoreWriteOperation\(organization\.id,storeId,'product-prices-update'/);
+    assert.match(app, /window\.comptivaUpdateProductPrice=/);
     assert.equal((app.match(/callComptivaStoreReadOperation\(organization\.id,storeId,'sale-catalog'\)/g) || []).length, 2,
       'les catalogues patron et vendeur doivent utiliser la lecture Worker paginée');
     assert.doesNotMatch(app, /callComptivaTaskFunction\('getStoreSaleCatalog'/,
