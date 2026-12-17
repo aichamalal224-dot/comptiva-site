@@ -42,6 +42,7 @@ const activeSubscription = (subscription, now) =>
 const qtyOk = value => typeof value === "number" && Number.isFinite(value) && value >= 0 &&
   Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
 function applyToSnapshot(type, record, current, nowIso) {
+  const today = typeof nowIso === "string" ? nowIso.slice(0,10) : "";
   if (!current || typeof current !== "object" || Array.isArray(current) ||
       !Array.isArray(current.products) || !Array.isArray(current.purchases) ||
       !Array.isArray(current.expenses) || !Array.isArray(current.sales) ||
