@@ -44,6 +44,6 @@ jobs:
         working-directory: functions
         run: node -e "require.resolve('@google-cloud/firestore'); console.log('Firestore SDK available')"
       - name: Run subscription reminder unit tests
-        run: node --test functions/creator-auth.test.js functions/subscription-reminders.test.js
+        run: node --test functions/creator-auth.test.js functions/subscription-reminders.test.js functions/financial-ledger.test.js
       - name: Run patron and seller Firebase Emulator integration tests
         run: npm run test:patron-tasks-integration
