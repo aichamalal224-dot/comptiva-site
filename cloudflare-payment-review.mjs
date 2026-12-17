@@ -197,6 +197,8 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
           decision: stringValue(decision),
           resultingStatus: stringValue(resultingStatus),
           actorUid: stringValue(principal.uid),
+          paymentAmount: integerValue(current.amount),
+          paymentCurrency: stringValue(current.currency),
           reviewNote: stringValue(note)
         },
         transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
@@ -208,7 +210,9 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         ? "Paiement confirmé — abonnement activé"
         : decision === "reject" ? "Demande de paiement refusée" : "Vérification complémentaire en cours";
       const notificationMessage = decision === "confirm_manual"
-        ? "Votre paiement de 75 000 GNF a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours."
+        ? "Votre paiement de " + Number(current.amount).toLocaleString("fr-FR") + " " +
+          (current.currency === "XOF" ? "FCFA" : "GNF") +
+          " a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours."
         : decision === "reject"
           ? ("Votre demande de paiement a été refusée." + (note ? " Motif : " + note : ""))
           : "Votre demande a été transmise pour vérification complémentaire. Aucun paiement n'est encore confirmé.";
