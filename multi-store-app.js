@@ -190,6 +190,26 @@
     }while(pageToken);
     return {...storeCurrencyPolicy,products,truncated:false};
   }
+  async function callComptivaStoreQueryOperation(orgId,storeId,operation){
+    const allowedOperations=['supplier-returnable-purchases','customer-returnable-sales','cancellable-credit-sales'];
+    if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')
+      throw new Error('Connexion commerçant indisponible.');
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||!allowedOperations.includes(operation))
+      throw new Error('Consultation sécurisée invalide.');
+    const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
+      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\\/+$/,''):'';
+    if(!/^https:\\/\\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
+    const token=await krediUser.getIdToken();
+    const response=await fetch(api+'/api/stores/'+encodeURIComponent(orgId)+'/'+encodeURIComponent(storeId)+'/'+operation,{
+      method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'
+    });
+    const payload=await response.json().catch(()=>({}));
+    if(!response.ok||!payload.data||typeof payload.data!=='object')
+      throw new Error(payload.error||('Consultation refusée (HTTP '+response.status+').'));
+    return payload.data;
+  }
   async function callComptivaStoreWriteOperation(orgId,storeId,operation,data){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||operation!=='product-prices-update')
@@ -505,7 +525,7 @@
     select.innerHTML='<option value="">Chargement des achats retournables…</option>';
     if(!ready()||!owner()||!storeId){select.innerHTML='<option value="">Choisir un magasin actif</option>';return;}
     try{
-      const result=await callComptivaTaskFunction('getStoreSupplierReturnablePurchases',{orgId:organization.id,storeId});
+      const result=await callComptivaStoreQueryOperation(organization.id,storeId,'supplier-returnable-purchases');
       const purchases=Array.isArray(result.purchases)?result.purchases:[];
       select.innerHTML='<option value="">Choisir un achat reçu</option>'+purchases.map(p=>
         '<option value="'+esc(p.purchaseId)+'" data-remaining="'+esc(String(p.remainingQuantity))+'">'+
@@ -596,7 +616,7 @@
     select.innerHTML='<option value="">Chargement…</option>';
     if(!ready()||!owner()||!storeId){select.innerHTML='<option value="">Choisir un magasin</option>';return;}
     try{
-      const result=await callComptivaTaskFunction('getStoreCustomerReturnableSales',{orgId:organization.id,storeId});
+      const result=await callComptivaStoreQueryOperation(organization.id,storeId,'customer-returnable-sales');
       customerReturnSales=Array.isArray(result.sales)?result.sales:[];
       select.innerHTML='<option value="">Choisir une vente</option>'+customerReturnSales.map(s=>
         '<option value="'+esc(s.saleId)+'" data-remaining="'+esc(String(s.maxReturnQuantity))+'" data-paid="'+esc(String(s.paidAmount))+'">'+
@@ -946,7 +966,7 @@
     select.innerHTML='<option value="">Chargement des ventes éligibles…</option>';
     if(!ready()||!owner()||!storeId){select.innerHTML='<option value="">Choisir un magasin actif</option>';return;}
     try{
-      const result=await callComptivaTaskFunction('getStoreCancellableCreditSales',{orgId:organization.id,storeId});
+      const result=await callComptivaStoreQueryOperation(organization.id,storeId,'cancellable-credit-sales');
       const sales=Array.isArray(result.sales)?result.sales:[];
       select.innerHTML='<option value="">Choisir une vente à crédit impayée</option>'+
         sales.map(s=>'<option value="'+esc(s.saleId)+'">'+esc(s.productName)+' · '+esc(String(s.quantity))+' unité(s) · '+esc(s.saleId)+'</option>').join('');
