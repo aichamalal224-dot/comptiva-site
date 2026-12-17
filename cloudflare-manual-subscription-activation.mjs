@@ -90,9 +90,22 @@ export function createComptivaManualSubscriptionActivationHandler(dependencies =
       const current = fields(subscriptionDocument) || {};
       if (subscriptionDocument && current.uid !== merchantUid) return json({ error: "Fiche d'abonnement incohérente." }, 409);
       const merchantData = fields(merchantDataDocument);
-      const profile = merchantData && merchantData.db && typeof merchantData.db === "object"
-        ? merchantData.db.profile : null;
-      const paymentCurrency = profile && profile.currency === "XOF" ? "XOF" : "GNF";
+      const merchantDb = merchantData && merchantData.db && typeof merchantData.db === "object"
+        ? merchantData.db : null;
+      const profile = merchantDb && merchantDb.profile && typeof merchantDb.profile === "object"
+        ? merchantDb.profile : null;
+      const hasCurrencyField = !!profile && Object.prototype.hasOwnProperty.call(profile, "currency");
+      const hasLegacyData = !!merchantDb && [
+        "sales", "debts", "payments", "purchases", "expenses", "saleReturns",
+        "supplierReturns", "customerCredits", "financialOperations", "products"
+      ].some(key => Array.isArray(merchantDb[key]) && merchantDb[key].length > 0);
+      if (hasCurrencyField && !["GNF", "XOF"].includes(profile.currency)) {
+        return json({ error: "La devise du profil commerçant est invalide." }, 409);
+      }
+      const paymentCurrency = hasCurrencyField ? profile.currency : hasLegacyData ? "GNF" : "";
+      if (!paymentCurrency) {
+        return json({ error: "Le commerçant doit choisir GNF ou FCFA dans son profil avant l'activation." }, 409);
+      }
       const paymentAmount = paymentCurrency === "XOF" ? 5200 : 75000;
       const currentTime = now();
       if (!Number.isFinite(currentTime)) return json({ error: "Horloge serveur indisponible." }, 500);
