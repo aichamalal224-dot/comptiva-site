@@ -6,7 +6,7 @@ const env={COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"};
 const principal={uid:"merchant-1",claims:{sub:"merchant-1"}};
 const purchase={id:"purchase-1",item:"Riz",supplier:"Fournisseur",quantity:2.5,amount:15000,date:"2026-12-17",method:"Espèces",note:""};
 const expense={id:"expense-1",category:"Transport",description:"Livraison",amount:5000,date:"2026-12-17",method:"Orange Money",note:""};
-const req=(body,method="POST")=>new Request("https://worker.test/api/financial/entry",{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+const req=(body,method="POST")=>new Request("https://worker.test/api/financial/entry",{method,headers:{"Content-Type":"application/json"},...(method==="GET"||method==="HEAD"?{}:{body:JSON.stringify(body)})});
 const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,typeof v==="string"?{stringValue:v}:typeof v==="number"?{integerValue:String(v)}:{booleanValue:v}]))});
 function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
  const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing};
