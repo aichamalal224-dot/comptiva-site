@@ -43,16 +43,16 @@ export function createComptivaRecordSaleHandler(deps={}) {
   if(!acceptedCurrencies.includes(currency))return json({error:"Cette devise n’est pas autorisée pour ce magasin."},409);
   const root="organizations/"+orgId,store=root+"/stores/"+storeId;
   const productPath=store+"/products/"+productId,salePath=store+"/sales/"+saleId,debtPath=store+"/debts/debt_"+saleId;
-  const idemPath=root+"/saleIdempotency/"+idempotencyKey,movementPath=root+"/stockMovements/sale_"+saleId;
+  const idemPath=root+"/saleIdempotency/"+idempotencyKey,movementPath=root+"/stockMovements/sale_"+saleId,ledgerPath=root+"/financialLedger/sale_"+saleId;
   const qtyUnits=units(qty),signature=JSON.stringify({orgId,storeId,saleId,productId,qtyUnits,method,cashAmount,mobileAmount,clientName:clientName.trim(),clientPhone:clientPhone.trim(),currency});
   const clientId=clientName.trim()?((deps.makeId&&deps.makeId())||crypto.randomUUID().replace(/-/g,"")):null;
   let tx=null,done=false;
   try{
    tx=await begin(env);
-   const [productDoc,saleDoc,debtDoc,idemDoc,movementDoc]=await Promise.all([getTx(env,productPath,tx),getTx(env,salePath,tx),getTx(env,debtPath,tx),getTx(env,idemPath,tx),getTx(env,movementPath,tx)]);
-   const product=decode(productDoc),sale=decode(saleDoc),debt=decode(debtDoc),idem=decode(idemDoc),movement=decode(movementDoc);
-   if(idem||sale||movement){
-    if(idem&&idem.signature===signature&&sale&&movement){return json({ok:true,saleId,total:idem.total,currency,debtId:idem.debtId||null,alreadyApplied:true});}
+   const [productDoc,saleDoc,debtDoc,idemDoc,movementDoc,ledgerDoc]=await Promise.all([getTx(env,productPath,tx),getTx(env,salePath,tx),getTx(env,debtPath,tx),getTx(env,idemPath,tx),getTx(env,movementPath,tx),getTx(env,ledgerPath,tx)]);
+   const product=decode(productDoc),sale=decode(saleDoc),debt=decode(debtDoc),idem=decode(idemDoc),movement=decode(movementDoc),ledger=decode(ledgerDoc);
+   if(idem||sale||movement||ledger){
+    if(idem&&idem.signature===signature&&sale&&movement&&ledger&&ledger.operationType==="sale"&&ledger.operationId===saleId&&ledger.amount===idem.total&&ledger.currency===currency){return json({ok:true,saleId,total:idem.total,currency,debtId:idem.debtId||null,alreadyApplied:true});}
     return json({error:"Cette vente ou sa clé d’idempotence est déjà utilisée."},409);
    }
    if(!product)return json({error:"Produit introuvable dans ce magasin."},404);
@@ -81,6 +81,7 @@ export function createComptivaRecordSaleHandler(deps={}) {
    }
    ops.push({type:"create",path:salePath,fields:{id:encode(saleId),organizationId:encode(orgId),storeId:encode(storeId),productId:encode(productId),productName:encode(product.name||productId),quantity:encode(qty),currency:encode(currency),unitPrice:encode(unitPrice),total:encode(total),method:encode(method),saleType:encode(creditAmount>0?"credit":"paid"),paidAmount:encode(paidAmount),creditAmount:encode(creditAmount),debtId:encode(creditAmount>0?"debt_"+saleId:null),clientId:encode(creditAmount>0?clientId:null),clientName:encode(creditAmount>0?clientName.trim():null),cashAmount:encode(cash),mobileAmount:encode(mobile),cashPart:encode(cash),mobilePart:encode(mobile),createdBy:encode(access.uid),cancelledAt:encode(null)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
    ops.push({type:"create",path:movementPath,fields:{id:encode("sale_"+saleId),organizationId:encode(orgId),storeId:encode(storeId),productId:encode(productId),movementType:encode("sale"),operationId:encode(saleId),quantityDelta:encode(-qty),idempotencyKey:encode("sale_"+idempotencyKey),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
+   ops.push({type:"create",path:ledgerPath,fields:{id:encode("sale_"+saleId),organizationId:encode(orgId),storeId:encode(storeId),operationType:encode("sale"),operationId:encode(saleId),direction:encode("sale"),amount:encode(total),grossAmount:encode(total),paidAmount:encode(paidAmount),creditAmount:encode(creditAmount),currency:encode(currency),method:encode(method),cashAmount:encode(cash),mobileAmount:encode(mobile),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
    ops.push({type:"create",path:idemPath,fields:{saleId:encode(saleId),signature:encode(signature),total:encode(total),debtId:encode(creditAmount>0?"debt_"+saleId:null),createdBy:encode(access.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]});
    await commit(env,tx,ops);done=true;return json({ok:true,saleId,total,currency,debtId:creditAmount>0?"debt_"+saleId:null,alreadyApplied:false});
   }catch(_){return json({error:"Enregistrement de la vente impossible pour le moment."},500);}
