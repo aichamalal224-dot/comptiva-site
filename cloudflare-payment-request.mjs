@@ -133,17 +133,19 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     let transaction = null;
     let committed = false;
     try {
-      const prior = await readDocument(env, dedupePath);
-      if (prior && typeof prior.requestId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(prior.requestId)) {
-        return json({ ok: true, requestId: prior.requestId, duplicate: true,
-          status: "pending_manual_verification", paymentConfirmed: false }, 200);
-      }
       transaction = await beginTransaction(env);
       const dedupeDocument = await getDocument(env, dedupePath, transaction);
       const dedupe = dedupeDocument && dedupeDocument.fields ? decodeFields(dedupeDocument.fields) : null;
       if (dedupe && typeof dedupe.requestId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(dedupe.requestId)) {
+        const duplicateDocument = await getDocument(env, "merchantPaymentRequests/" + dedupe.requestId, transaction);
+        const duplicateRequest = duplicateDocument && duplicateDocument.fields
+          ? decodeFields(duplicateDocument.fields) : null;
+        if (!duplicateRequest || typeof duplicateRequest.status !== "string") {
+          return json({ error: "Référence déjà enregistrée, mais sa demande associée est introuvable. Vérification requise." }, 409);
+        }
         return json({ ok: true, requestId: dedupe.requestId, duplicate: true,
-          status: "pending_manual_verification", paymentConfirmed: false }, 200);
+          status: duplicateRequest.status,
+          paymentConfirmed: duplicateRequest.paymentConfirmed === true }, 200);
       }
       const lockDocument = await getDocument(env, billingLockPath, transaction);
       if (lockDocument) return json({ error: "Une demande d'abonnement est déjà en attente de vérification. Le Créateur doit la traiter avant tout changement de devise." }, 409);
@@ -204,10 +206,15 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
         const prior = await readDocument(env, dedupePath);
         if (prior && typeof prior.requestId === "string" &&
             /^[A-Za-z0-9_-]{1,128}$/.test(prior.requestId)) {
-          return json({
-            ok: true, requestId: prior.requestId, duplicate: true,
-            status: "pending_manual_verification", paymentConfirmed: false
-          }, 200);
+          const priorRequest = await readDocument(env, "merchantPaymentRequests/" + prior.requestId);
+          if (priorRequest && typeof priorRequest.status === "string") {
+            return json({
+              ok: true, requestId: prior.requestId, duplicate: true,
+              status: priorRequest.status,
+              paymentConfirmed: priorRequest.paymentConfirmed === true
+            }, 200);
+          }
+          return json({ error: "Référence déjà enregistrée, mais sa demande associée est introuvable. Vérification requise." }, 409);
         }
       } catch (_) { /* Return a generic failure below; never leak Firestore details. */ }
       return json({ error: "Demande de paiement impossible pour le moment." }, 500);
