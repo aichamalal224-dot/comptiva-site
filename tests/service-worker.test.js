@@ -77,15 +77,15 @@ async function runEvent(name, event) {
 
   const oldCache = 'comptiva-shell-v1';
   const previousCache = 'comptiva-shell-v2';
-  const staleCache = 'comptiva-shell-v6';
+  const staleCache = 'comptiva-shell-v5';
   cacheStore.set(oldCache, new Map());
   cacheStore.set(previousCache, new Map());
   cacheStore.set(staleCache, new Map());
-  assert.ok(cacheStore.has('comptiva-shell-v5'), 'new shell cache must be installed');
+  assert.ok(cacheStore.has('comptiva-shell-v6'), 'new shell cache must be installed');
   const activate = { pending: [], waitUntil(p) { this.pending.push(p); } };
   await runEvent('activate', activate);
   assert.deepEqual(calls.deleted.sort(), [oldCache, previousCache, staleCache].sort());
-  assert.ok(cacheStore.has('comptiva-shell-v5'), 'new shell cache must remain active');
+  assert.ok(cacheStore.has('comptiva-shell-v6'), 'new shell cache must remain active');
   assert.equal(calls.claimed, true);
 
   let navigationResponse;
