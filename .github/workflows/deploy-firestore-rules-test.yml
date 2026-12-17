@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - fix/creator-notification-identity-test
     paths:
       - "firestore.rules"
       - ".github/workflows/deploy-firestore-rules-test.yml"
@@ -18,7 +19,7 @@ concurrency:
 
 jobs:
   deploy-test-rules:
-    if: github.ref == 'refs/heads/main'
+    if: contains(fromJSON('["refs/heads/main","refs/heads/fix/creator-notification-identity-test"]'), github.ref)
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le code

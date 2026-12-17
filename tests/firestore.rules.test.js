@@ -1596,15 +1596,23 @@ describe('COMPTIVA notification Firestore isolation', function () {
       await setDoc(doc(admin, 'userNotifications/merchant-b/items/event-b'), {
         title: 'Privé', status: 'unread'
       });
+      await setDoc(doc(admin, 'userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/support_event'), {
+        title: 'Nouveau message commerçant', status: 'unread'
+      });
     });
 
     const merchantA = testEnv.authenticatedContext('merchant-a').firestore();
     const merchantB = testEnv.authenticatedContext('merchant-b').firestore();
+    const creatorByEmail = testEnv.authenticatedContext('creator-email-uid', {
+      email: 'mamadoumalald214@gmail.com', email_verified: true
+    }).firestore();
     const ownNotification = doc(merchantA, 'userNotifications/merchant-a/items/event-a');
     const otherNotification = doc(merchantA, 'userNotifications/merchant-b/items/event-b');
 
     await assertSucceeds(getDoc(ownNotification));
     await assertSucceeds(getDocs(collection(merchantA, 'userNotifications/merchant-a/items')));
+    await assertSucceeds(getDocs(collection(creatorByEmail, 'userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items')));
+    await assertFails(getDocs(collection(creatorByEmail, 'userNotifications/merchant-a/items')));
     await assertFails(getDoc(otherNotification));
     await assertFails(getDocs(collection(merchantA, 'userNotifications/merchant-b/items')));
 

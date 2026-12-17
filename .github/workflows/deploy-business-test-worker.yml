@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/cloudflare-firebase-foundation
+      - fix/creator-notification-identity-test
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
   deploy-test:
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test"]'), github.ref)
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
