@@ -69,12 +69,12 @@
     $('multiStoreSellerPanel')?.classList.add('hidden');
     storeRows();memberRows();
     const transferSource=$('multiStoreTransferFrom');if(transferSource&&!transferSource.dataset.catalogBound){transferSource.addEventListener('change',window.comptivaLoadTransferProducts);transferSource.dataset.catalogBound='1';}const debtStore=$('multiStoreRepaymentDebtStore');if(debtStore&&!debtStore.dataset.debtsBound){debtStore.addEventListener('change',()=>window.comptivaLoadOpenDebts('multiStore'));debtStore.dataset.debtsBound='1';}
-    const patronStore=$('multiStoreOwnerSalesStore');if(patronStore&&!patronStore.dataset.saleBound){patronStore.addEventListener('change',window.comptivaLoadPatronSaleCatalog);patronStore.dataset.saleBound='1';}
+    const patronStore=$('multiStoreOwnerSalesStore');if(patronStore&&!patronStore.dataset.saleBound){patronStore.addEventListener('change',window.comptivaLoadPatronSaleCatalog);patronStore.addEventListener('change',window.comptivaLoadCancellableCreditSales);patronStore.dataset.saleBound='1';}
     ['multiStoreOwnerSalesProduct','multiStoreOwnerSalesQuantity','multiStoreOwnerSalesCurrency'].forEach(id=>{const n=$(id);if(n&&!n.dataset.totalBound){n.addEventListener('change',window.comptivaUpdatePatronSaleTotal);n.addEventListener('input',window.comptivaUpdatePatronSaleTotal);n.dataset.totalBound='1';}});
     ['multiStoreOwnerPriceProduct','multiStoreOwnerPriceCurrency'].forEach(id=>{const n=$(id);if(n&&!n.dataset.priceBound){n.addEventListener('change',window.comptivaUpdateProductPriceEditor);n.dataset.priceBound='1';}});
     if(patronStore&&!patronStore.dataset.currencyBound){patronStore.addEventListener('change',window.comptivaLoadStoreCurrencyConfig);patronStore.dataset.currencyBound='1';}
     const currencyMode=$('multiStoreOwnerCurrencyMode');if(currencyMode&&!currencyMode.dataset.primaryBound){currencyMode.addEventListener('change',window.comptivaSyncPrimaryCurrencyChoices);currencyMode.dataset.primaryBound='1';}
-    if(patronStore&&patronStore.value){window.comptivaLoadStoreCurrencyConfig();await window.comptivaLoadPatronSaleCatalog();}const expenseDate=$('multiStoreOwnerExpenseDate');if(expenseDate&&!expenseDate.value)expenseDate.value=new Date().toISOString().slice(0,10);
+    if(patronStore&&patronStore.value){window.comptivaLoadStoreCurrencyConfig();await window.comptivaLoadPatronSaleCatalog();await window.comptivaLoadCancellableCreditSales();}const expenseDate=$('multiStoreOwnerExpenseDate');if(expenseDate&&!expenseDate.value)expenseDate.value=new Date().toISOString().slice(0,10);
     if(organization){status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
       if(owner()&&window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
     }else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
@@ -776,6 +776,49 @@
       success=true;
     }catch(error){
       statusNode.textContent='Dépense non confirmée : '+(error.message||error)+'. Réessayez avec les mêmes valeurs pour éviter un doublon.';
+    }finally{finishOperation(button,success);}
+  };
+
+  window.comptivaLoadCancellableCreditSales=async function(){
+    const select=$('multiStoreOwnerCancellableSale'),statusNode=$('multiStoreOwnerCancelSaleStatus');
+    const storeId=$('multiStoreOwnerSalesStore')?.value;
+    if(!select)return;
+    select.innerHTML='<option value="">Chargement des ventes éligibles…</option>';
+    if(!ready()||!owner()||!storeId){select.innerHTML='<option value="">Choisir un magasin actif</option>';return;}
+    try{
+      const result=await callComptivaTaskFunction('getStoreCancellableCreditSales',{orgId:organization.id,storeId});
+      const sales=Array.isArray(result.sales)?result.sales:[];
+      select.innerHTML='<option value="">Choisir une vente à crédit impayée</option>'+
+        sales.map(s=>'<option value="'+esc(s.saleId)+'">'+esc(s.productName)+' · '+esc(String(s.quantity))+' unité(s) · '+esc(s.saleId)+'</option>').join('');
+      if(result.truncated&&statusNode)statusNode.textContent='Liste limitée aux 200 premières ventes du magasin.';
+      else if(statusNode)statusNode.textContent=sales.length?'Ventes éligibles chargées depuis le serveur.':'Aucune vente à crédit impayée éligible.';
+    }catch(error){
+      select.innerHTML='<option value="">Chargement impossible</option>';
+      if(statusNode)statusNode.textContent='Liste des ventes indisponible : '+(error.message||error);
+    }
+  };
+
+  window.comptivaCancelStoreCreditSale=async function(){
+    const button=$('multiStoreOwnerCancelSaleButton'),statusNode=$('multiStoreOwnerCancelSaleStatus');
+    if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
+    const storeId=$('multiStoreOwnerSalesStore')?.value,saleId=$('multiStoreOwnerCancellableSale')?.value;
+    if(!storeId||!saleId){statusNode.textContent='Choisissez une vente à crédit éligible.';return;}
+    if(!window.confirm('Confirmer l’annulation de cette vente ? Le serveur vérifiera qu’aucun remboursement n’existe et restaurera le stock une seule fois.'))return;
+    const pending=pendingOperation('multiStoreOwnerCancelSaleButton','sale_cancel',{storeId,saleId});
+    if(pending.error){statusNode.textContent=pending.error;return;}
+    button.disabled=true;statusNode.textContent='Vérification de la dette, des remboursements et du stock côté serveur…';
+    let success=false;
+    try{
+      const result=await callComptivaTaskFunction('cancelUnpaidStoreCreditSale',{
+        orgId:organization.id,storeId,saleId,idempotencyKey:pending.id
+      });
+      statusNode.textContent=result.alreadyApplied?'Cette annulation avait déjà été appliquée. Aucun second mouvement créé.':'Vente annulée côté serveur ; dette clôturée et stock restauré une seule fois.';
+      await window.comptivaLoadCancellableCreditSales();
+      await window.comptivaLoadPatronSaleCatalog();
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+      success=true;
+    }catch(error){
+      statusNode.textContent='Annulation refusée ou non confirmée : '+(error.message||error);
     }finally{finishOperation(button,success);}
   };
 
