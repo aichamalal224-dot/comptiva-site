@@ -120,7 +120,8 @@ service cloud.firestore {
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.status == 'active'
         && request.resource.data.storeCount == 1
-        && (!('currency' in request.resource.data) || request.resource.data.currency in ['GNF', 'XOF'])
+        && ('currency' in request.resource.data)
+        && request.resource.data.currency in ['GNF', 'XOF']
         && (isCreator() || hasActiveSubscription(request.auth.uid));
       // Le compteur est maintenu uniquement par les Cloud Functions Admin SDK.
       // Aucun client ne peut le modifier pour contourner le contrôle réel du nombre de magasins.
