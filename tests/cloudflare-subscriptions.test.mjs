@@ -26,7 +26,7 @@ test("merchant trial is created atomically for 14 days", async () => {
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 201);
-  assert.deepEqual(await response.json(), { created: true, uid: "merchant-1", status: "trial" });
+  assert.deepEqual(await response.json(), { created: true, uid: "merchant-1", status: "trial", trialStart: "2026-12-07T10:00:00.000Z", trialEnd: "2026-12-21T10:00:00.000Z" });
   const write = committed.writes[0];
   assert.equal(write.path, "merchantSubscriptions/merchant-1");
   assert.equal(write.fields.status.stringValue, "trial");
@@ -94,4 +94,42 @@ test("subscription endpoints reject malformed and extra client-controlled fields
   }), env);
   assert.equal(response.status, 400);
   assert.equal(authCalls, 0);
+});
+
+
+test("new signup creates its directory and 14-day trial together using server time", async () => {
+  let committed;
+  const newMerchant = { uid: "new-merchant", claims: {
+    sub: "new-merchant", email: "new@example.com", name: "New Merchant"
+  } };
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => newMerchant,
+    beginTransaction: async () => "signup-tx",
+    getDocument: async () => null,
+    commitTransaction: async (_env, tx, writes) => { committed = { tx, writes }; },
+    now: () => Date.parse("2026-12-17T09:30:00.000Z")
+  });
+  const response = await handlers.startTrial(req(), env);
+  assert.equal(response.status, 201);
+  const payload = await response.json();
+  assert.equal(payload.uid, "new-merchant");
+  assert.equal(payload.trialStart, "2026-12-17T09:30:00.000Z");
+  assert.equal(payload.trialEnd, "2026-12-31T09:30:00.000Z");
+  assert.deepEqual(committed.writes.map(write => write.path), [
+    "merchantDirectory/new-merchant",
+    "merchantSubscriptions/new-merchant"
+  ]);
+  assert.equal(committed.writes[0].fields.email.stringValue, "new@example.com");
+  assert.equal(committed.writes[1].fields.status.stringValue, "trial");
+});
+
+test("Creator cannot start a merchant trial", async () => {
+  let transactionCalls = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => creator,
+    beginTransaction: async () => { transactionCalls++; return "tx"; }
+  });
+  const response = await handlers.startTrial(req(), env);
+  assert.equal(response.status, 403);
+  assert.equal(transactionCalls, 0);
 });
