@@ -507,10 +507,16 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
   let alreadyApplied = false;
   await db.runTransaction(async tx => {
     const orderSnap = await tx.get(orderRef);
-    const [receiptSnap, idemSnap, storeSnap, ...productSnaps] = await Promise.all([
+    const [receiptSnap, idemSnap, storeSnap, ...relatedSnaps] = await Promise.all([
       tx.get(receiptRef), tx.get(idemRef), tx.get(actor.storeRef),
-      ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId)))
+      ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId))),
+      ...purchaseRefs.map(ref => tx.get(ref)), ...ledgerRefs.map(ref => tx.get(ref)), ...movementRefs.map(ref => tx.get(ref))
     ]);
+    const lineCount = incoming.size;
+    const productSnaps = relatedSnaps.slice(0, lineCount);
+    const purchaseSnaps = relatedSnaps.slice(lineCount, lineCount * 2);
+    const ledgerSnaps = relatedSnaps.slice(lineCount * 2, lineCount * 3);
+    const movementSnaps = relatedSnaps.slice(lineCount * 3, lineCount * 4);
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
     if (receiptSnap.exists || idemSnap.exists) {
       const priorReceipt = receiptSnap.exists ? receiptSnap.data() : null;
@@ -528,6 +534,22 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       if (receiptSnap.exists && idemSnap.exists && priorReceipt.organizationId === orgId &&
           priorReceipt.storeId === storeId && priorReceipt.orderId === orderId &&
           priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
+        const completeHistory = purchaseSnaps.every(snap => snap.exists) &&
+          ledgerSnaps.every(snap => snap.exists) && movementSnaps.every(snap => snap.exists);
+        if (!completeHistory) fail('data-loss', 'Réception enregistrée mais registre d’achat, mouvement de stock ou journal financier incomplet. Vérification requise.');
+        for (let i = 0; i < lineCount; i++) {
+          const purchase = purchaseSnaps[i].data() || {}, ledger = ledgerSnaps[i].data() || {}, movement = movementSnaps[i].data() || {};
+          const productId = [...incoming.keys()][i], receivedQty = incoming.get(productId);
+          if (purchase.organizationId !== orgId || purchase.storeId !== storeId || purchase.productId !== productId ||
+              purchase.supplierReceiptId !== receiptId || purchase.supplierOrderId !== orderId ||
+              purchase.quantity !== receivedQty || ledger.operationType !== 'purchase' ||
+              ledger.operationId !== receiptId || ledger.productId !== productId || ledger.direction !== 'outflow' ||
+              ledger.amount !== purchase.amount || ledger.currency !== (purchase.currency || 'GNF') ||
+              movement.movementType !== 'supplier_receipt' || movement.operationId !== receiptId ||
+              movement.productId !== productId || movement.quantityDelta !== receivedQty) {
+            fail('data-loss', 'Historique de réception, achat ou journal financier incohérent. Vérification requise.');
+          }
+        }
         resultingStatus = orderSnap.data().status;
         alreadyApplied = true;
         return;
