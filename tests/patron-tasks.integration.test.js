@@ -1961,10 +1961,24 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       name: 'Huile', quantity: 10, salePrice: 1500 });
     await purchaseRef.set({ id: purchaseRef.id, organizationId: orgId, storeId: 'store-a',
       productId: 'supplier-return-product', item: 'Huile', supplier: 'Fournisseur test',
-      quantity: 5, returnedQuantity: 0, unitPrice: 1000, amount: 5000, currency: 'XOF' });
+      quantity: 5, returnedQuantity: 0, unitPrice: 1000, amount: 5000, paidAmount: 5000,
+      method: 'Mobile Money', currency: 'XOF' });
     await login(ownerUid);
     const listed = await callable('getStoreSupplierReturnablePurchases')({ orgId, storeId: 'store-a' });
     assert.equal(listed.data.purchases.some(p => p.purchaseId === purchaseRef.id && p.remainingQuantity === 5), true);
+
+    const unpaidPurchaseRef = store.collection('purchases').doc('supplier-return-unpaid-purchase');
+    await unpaidPurchaseRef.set({ id: unpaidPurchaseRef.id, organizationId: orgId, storeId: 'store-a',
+      productId: 'supplier-return-product', quantity: 2, returnedQuantity: 0,
+      unitPrice: 1000, amount: 2000, paidAmount: 0, method: 'Crédit fournisseur', currency: 'XOF' });
+    const afterUnpaidList = await callable('getStoreSupplierReturnablePurchases')({ orgId, storeId: 'store-a' });
+    assert.equal(afterUnpaidList.data.purchases.some(p => p.purchaseId === unpaidPurchaseRef.id), false);
+    await assert.rejects(callable('recordSupplierReturn')({
+      orgId, storeId: 'store-a', purchaseId: unpaidPurchaseRef.id,
+      returnId: 'supplier-return-unpaid-op', idempotencyKey: 'supplier-return-unpaid-key',
+      quantity: 1, method: 'Mobile Money', reason: 'Achat fournisseur non réglé'
+    }), error => error.code === 'functions/failed-precondition');
+    await unpaidPurchaseRef.delete();
 
     const malformedPurchaseRef = store.collection('purchases').doc('supplier-return-bad-total');
     await malformedPurchaseRef.set({ id: malformedPurchaseRef.id, organizationId: orgId, storeId: 'store-a',
