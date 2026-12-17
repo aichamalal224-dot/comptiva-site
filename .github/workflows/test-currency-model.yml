@@ -1,0 +1,35 @@
+name: COMPTIVA currency model tests
+
+on:
+  pull_request:
+    branches:
+      - test/cloudflare-firebase-foundation
+    paths:
+      - 'multi-currency-model.js'
+      - 'multi-store-app.js'
+      - 'tests/multi-currency-model.test.js'
+      - '.github/workflows/test-currency-model.yml'
+  push:
+    branches:
+      - test/gnf-xof-merchant-interface
+    paths:
+      - 'multi-currency-model.js'
+      - 'multi-store-app.js'
+      - 'tests/multi-currency-model.test.js'
+      - '.github/workflows/test-currency-model.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  currency-model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Vérifier la syntaxe du module multi-magasins
+        run: node --check multi-store-app.js
+      - name: Tester les règles GNF et XOF
+        run: node --test tests/multi-currency-model.test.js

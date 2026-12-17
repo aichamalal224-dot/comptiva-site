@@ -5,6 +5,16 @@ const { generateKeyPairSync, sign, webcrypto } = require('node:crypto');
 
 const source = fs.readFileSync('cloudflare-worker.js', 'utf8');
 const wrangler = fs.readFileSync('wrangler.toml', 'utf8');
+const testWorkerSource = fs.readFileSync('cloudflare-business-worker-test.mjs', 'utf8');
+const liveWorkflowSource = fs.readFileSync('.github/workflows/test-cloudflare-business-live.yml', 'utf8');
+const workerOperationsMatch = testWorkerSource.match(/enabledOperations:\s*\[([^\]]+)\]/);
+const liveOperationsMatch = liveWorkflowSource.match(/const expectedOperations = \[([\s\S]*?)\n\s*\];/);
+assert.ok(workerOperationsMatch, 'The TEST Worker health operation list must exist.');
+assert.ok(liveOperationsMatch, 'The live TEST workflow must declare its expected Worker operations.');
+const workerOperations = Array.from(workerOperationsMatch[1].matchAll(/"([^"]+)"/g), match => match[1]).sort();
+const liveOperations = Array.from(liveOperationsMatch[1].matchAll(/"([^"]+)"/g), match => match[1]).sort();
+assert.deepEqual(liveOperations, workerOperations,
+  'The live Firebase TEST workflow must check every current TEST Worker operation exactly once.');
 assert.match(source, /env\.COMPTIVA_ALLOWED_ORIGIN/);
 assert.match(source, /env\.FIREBASE_PROJECT_ID/);
 assert.match(source, /env\.COMPTIVA_CREATOR_UID/);

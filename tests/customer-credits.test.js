@@ -24,6 +24,15 @@ describe('COMPTIVA customer credit ledger', function () {
     ] } });
     vm.runInContext(helpers + ';globalThis.result={one:customerCreditBalance("credit-1"),total:clientCreditBalance("client-1"),other:clientCreditBalance("client-2")}', context);
     assert.deepEqual(JSON.parse(JSON.stringify(context.result)), { one: 60000, total: 80000, other: 50000 });
+    const currencyContext = vm.createContext({ db: { customerCredits: [
+      { id: 'gnf-credit', clientId: 'client-3', type: 'issued', amount: 100000 },
+      { id: 'gnf-used', clientId: 'client-3', type: 'applied', sourceCreditId: 'gnf-credit', amount: 20000 },
+      { id: 'xof-cross-use', clientId: 'client-3', type: 'applied', sourceCreditId: 'gnf-credit', amount: 30000, currency: 'XOF' },
+      { id: 'xof-credit', clientId: 'client-3', type: 'issued', amount: 12000, currency: 'XOF' },
+      { id: 'xof-used', clientId: 'client-3', type: 'applied', sourceCreditId: 'xof-credit', amount: 2500, currency: 'XOF' }
+    ] } });
+    vm.runInContext(helpers + ';globalThis.result={gnf:customerCreditBalance("gnf-credit"),xof:customerCreditBalance("xof-credit"),clientGnf:clientCreditBalance("client-3","GNF"),clientXof:clientCreditBalance("client-3","XOF")}', currencyContext);
+    assert.deepEqual(JSON.parse(JSON.stringify(currencyContext.result)), { gnf: 80000, xof: 9500, clientGnf: 80000, clientXof: 9500 });
   });
 
   it('records only the debt balance as paid and issues the exact surplus as a client credit', function () {

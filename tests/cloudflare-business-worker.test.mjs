@@ -27,7 +27,7 @@ test("test Worker health is explicit and never exposes production origin", async
   const body = await response.json();
   assert.equal(body.environment, "test");
   assert.deepEqual(body.enabledOperations, [
-    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "manual-subscription-activation", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "store-currency-config", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data", "creator-audit-log"
+    "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "manual-subscription-activation", "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets", "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "product-prices-update", "store-currency-config", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "process-subscription-reminders", "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data", "creator-audit-log"
   ]);
 });
 
@@ -166,7 +166,8 @@ test("all remaining mounted business routes are wired and fail closed on malform
     ["https://worker.test/api/stores/org-1/store-1/open-debts", "POST"],
     ["https://worker.test/api/stores/org-1/store-1/incoming-transfers", "POST"],
     ["https://worker.test/api/stores/org-1/store-1/transfer-products", "POST"],
-    ["https://worker.test/api/stores/org-1/store-1/seller-presence", "POST"]
+    ["https://worker.test/api/stores/org-1/store-1/seller-presence", "POST"],
+    ["https://worker.test/api/stores/org-1/store-1/product-prices-update", "POST"]
   ];
   for (const [url, method] of cases) {
     const response = await worker.fetch(new Request(url, {

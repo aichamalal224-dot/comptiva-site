@@ -50,10 +50,43 @@ test("sale catalog returns only valid products belonging to the authorized store
   assert.equal(requestedPath, "organizations/org-1/stores/store-1/products");
   assert.equal(requestedLimit, 100);
   assert.deepEqual(result, {
-    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, salePrice: 5000 }],
+    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, currency: "GNF", salePrice: 5000, salePrices: { GNF: 5000 } }],
+    currencyMode: "GNF_ONLY",
+    primaryCurrency: "GNF",
+    acceptedCurrencies: ["GNF"],
     truncated: false,
-  nextPageToken: null
+    nextPageToken: null
   });
+});
+
+test("sale catalog exposes only valid explicit GNF/XOF prices and supports XOF-only products", async () => {
+  const query = async () => [
+    doc("xof-only", { organizationId: orgId, storeId, name: "Produit XOF", quantity: 2, currency: "XOF", salePrices: { XOF: 2500, GNF: 0, XAF: 900 } }),
+    doc("bad-price", { organizationId: orgId, storeId, name: "Prix invalide", quantity: 2, salePrices: { XOF: -10 } }),
+    doc("legacy", { organizationId: orgId, storeId, name: "Ancien produit", quantity: 1, salePrice: 7000 })
+  ];
+  const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
+  assert.deepEqual(result.products, [
+    { productId: "xof-only", name: "Produit XOF", sku: "", quantity: 2, currency: "XOF", salePrice: 2500, salePrices: { XOF: 2500 } },
+    { productId: "bad-price", name: "Prix invalide", sku: "", quantity: 2, currency: "GNF", salePrice: null, salePrices: {} },
+    { productId: "legacy", name: "Ancien produit", sku: "", quantity: 1, currency: "GNF", salePrice: 7000, salePrices: { GNF: 7000 } }
+  ]);
+});
+
+test("sale catalog returns the authenticated store currency policy and rejects inconsistent configuration", async () => {
+  const query = async () => [
+    doc("prod-1", { organizationId: orgId, storeId, name: "Riz", quantity: 2, salePrices: { GNF: 5000, XOF: 2500 } })
+  ];
+  const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query, undefined, {
+    role: "owner",
+    store: { currencyMode: "GNF_AND_XOF", primaryCurrency: "XOF", acceptedCurrencies: ["GNF", "XOF"] }
+  });
+  assert.equal(result.currencyMode, "GNF_AND_XOF");
+  assert.equal(result.primaryCurrency, "XOF");
+  assert.deepEqual(result.acceptedCurrencies, ["GNF", "XOF"]);
+  await assert.rejects(getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query, undefined, {
+    store: { currencyMode: "GNF_ONLY", primaryCurrency: "GNF", acceptedCurrencies: ["GNF", "XOF"] }
+  }), /Configuration des devises/);
 });
 
 test("sale catalog explicitly signals when the 100-document query cap may hide more products", async () => {

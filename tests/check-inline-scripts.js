@@ -189,6 +189,18 @@ const partialLedger = debtLedgerContext.checkDebtLedger(ledgerDebt);
 if (!partialLedger.valid || partialLedger.paid !== 300 || partialLedger.remaining !== 700) {
   throw new Error('A valid partial repayment must produce the exact paid and remaining balances.');
 }
+const xofLedgerDebt = { id: 'D-XOF', amount: 12000, currency: 'XOF', date: '2026-01-01' };
+debtLedgerContext.db = { debts: [xofLedgerDebt], payments: [
+  { id: 'PAY-XOF', debtId: 'D-XOF', amount: 5000, currency: 'XOF', date: '2026-01-02', method: 'Espèces' }
+] };
+const validXofLedger = debtLedgerContext.checkDebtLedger(xofLedgerDebt);
+if (!validXofLedger.valid || validXofLedger.remaining !== 7000) {
+  throw new Error('A valid XOF repayment must remain in FCFA and calculate the correct balance.');
+}
+debtLedgerContext.db.payments[0].currency = 'GNF';
+if (debtLedgerContext.checkDebtLedger(xofLedgerDebt).valid) {
+  throw new Error('A GNF repayment must never be applied to an XOF debt.');
+}
 debtLedgerContext.db.payments.push({ id: 'PAY-2', debtId: 'D-LEDGER', amount: 701, date: todayForLedger, method: 'Orange Money' });
 if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
   throw new Error('Repayments exceeding the original debt must invalidate the ledger.');
@@ -313,6 +325,54 @@ const publicApiHelperSource = html.slice(publicApiHelperStart, publicApiHelperEn
 if (publicApiHelperSource.includes('return comptivaPublicApiFetch(path,options)')) {
   throw new Error('COMPTIVA PUB API helper must not call itself recursively.');
 }
+// Classic merchant GNF/XOF regression gates.
+const classicCurrencyChecks = [
+  ["legacy stores default to GNF only", "acceptedCurrencies:['GNF']"],
+  ["classic merchant can configure GNF, XOF or both", "value:'GNF_AND_XOF'"],
+  ["classic sales capture a currency", "classicCurrencyField()+field('unitPrice'"],
+  ["classic purchases capture a currency", "title='Enregistrer un achat"],
+  ["classic expenses capture a currency", "fields=classicCurrencyField()+field('category'"],
+  ["classic debts capture a currency", "classicCurrencyField()+field('amount','Montant'"],
+  ["sales persist their currency", "total,currency,date:v.date"],
+  ["purchases persist their currency", "amount,currency,date:v.date,method:purchaseMethod"],
+  ["expenses persist their currency", "amount,currency,date:v.date,method:expenseMethod"],
+  ["repayments inherit the debt currency", "currency:recordCurrency(d),date:v.date,method:v.method"],
+  ["repayments cannot cross currencies", "debtCurrency"],
+  ["sale-linked debt currency matches the sale", "currencyModel.resolveRecordCurrency(sale)!==currencyModel.resolveRecordCurrency(debt)"],
+  ["financial summaries keep currency totals separate", "moneyByCurrency(daySummary.totals)"],
+  ["receipts print in the source currency", "money(s.total,recordCurrency(s))"],
+  ["legacy transactions without currency resolve to GNF", "resolveRecordCurrency(record)"],
+  ["classic product prices support both currencies", "purchasePrices[currency]=purchasePrice;salePrices[currency]=salePrice"],
+  ["classic stock displays prices by currency", "function productPricesByCurrency(product,kind)"],
+  ["classic sale form uses the selected product currency price", "function updateClassicSaleProductPrice()"],
+  ["existing classic products can update accepted currency prices", "title='Gérer les prix du produit'"],
+  ["classic product price edits preserve the stock record", "product.purchasePrices=purchasePrices;product.salePrices=salePrices;"],
+  ["stock page exposes the product price editor", "openForm(\"productPrices\""],
+  ["product currency maps are validated before saving", "Object.entries(map)"]
+];
+for (const [label, marker] of classicCurrencyChecks) {
+  if (!html.includes(marker)) throw new Error("Classic merchant currency regression: " + label);
+}
+if (!html.includes("currencyModel.resolveRecordCurrency(payment)!==currencyModel.resolveRecordCurrency(linkedDebt)") ||
+    !html.includes("currencyModel.resolveRecordCurrency(credit)!==currencyModel.resolveRecordCurrency(source)")) {
+  throw new Error('Repayments and customer credits must preserve the exact originating debt currency.');
+}
+const productPriceHelperStart = html.indexOf('function productPricesByCurrency(product,kind)');
+const productPriceHelperEnd = html.indexOf('\nfunction moneyForPriceMap(', productPriceHelperStart);
+if (productPriceHelperStart < 0 || productPriceHelperEnd < 0) throw new Error('Classic product currency price helper is missing.');
+const productPriceContext = {};
+vm.runInNewContext(html.slice(productPriceHelperStart, productPriceHelperEnd) + '; this.getProductPrices = productPricesByCurrency;', productPriceContext);
+const legacyProductPrices = productPriceContext.getProductPrices({ purchasePrice: 1200, salePrice: 1500 }, 'sale');
+const xofProductPrices = productPriceContext.getProductPrices({ priceCurrency: 'XOF', purchasePrice: 600, salePrice: 900 }, 'sale');
+const dualProductPrices = productPriceContext.getProductPrices({ purchasePrices: { GNF: 1200, XOF: 600 }, salePrices: { GNF: 1500, XOF: 900 } }, 'sale');
+const invalidProductPrices = productPriceContext.getProductPrices({ salePrices: { XAF: 900 } }, 'sale');
+if (JSON.stringify(legacyProductPrices) !== JSON.stringify({ GNF: 1500 }) ||
+    JSON.stringify(xofProductPrices) !== JSON.stringify({ XOF: 900 }) ||
+    JSON.stringify(dualProductPrices) !== JSON.stringify({ GNF: 1500, XOF: 900 }) ||
+    invalidProductPrices !== null) {
+  throw new Error('Classic product price maps must preserve legacy GNF and validate XOF without mixing currencies.');
+}
+console.log('PASS: classic merchant GNF/XOF currency and legacy GNF regression guards.');
 void (async () => {
   let requestedUrl = '';
   let requestedOptions = null;
