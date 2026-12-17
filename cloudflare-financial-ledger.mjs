@@ -57,7 +57,7 @@ function applyToSnapshot(type, record, current, nowIso) {
     if (sale.cancelledAt || sale.saleType !== "paid" ||
         !Number.isSafeInteger(Number(sale.unitPrice)) || sale.unitPrice <= 0 ||
         !qtyOk(sale.quantity) || sale.quantity <= 0 || !Number.isSafeInteger(Number(sale.total)) ||
-        Number(sale.total) !== Number(sale.unitPrice) * Number(sale.quantity))
+        Number(sale.total) !== Math.round(Number(sale.unitPrice) * Number(sale.quantity)))
       return { error:"sale-not-returnable" };
     const prior = next.saleReturns.filter(item => item && item.saleId === record.saleId);
     const alreadyReturned = prior.reduce((sum,item) => sum + Number(item.quantity),0);
@@ -65,7 +65,7 @@ function applyToSnapshot(type, record, current, nowIso) {
     const requested = Math.round(Number(record.quantity)*100);
     if (!Number.isSafeInteger(requested) || requested <= 0 || requested > remaining)
       return { error:"return-quantity-exceeded" };
-    const amount = Number(sale.unitPrice) * Number(record.quantity);
+    const amount = Math.round(Number(sale.unitPrice) * Number(record.quantity));
     if (!Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
     let stockRestored = false;
     if (record.restock) {
