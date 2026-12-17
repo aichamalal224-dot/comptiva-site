@@ -9,7 +9,7 @@ const end = html.indexOf("function dateFmt", start);
 assert.ok(start >= 0 && end > start, "currency helpers must exist in the application");
 
 function appCurrency(profile) {
-  const context = vm.createContext({ db: { profile } });
+  const context = vm.createContext({ db: { profile }, window: {} });
   vm.runInContext(html.slice(start, end), context);
   return {
     code: vm.runInContext("currencyCode()", context),
