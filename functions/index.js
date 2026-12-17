@@ -781,7 +781,17 @@ exports.recordStoreExpense = onCall({ region: REGION }, async function(request) 
     const signature = JSON.stringify({ orgId, storeId, ...expense });
     if (expenseSnap.exists || idemSnap.exists || ledgerSnap.exists) {
       const prior = idemSnap.exists ? idemSnap.data() : {};
+      const priorExpense = expenseSnap.exists ? expenseSnap.data() : {};
+      const priorLedger = ledgerSnap.exists ? ledgerSnap.data() : {};
       if (prior.signature === signature && expenseSnap.exists && ledgerSnap.exists) {
+        const expenseMatches = priorExpense.organizationId === orgId && priorExpense.storeId === storeId &&
+          priorExpense.id === expenseId && priorExpense.amount === expense.amount &&
+          priorExpense.currency === expense.currency && priorExpense.description === expense.description;
+        const ledgerMatches = priorLedger.organizationId === orgId && priorLedger.storeId === storeId &&
+          priorLedger.operationType === 'expense' && priorLedger.operationId === expenseId &&
+          priorLedger.direction === 'outflow' && priorLedger.amount === expense.amount &&
+          priorLedger.currency === expense.currency && priorLedger.idempotencyKey === idempotencyKey;
+        if (!expenseMatches || !ledgerMatches) fail('data-loss', 'Dépense déjà référencée mais registre financier incohérent. Vérification requise.');
         response = { ok: true, expenseId, alreadyApplied: true };
         return;
       }
