@@ -63,6 +63,7 @@ async function runEvent(name, event) {
   await runEvent('install', install);
   assert.deepEqual(calls.addAll[0].items, [
     './', './index.html', './multi-store-model.js', './multi-store-app.js',
+    './comptiva-financial-outbox.mjs', './comptiva-financial-outbox-bridge.js',
     './manifest.webmanifest', './comptiva-icon.svg',
     './comptiva-icon-180.png', './comptiva-icon-192.png', './comptiva-icon-512.png'
   ]);
@@ -76,7 +77,7 @@ async function runEvent(name, event) {
 
   const oldCache = 'comptiva-shell-v1';
   const previousCache = 'comptiva-shell-v2';
-  const staleCache = 'comptiva-shell-v4';
+  const staleCache = 'comptiva-shell-v6';
   cacheStore.set(oldCache, new Map());
   cacheStore.set(previousCache, new Map());
   cacheStore.set(staleCache, new Map());
@@ -117,7 +118,18 @@ async function runEvent(name, event) {
   await sdkRequest.pending.then(response => { sdkResponse = response; });
   assert.equal(await sdkResponse.text(), 'cached:firebase-sdk');
 
-  console.log('Service worker: cache shell, scripts essentiels, SDK Firebase, activation et lecture hors ligne vérifiés.');
+  for (const path of ['/comptiva-financial-outbox.mjs','/comptiva-financial-outbox-bridge.js']) {
+    let cachedModule;
+    const moduleRequest = {
+      request: { method: 'GET', mode: 'cors', url: 'https://comptiva.example' + path },
+      respondWith(p) { this.pending = p; }
+    };
+    handlers.fetch(moduleRequest);
+    await moduleRequest.pending.then(response => { cachedModule = response; });
+    assert.match(await cachedModule.text(), /^cached:/, path + ' must be cached for offline operation queue');
+  }
+
+  console.log('Service worker: shell, financial outbox modules, SDK Firebase, activation and offline reads verified.');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;
