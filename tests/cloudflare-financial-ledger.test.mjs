@@ -39,6 +39,31 @@ test("expense callable authorizes the store actor and writes expense, ledger and
   assert.match(handler, /acceptedCurrencies\.includes\(expense\.currency\)/);
 });
 
+test("unpaid-credit sale cancellation is authorized and restores debt and stock in one transaction", () => {
+  const start = functionSource.indexOf("exports.cancelUnpaidStoreCreditSale = onCall");
+  const end = functionSource.indexOf("exports.dispatchStockTransfer = onCall", start);
+  assert.notEqual(start, -1);
+  assert.ok(end > start);
+  const handler = functionSource.slice(start, end);
+  assert.match(handler, /actorFor\.call\(request, orgId, storeId, 'sales:cancel'\)/);
+  assert.match(handler, /db\.runTransaction/);
+  assert.match(handler, /collectionGroup\('payments'\)/);
+  assert.match(handler, /tx\.update\(productRef/);
+  assert.match(handler, /tx\.update\(debtRef/);
+  assert.match(handler, /tx\.update\(saleRef/);
+  assert.match(handler, /tx\.create\(movementRef/);
+  assert.match(handler, /tx\.create\(ledgerRef/);
+  assert.match(handler, /tx\.create\(idemRef/);
+  assert.match(handler, /paymentsSnap\.empty/);
+});
+
+test("owner cancellation UI loads eligible sales and invokes the server callable", () => {
+  assert.match(htmlSource, /id="multiStoreOwnerCancellableSale"/);
+  assert.match(appSource, /callComptivaTaskFunction\('getStoreCancellableCreditSales'/);
+  assert.match(appSource, /callComptivaTaskFunction\('cancelUnpaidStoreCreditSale'/);
+  assert.match(appSource, /pendingOperation\('multiStoreOwnerCancelSaleButton'/);
+});
+
 test("owner expense form uses the server callable and not the local database", () => {
   assert.match(htmlSource, /id="multiStoreOwnerExpenseCard"/);
   assert.match(htmlSource, /function openForm\(kind,extra=\{\}\)\{if\(kind==='expense'&&window\.comptivaOwnerStoreMode\)/);
