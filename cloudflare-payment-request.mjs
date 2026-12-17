@@ -77,9 +77,11 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     const phone = stringField(body.phone, 30);
     const reference = stringField(body.reference, 80);
     const method = body.method;
+    const currency = body.currency === undefined ? "GNF" : body.currency;
     if (!business || business.length > 80 || phone.length > 30 ||
         !reference || reference.length > 80 || !Object.prototype.hasOwnProperty.call(PROVIDERS, method) ||
-        Object.keys(body).some(key => !["business", "phone", "reference", "method"].includes(key))) {
+        !["GNF", "XOF"].includes(currency) ||
+        Object.keys(body).some(key => !["business", "phone", "reference", "method", "currency"].includes(key))) {
       return json({ error: "Informations de demande de paiement invalides." }, 400);
     }
 
@@ -105,6 +107,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     const requestId = await hash(merchant.uid + ":" + referenceHash);
     const dedupePath = "merchantPaymentRequestRefs/" + merchant.uid + "/references/" + referenceHash;
     const requestPath = "merchantPaymentRequests/" + requestId;
+    const amount = currency === "XOF" ? 5000 : 75000;
     const fields = {
       merchantUid: { stringValue: merchant.uid },
       merchantEmail: { stringValue: principal.claims && typeof principal.claims.email === "string" ? principal.claims.email : "" },
@@ -113,8 +116,9 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       reference: { stringValue: reference },
       referenceHash: { stringValue: referenceHash },
       method: { stringValue: method },
-      amount: { integerValue: "75000" },
-      currency: { stringValue: "GNF" },
+      amount: { integerValue: String(amount) },
+      currency: { stringValue: currency },
+      billingCurrency: { stringValue: currency },
       status: { stringValue: "pending_manual_verification" },
       paymentConfirmed: { booleanValue: false }
     };
@@ -144,7 +148,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
             type: { stringValue: "payment_request" },
             event: { stringValue: "payment_request_submitted" },
             title: { stringValue: "Nouvelle demande de paiement" },
-            message: { stringValue: business + " · " + method + " · 75 000 GNF. En attente de vérification manuelle ; ce message ne confirme pas la réception du paiement." },
+            message: { stringValue: business + " · " + method + " · " + amount.toLocaleString("fr-FR") + " " + (currency === "XOF" ? "FCFA" : "GNF") + ". En attente de vérification manuelle ; ce message ne confirme pas la réception du paiement." },
             status: { stringValue: "unread" },
             relatedId: { stringValue: requestId },
             merchantUid: { stringValue: merchant.uid }
