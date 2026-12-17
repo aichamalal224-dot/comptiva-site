@@ -16,6 +16,7 @@ test("payment request creates a pending manual-verification record atomically", 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: { profile: { currency: "GNF" } } }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async (_env, tx, operations) => { committed = { tx, operations }; },
     sha256: async value => value === "ref-123" ? "a".repeat(64) : "b".repeat(64)
@@ -41,6 +42,28 @@ test("payment request creates a pending manual-verification record atomically", 
   assert.match(committed.operations[2].fields.message.stringValue, /pas une confirmation de paiement/);
 });
 
+test("subscription payment amount and currency are derived from the merchant's saved XOF profile", async () => {
+  let committed;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async (_env, path) => {
+      assert.equal(path, "users/merchant-1/comptivaData/main");
+      return { db: { profile: { currency: "XOF" } } };
+    },
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async (_env, _tx, operations) => { committed = operations; },
+    sha256: async () => "f".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Commerce zone FCFA", reference: "XOF-REF", method: "Orange Money"
+  }), configuredEnv);
+  assert.equal(response.status, 201);
+  assert.equal(committed[0].fields.amount.integerValue, "5200");
+  assert.equal(committed[0].fields.currency.stringValue, "XOF");
+  assert.match(committed[2].fields.message.stringValue, /5 200 FCFA/);
+});
+
 test("repeated payment reference returns the existing request without a second create", async () => {
   let commits = 0;
   const handler = createComptivaPaymentRequestHandler({
@@ -48,7 +71,9 @@ test("repeated payment reference returns the existing request without a second c
     requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { commits++; throw new Error("already exists"); },
-    readDocument: async () => ({ requestId: "existing-request-1" }),
+    readDocument: async (_env, path) => path.endsWith("/comptivaData/main")
+      ? { db: { profile: { currency: "GNF" } } }
+      : { requestId: "existing-request-1" },
     sha256: async () => "c".repeat(64)
   });
   const response = await handler(request({
@@ -84,6 +109,7 @@ test("expired subscription is not required to submit a payment request", async (
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async (_principal, _env) => { allowExpired = true; return { uid: "merchant-1" }; },
+    readDocument: async () => ({ db: { profile: { currency: "GNF" } } }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {},
     sha256: async () => "e".repeat(64)
