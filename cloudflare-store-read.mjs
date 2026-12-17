@@ -31,7 +31,7 @@ function readFields(document) {
   return decodeFields(document.fields);
 }
 
-export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
+export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken, access) {
   if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
   const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/products", { limit: 100, pagination: true, ...(pageToken ? { pageToken } : {}) });
   const products = docs.map(document => {
@@ -61,7 +61,29 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
       salePrices
     };
   }).filter(Boolean);
-  return { products, truncated: docs.length === 100 && (!Object.prototype.hasOwnProperty.call(docs, "nextPageToken") || !!docs.nextPageToken), nextPageToken: docs.nextPageToken || null };
+  const store = access && access.store && typeof access.store === "object" ? access.store : {};
+  const modes = { GNF_ONLY: ["GNF"], XOF_ONLY: ["XOF"], GNF_AND_XOF: ["GNF", "XOF"] };
+  const currencyMode = store.currencyMode === undefined ? "GNF_ONLY" : store.currencyMode;
+  const acceptedCurrencies = modes[currencyMode];
+  if (!acceptedCurrencies ||
+      (store.acceptedCurrencies !== undefined &&
+       JSON.stringify(store.acceptedCurrencies) !== JSON.stringify(acceptedCurrencies))) {
+    throw new Error("Configuration des devises du magasin invalide.");
+  }
+  const primaryCurrency = store.primaryCurrency === undefined
+    ? (acceptedCurrencies.length === 1 ? acceptedCurrencies[0] : "GNF")
+    : store.primaryCurrency;
+  if (!acceptedCurrencies.includes(primaryCurrency)) {
+    throw new Error("Devise principale du magasin invalide.");
+  }
+  return {
+    products,
+    currencyMode,
+    primaryCurrency,
+    acceptedCurrencies,
+    truncated: docs.length === 100 && (!Object.prototype.hasOwnProperty.call(docs, "nextPageToken") || !!docs.nextPageToken),
+    nextPageToken: docs.nextPageToken || null
+  };
 }
 
 export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery, pageToken) {
@@ -93,8 +115,8 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
   return Object.freeze({
     "sale-catalog": Object.freeze({
       action: "products:read",
-      execute: ({ request, env, orgId, storeId }) =>
-        getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query, request.headers.get("X-COMPTIVA-PAGE-TOKEN") || undefined)
+      execute: ({ request, env, orgId, storeId, access }) =>
+        getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query, request.headers.get("X-COMPTIVA-PAGE-TOKEN") || undefined, access)
     }),
     "open-debts": Object.freeze({
       action: "debts:read",
