@@ -38,14 +38,27 @@ export async function getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query
     const productId = documentId(document);
     const p = readFields(document);
     if (!safeId(productId) || !p || p.organizationId !== orgId || p.storeId !== storeId ||
-        (p.productId && p.productId !== productId) ||
-        !nonNegativeQty(p.quantity) || !positiveInt(p.salePrice)) return null;
+        (p.productId && p.productId !== productId) || !nonNegativeQty(p.quantity)) return null;
+    const configured = p.salePrices && typeof p.salePrices === "object" && !Array.isArray(p.salePrices)
+      ? p.salePrices : {};
+    const salePrices = {};
+    for (const currency of ["GNF", "XOF"]) {
+      const amount = configured[currency];
+      if (positiveInt(amount)) salePrices[currency] = amount;
+    }
+    const legacyPrice = positiveInt(p.salePrice) ? p.salePrice : null;
+    if (!salePrices.GNF && legacyPrice) salePrices.GNF = legacyPrice;
+    if (!Object.keys(salePrices).length) return null;
+    const currency = p.currency === undefined || p.currency === null || p.currency === "" ? "GNF" : p.currency;
+    if (!["GNF", "XOF"].includes(currency)) return null;
     return {
       productId,
       name: typeof p.name === "string" ? p.name : productId,
       sku: typeof p.sku === "string" ? p.sku : "",
       quantity: p.quantity,
-      salePrice: p.salePrice
+      currency,
+      salePrice: salePrices.GNF || salePrices[currency],
+      salePrices
     };
   }).filter(Boolean);
   return { products, truncated: docs.length === 100 && (!Object.prototype.hasOwnProperty.call(docs, "nextPageToken") || !!docs.nextPageToken), nextPageToken: docs.nextPageToken || null };
