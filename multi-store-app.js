@@ -24,7 +24,7 @@
     const taskStore=$('multiStoreTaskStore');if(taskStore)taskStore.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');
     const migrationTarget=$('multiStoreMigrationTarget');if(migrationTarget){const previous=migrationTarget.value;migrationTarget.innerHTML='<option value="">Choisir le magasin cible</option>'+stores.filter(s=>s.status==='active').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===previous&&s.status==='active'))migrationTarget.value=previous;else if(stores.filter(s=>s.status==='active').length===1)migrationTarget.value=stores.find(s=>s.status==='active').id;}
     refreshTaskSellerChoices();
-    ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore','multiStoreSupplierStore','multiStoreSupplierReturnStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
+    ['multiStoreTransferFrom','multiStoreTransferTo','multiStoreRepaymentStore','multiStoreRepaymentDebtStore','multiStoreSupplierStore','multiStoreSupplierReturnStore','multiStoreCustomerReturnStore'].forEach(id=>{const n=$(id);if(!n)return;const old=n.value;n.innerHTML='<option value="">Choisir un magasin</option>'+stores.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join('');if(stores.some(s=>s.id===old))n.value=old;});
   }
   function refreshTaskSellerChoices(){
     const node=$('multiStoreTaskSeller');if(!node)return;
@@ -548,6 +548,67 @@
       $('multiStoreSupplierReturnQuantity').value='1';
       $('multiStoreSupplierReturnReason').value='';
       await window.comptivaLoadSupplierReturnPurchases();
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+      success=true;
+    }catch(error){
+      statusNode.textContent='Retour non confirmé : '+(error.message||error)+'. Réessayez avec les mêmes valeurs pour éviter un doublon.';
+    }finally{finishOperation(button,success);}
+  };
+
+
+  let customerReturnSales=[];
+  window.comptivaLoadCustomerReturnSales=async function(){
+    const storeId=$('multiStoreCustomerReturnStore')?.value;
+    const select=$('multiStoreCustomerReturnSale'),statusNode=$('multiStoreCustomerReturnStatus');
+    if(!select)return;
+    select.innerHTML='<option value="">Chargement…</option>';
+    if(!ready()||!owner()||!storeId){select.innerHTML='<option value="">Choisir un magasin</option>';return;}
+    try{
+      const result=await callComptivaTaskFunction('getStoreCustomerReturnableSales',{orgId:organization.id,storeId});
+      customerReturnSales=Array.isArray(result.sales)?result.sales:[];
+      select.innerHTML='<option value="">Choisir une vente</option>'+customerReturnSales.map(s=>
+        '<option value="'+esc(s.saleId)+'" data-remaining="'+esc(String(s.remainingQuantity))+'" data-paid="'+esc(String(s.paidAmount))+'">'+
+        esc(s.productName)+' · '+esc(String(s.remainingQuantity))+' restant · encaissé '+esc(String(s.paidAmount))+' '+esc(s.currency)+' · '+esc(s.saleId)+'</option>').join('');
+      if(statusNode)statusNode.textContent=result.truncated?'Liste limitée aux 200 premières ventes.':
+        (customerReturnSales.length?'Ventes retournables chargées depuis Firebase.':'Aucune vente retournable.');
+    }catch(error){
+      select.innerHTML='<option value="">Chargement impossible</option>';
+      if(statusNode)statusNode.textContent='Ventes retournables indisponibles : '+(error.message||error);
+    }
+  };
+
+  window.comptivaRecordCustomerReturn=async function(){
+    const button=$('multiStoreCustomerReturnButton'),statusNode=$('multiStoreCustomerReturnStatus');
+    const storeId=$('multiStoreCustomerReturnStore')?.value;
+    const saleId=$('multiStoreCustomerReturnSale')?.value;
+    const quantity=Number($('multiStoreCustomerReturnQuantity')?.value);
+    const method=$('multiStoreCustomerReturnMethod')?.value;
+    const reason=$('multiStoreCustomerReturnReason')?.value.trim()||'';
+    if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
+    const selected=$('multiStoreCustomerReturnSale')?.selectedOptions?.[0];
+    const remaining=Number(selected?.dataset.remaining);
+    if(!storeId||!saleId||!Number.isFinite(quantity)||quantity<=0||
+       Math.round(quantity*100)!==quantity*100||!Number.isFinite(remaining)||quantity>remaining||
+       !['Espèces','Mobile Money','Avoir client'].includes(method)||reason.length<3||reason.length>500){
+      if(statusNode)statusNode.textContent='Vérifiez la vente, la quantité restante, le mode de remboursement et le motif.';
+      return;
+    }
+    const payload={storeId,saleId,quantity,method,reason};
+    const pending=pendingOperation('multiStoreCustomerReturnButton','customer_return',payload);
+    if(pending.error){statusNode.textContent=pending.error;return;}
+    button.disabled=true;
+    statusNode.textContent='Vérification de la vente, des remboursements déjà effectués et du stock côté serveur…';
+    let success=false;
+    try{
+      const result=await callComptivaTaskFunction('recordStoreCustomerReturn',{
+        orgId:organization.id,storeId,saleId,returnId:'customer_return_'+pending.id,
+        idempotencyKey:pending.id,quantity,method,reason
+      });
+      statusNode.textContent=result.alreadyApplied?'Retour client déjà confirmé ; aucun second mouvement créé.':
+        'Retour client enregistré côté serveur : '+result.refundAmount+' '+result.currency+' · '+method+'.';
+      $('multiStoreCustomerReturnQuantity').value='1';
+      $('multiStoreCustomerReturnReason').value='';
+      await window.comptivaLoadCustomerReturnSales();
       if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
       success=true;
     }catch(error){
