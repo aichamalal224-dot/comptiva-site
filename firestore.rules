@@ -266,38 +266,12 @@ service cloud.firestore {
           || !legacyMainMigrationCompleted(userId));
     }
 
-    // Annuaire des commerçants.
+    // Annuaire des commerçants : création et mise à jour exclusivement
+    // par le Worker/Admin SDK, dans la même transaction que l'essai initial.
+    // Le navigateur ne peut pas précréer le document et bloquer l'éligibilité.
     match /merchantDirectory/{merchantUid} {
       allow read, delete: if isCreator();
-
-      allow create: if signedIn()
-        && request.auth.uid == merchantUid
-        && request.resource.data.keys().hasOnly([
-          'uid', 'email', 'displayName',
-          'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.keys().hasAll([
-          'uid', 'email', 'displayName', 'updatedAt'
-        ])
-        && request.resource.data.uid == merchantUid
-        && request.resource.data.email is string
-        && request.resource.data.displayName is string
-        && request.resource.data.updatedAt == request.time
-        && (
-          !('createdAt' in request.resource.data)
-          || request.resource.data.createdAt == request.time
-        );
-
-      allow update: if signedIn()
-        && request.auth.uid == merchantUid
-        && request.resource.data.diff(resource.data)
-          .affectedKeys().hasOnly([
-            'email', 'displayName', 'updatedAt'
-          ])
-        && request.resource.data.uid == merchantUid
-        && request.resource.data.email is string
-        && request.resource.data.displayName is string
-        && request.resource.data.updatedAt == request.time;
+      allow create, update: if false;
     }
 
     // Demandes de paiement : lecture et écriture exclusivement via Cloud Functions.
