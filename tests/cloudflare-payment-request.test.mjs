@@ -181,7 +181,7 @@ test("XOF subscription request stores the server-defined 5000 FCFA price", async
   assert.equal(response.status, 201);
   assert.equal(committed[0].fields.amount.integerValue, "5000");
   assert.equal(committed[0].fields.currency.stringValue, "XOF");
-  assert.ok(committed[2].fields.message.stringValue.includes("5 000 FCFA"));
+  assert.ok(committed[3].fields.message.stringValue.includes("5 000 FCFA"));
 });
 
 test("unsupported billing currency is rejected before authentication", async () => {
@@ -197,9 +197,9 @@ test("billing currency cannot change while a payment request is pending", async 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
-    getDocument: async () => null,
+    getDocument: async (_env, path) => path === "merchantBillingLocks/merchant-1"
+      ? { fields: { requestId: { stringValue: "pending-request" }, currency: { stringValue: "GNF" } } } : null,
     readDocument: async () => null,
-    queryRequests: async () => [{ fields: { status: { stringValue: "pending_manual_verification" }, currency: { stringValue: "GNF" } } }]
   });
   const response = await handler(request({ business: "Boutique", reference: "REF-XOF", method: "Orange Money", currency: "XOF" }), configuredEnv);
   assert.equal(response.status, 409);
@@ -209,9 +209,9 @@ test("billing currency cannot change during an active paid subscription", async 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
-    getDocument: async () => null,
-    readDocument: async () => ({ status: "paid", paidUntil: Date.now() + 86400000, billingCurrency: "GNF" }),
-    queryRequests: async () => []
+    getDocument: async (_env, path) => path === "merchantSubscriptions/merchant-1"
+      ? { fields: { status: { stringValue: "paid" }, paidUntil: { timestampValue: new Date(Date.now() + 86400000).toISOString() }, billingCurrency: { stringValue: "GNF" } } } : null,
+    readDocument: async () => null
   });
   const response = await handler(request({ business: "Boutique", reference: "REF-XOF", method: "Orange Money", currency: "XOF" }), configuredEnv);
   assert.equal(response.status, 409);
