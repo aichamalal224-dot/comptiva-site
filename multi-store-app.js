@@ -156,6 +156,32 @@
     if(!response.ok)throw new Error(result.error||('Opération refusée (HTTP '+response.status+').'));
     return result;
   }
+  async function callComptivaStoreReadOperation(orgId,storeId,operation){
+    if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||operation!=='sale-catalog')
+      throw new Error('Lecture du magasin invalide.');
+    const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
+      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\\/+$/,''):'';
+    if(!/^https:\\/\\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
+    const token=await krediUser.getIdToken(),products=[];
+    let pageToken='',pages=0;
+    do{
+      const headers={'Content-Type':'application/json',Authorization:'Bearer '+token};
+      if(pageToken)headers['X-COMPTIVA-PAGE-TOKEN']=pageToken;
+      const response=await fetch(api+'/api/stores/'+encodeURIComponent(orgId)+'/'+encodeURIComponent(storeId)+'/'+operation,{
+        method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers,body:'{}'
+      });
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.error||('Lecture refusée (HTTP '+response.status+').'));
+      const data=payload.data||{};
+      if(!Array.isArray(data.products))throw new Error('Réponse catalogue invalide.');
+      products.push(...data.products);
+      pageToken=typeof data.nextPageToken==='string'?data.nextPageToken:'';
+      pages++;
+      if(pageToken&&pages>=100)throw new Error('Catalogue trop volumineux : lecture interrompue sans masquer les produits restants.');
+    }while(pageToken);
+    return {products,truncated:false};
+  }
   async function callComptivaTaskFunction(name,data){
     const token=await krediUser.getIdToken();
     const firebaseApp=window.firebase&&firebase.apps&&firebase.apps[0];
@@ -499,7 +525,7 @@
     if(!storeId||!select)return;
     select.innerHTML='<option value="">Chargement du catalogue…</option>';
     try{
-      const result=await callComptivaTaskFunction('getStoreSaleCatalog',{orgId:organization.id,storeId});
+      const result=await callComptivaStoreReadOperation(organization.id,storeId,'sale-catalog');
       sellerSaleProducts=Array.isArray(result.products)?result.products:[];
       select.innerHTML='<option value="">Choisir un article</option>'+sellerSaleProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · '+Number(p.salePrice).toLocaleString('fr-FR')+' GNF · stock '+esc(p.quantity)+'</option>').join('');
       if(!sellerSaleProducts.length)select.innerHTML='<option value="">Aucun article vendable dans ce magasin</option>';
@@ -550,7 +576,7 @@
     if(!storeId||!select)return;
     select.innerHTML='<option value="">Chargement du catalogue…</option>';
     try{
-      const result=await callComptivaTaskFunction('getStoreSaleCatalog',{orgId:organization.id,storeId});
+      const result=await callComptivaStoreReadOperation(organization.id,storeId,'sale-catalog');
       patronSaleProducts=Array.isArray(result.products)?result.products:[];
       select.innerHTML='<option value="">Choisir un article</option>'+patronSaleProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · '+Number(p.salePrice).toLocaleString('fr-FR')+' GNF · stock '+esc(p.quantity)+'</option>').join('');
       if(!patronSaleProducts.length)select.innerHTML='<option value="">Aucun article vendable dans ce magasin</option>';
