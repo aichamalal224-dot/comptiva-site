@@ -35,6 +35,7 @@ function fixture({ request = {}, subscription = null } = {}) {
       }))
     } : null,
     commitTransaction: async (_env, tx, writes) => { committed = { tx, writes }; },
+    rollbackTransaction: async () => {},
     now: () => Date.parse("2026-12-07T10:00:00.000Z"),
     uuid: () => "audit-1"
   });
@@ -127,4 +128,16 @@ test("Creator confirmation refuses an XOF request with a GNF price", async () =>
   const response = await handler(req({ requestId: "request-1", decision: "confirm_manual", note: "Vérification." }), env);
   assert.equal(response.status, 409);
   assert.equal(getCommitted(), undefined);
+});
+
+test("Creator secondary verification keeps the billing lock until a final decision", async () => {
+  const { handler, getCommitted } = fixture();
+  const response = await handler(req({
+    requestId: "request-1", decision: "verify_with_provider", note: "Vérification complémentaire."
+  }), env);
+  assert.equal(response.status, 200);
+  const lockUpdate = getCommitted().writes.find(write => write.path === "merchantBillingLocks/merchant-1");
+  assert.equal(lockUpdate.type, "update");
+  assert.equal(lockUpdate.fields.status.stringValue, "awaiting_provider_confirmation");
+  assert.equal(getCommitted().writes.some(write => write.type === "delete" && write.path === "merchantBillingLocks/merchant-1"), false);
 });
