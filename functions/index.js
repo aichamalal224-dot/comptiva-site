@@ -849,14 +849,24 @@ exports.recordStoreCustomerReturn = onCall({ region: REGION }, async function(re
       }
       const movementRef = actor.orgRef.collection('stockMovements').doc('customer_return_' + returnId);
       const ledgerRef = actor.orgRef.collection('financialLedger').doc('customer_return_' + returnId);
+      const creditRef = actor.storeRef.collection('customerCredits').doc('return_' + returnId);
+      const creditSnap = method === 'Avoir client' ? await tx.get(creditRef) : null;
       const [movementSnap, ledgerSnap] = await Promise.all([tx.get(movementRef), tx.get(ledgerRef)]);
+      const movement = movementSnap.exists ? movementSnap.data() : {};
+      const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
+      const expectedDirection = method === 'Avoir client' ? 'non_cash' : 'outflow';
+      const expectedOperation = method === 'Avoir client' ? 'customer_return_credit' : 'customer_return_refund';
       if (!movementSnap.exists || !ledgerSnap.exists ||
-          movementSnap.data().movementType !== 'customer_return' ||
-          movementSnap.data().quantityDelta !== returnQty ||
-          ledgerSnap.data().operationId !== returnId ||
-          ledgerSnap.data().amount !== prior.refundAmount ||
-          ledgerSnap.data().method !== method) {
-        fail('data-loss', 'Retour référencé mais mouvement ou journal financier incomplet.');
+          movement.movementType !== 'customer_return' || movement.operationId !== returnId ||
+          movement.organizationId !== orgId || movement.storeId !== storeId ||
+          movement.productId !== sale.productId || movement.quantityDelta !== returnQty ||
+          ledger.operationType !== expectedOperation || ledger.direction !== expectedDirection ||
+          ledger.operationId !== returnId || ledger.amount !== prior.refundAmount ||
+          ledger.currency !== prior.currency || ledger.method !== method || ledger.saleId !== saleId ||
+          (method === 'Avoir client' && (!creditSnap || !creditSnap.exists ||
+            creditSnap.data().type !== 'issued' || creditSnap.data().sourceReturnId !== returnId ||
+            creditSnap.data().clientId !== sale.clientId || creditSnap.data().amount !== prior.refundAmount))) {
+        fail('data-loss', 'Retour référencé mais justificatif, avoir, mouvement ou journal financier incomplet.');
       }
       response = { ok: true, returnId, refundAmount: prior.refundAmount,
         currency: prior.currency, alreadyApplied: true };
