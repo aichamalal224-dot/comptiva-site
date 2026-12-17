@@ -1983,9 +1983,30 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal((await callable('recordSupplierReturn')(payload)).data.alreadyApplied, true);
     assert.equal((await productRef.get()).data().quantity, 8);
 
+    // Les agrégats d'achat doivent correspondre à la somme des justificatifs de retour.
+    await purchaseRef.update({ returnedAmount: 1999 });
+    await assert.rejects(callable('recordSupplierReturn')({
+      ...payload, returnId: 'supplier-return-history-mismatch',
+      idempotencyKey: 'supplier-return-history-mismatch-key', quantity: 1
+    }), error => error.code === 'functions/failed-precondition');
+    await purchaseRef.update({ returnedAmount: 2000 });
+
+    // Deux retours concurrents ne peuvent pas dépasser le reliquat de quantité.
+    const concurrent = await Promise.allSettled([
+      callable('recordSupplierReturn')({ ...payload, returnId: 'supplier-return-race-a',
+        idempotencyKey: 'supplier-return-race-key-a', quantity: 2 }),
+      callable('recordSupplierReturn')({ ...payload, returnId: 'supplier-return-race-b',
+        idempotencyKey: 'supplier-return-race-key-b', quantity: 2 })
+    ]);
+    assert.equal(concurrent.filter(x => x.status === 'fulfilled').length, 1);
+    assert.equal(concurrent.filter(x => x.status === 'rejected').length, 1);
+    assert.equal((await purchaseRef.get()).data().returnedQuantity, 4);
+    assert.equal((await purchaseRef.get()).data().returnedAmount, 4000);
+    assert.equal((await productRef.get()).data().quantity, 6);
+
     await assert.rejects(callable('recordSupplierReturn')({
       ...payload, returnId: 'supplier-return-overflow', idempotencyKey: 'supplier-return-overflow-key',
-      quantity: 4
+      quantity: 2
     }), error => error.code === 'functions/failed-precondition');
     await assert.rejects(callable('recordSupplierReturn')({
       ...payload, returnId: 'supplier-return-credit', idempotencyKey: 'supplier-return-credit-key',
