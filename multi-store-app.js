@@ -161,7 +161,7 @@
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||operation!=='sale-catalog')
       throw new Error('Lecture du magasin invalide.');
       ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
-if(!/^https:\/\//.test(api)||!allowedPaths.includes(path))
+if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
     if(!/^https:\\/\\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
     const token=await krediUser.getIdToken(),products=[];
     let pageToken='',pages=0;
