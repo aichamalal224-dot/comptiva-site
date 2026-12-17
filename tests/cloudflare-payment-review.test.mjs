@@ -88,7 +88,7 @@ test("Creator can manually activate a verified 5,200 FCFA subscription payment",
   assert.equal(audit.fields.paymentAmount.integerValue, "5200");
   assert.equal(audit.fields.paymentCurrency.stringValue, "XOF");
   const notification = writes.find(write => write.path === "userNotifications/merchant-1/items/payment_review_request-1");
-  assert.match(notification.fields.message.stringValue, /5\\s?200 FCFA/);
+  assert.match(notification.fields.message.stringValue, /5\s?200 FCFA/);
 });
 
 test("Creator rejection does not activate a subscription", async () => {
