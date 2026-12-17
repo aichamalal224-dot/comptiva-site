@@ -50,6 +50,27 @@ function applyToSnapshot(type, record, current, nowIso) {
   next.saleReturns = Array.isArray(next.saleReturns) ? next.saleReturns : [];
   next.supplierReturns = Array.isArray(next.supplierReturns) ? next.supplierReturns : [];
   next.customerCredits = Array.isArray(next.customerCredits) ? next.customerCredits : [];
+  if (type === "sale") {
+    if (next.sales.some(item => item && item.id === record.id)) return { error:"sale-duplicate" };
+    const total = Math.round(record.quantity * record.unitPrice);
+    if (!Number.isSafeInteger(total) || total !== record.total) return { error:"sale-total-invalid" };
+    if (record.saleType === "credit") {
+      const clients = (next.clients||[]).filter(item => item && item.id === record.clientId);
+      if (clients.length !== 1 || !safeId(record.debtId) || next.debts.some(item => item && item.id === record.debtId))
+        return { error:"sale-credit-client-or-debt-invalid" };
+      next.debts.push({id:record.debtId,clientId:record.clientId,amount:total,date:record.date,due:"",
+        description:"Vente à crédit : "+record.product,saleId:record.id});
+    }
+    if (record.stockProductId) {
+      const products = next.products.filter(item => item && item.id === record.stockProductId);
+      if (products.length !== 1 || String(products[0].name||"").trim().toLowerCase() !== record.product.trim().toLowerCase() ||
+          !qtyOk(products[0].quantity) || products[0].quantity < record.quantity)
+        return { error:"sale-stock-insufficient-or-unverifiable" };
+      products[0].quantity = (Math.round(products[0].quantity*100)-Math.round(record.quantity*100))/100;
+    }
+    const sale = {...record}; delete sale.debtId; next.sales.push(sale);
+    return {db:next,result:{stockDeducted:!!record.stockProductId}};
+  }
   if (type === "saleReturn") {
     const matches = next.sales.filter(item => item && item.id === record.saleId);
     if (matches.length !== 1) return { error:"sale-not-unique" };
@@ -170,6 +191,23 @@ function applyToSnapshot(type, record, current, nowIso) {
   return { db:next };
 }
 
+function validateSale(record, today) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return false;
+  const allowed=["id","product","quantity","unitPrice","total","date","saleType","clientId","method","paidAmount","creditAmount","cashPart","mobilePart","debtId","stockProductId"];
+  if (!Object.keys(record).every(key=>allowed.includes(key)) || !safeId(record.id) || !validDate(record.date,today) ||
+      typeof record.product!=="string" || !record.product.trim() || record.product.trim().length>160 ||
+      !qtyOk(record.quantity) || record.quantity<=0 || !Number.isSafeInteger(record.unitPrice) || record.unitPrice<=0 ||
+      !Number.isSafeInteger(record.total) || record.total<=0 || Math.round(record.quantity*record.unitPrice)!==record.total ||
+      !["paid","credit"].includes(record.saleType) || typeof (record.clientId||"")!=="string" ||
+      (record.clientId||"").length>128 || (record.stockProductId!==undefined && !safeId(record.stockProductId))) return false;
+  if (record.saleType==="credit") return record.method==="Crédit client" && record.paidAmount===0 &&
+    record.creditAmount===record.total && safeId(record.clientId) && safeId(record.debtId) &&
+    record.cashPart===0 && record.mobilePart===0;
+  if (record.debtId!==undefined || record.creditAmount!==0 || record.paidAmount!==record.total) return false;
+  if (record.method==="Paiement mixte") return Number.isSafeInteger(record.cashPart) && record.cashPart>=0 &&
+    Number.isSafeInteger(record.mobilePart) && record.mobilePart>=0 && record.cashPart+record.mobilePart===record.total;
+  return ["Espèces","Orange Money","Mobile Money"].includes(record.method) && record.cashPart===0 && record.mobilePart===0;
+}
 function validateEntry(type, record, today) {
   if (!record || typeof record !== "object" || Array.isArray(record) ||
       !safeId(record.id) || !validDate(record.date, today) ||
@@ -215,7 +253,7 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
     } catch (_) { return json({error:"Format invalide."},400); }
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some(key => !["operationId","type","record"].includes(key)) ||
-        !safeId(body.operationId) || !["purchase","expense","saleCancellation","saleReturn","supplierReturn"].includes(body.type) ||
+        !safeId(body.operationId) || !["purchase","expense","sale","saleCancellation","saleReturn","supplierReturn"].includes(body.type) ||
         !body.record || body.record.id !== body.operationId)
       return json({error:"Identifiant ou type d’opération invalide."},400);
 
@@ -241,7 +279,7 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
         safeId(body.record.purchaseId) && qtyOk(body.record.quantity) && body.record.quantity > 0 &&
         ["Remboursement fournisseur","Avoir fournisseur"].includes(body.record.settlement);
       if (!allowed) return json({error:"Demande de retour ou d’annulation invalide."},400);
-    } else if (!validateEntry(body.type, body.record, today))
+    } else if (body.type === "sale" ? !validateSale(body.record, today) : !validateEntry(body.type, body.record, today))
       return json({error:"Écriture financière invalide. Aucun mouvement n’a été enregistré."},400);
 
     let principal;
@@ -273,7 +311,7 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
       if (!main || !main.db) return json({error:"Le registre cloud doit être initialisé avant cette opération."},409);
       const signature = stable({type:body.type,record:body.record});
       if (existing) {
-        const list = body.type === "purchase" ? main.db.purchases :
+        const list = body.type === "sale" ? main.db.sales : body.type === "purchase" ? main.db.purchases :
           body.type === "expense" ? main.db.expenses :
           body.type === "saleCancellation" ? main.db.sales :
           body.type === "saleReturn" ? (main.db.saleReturns||[]) : (main.db.supplierReturns||[]);
