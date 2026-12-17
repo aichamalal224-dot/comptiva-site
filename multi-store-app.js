@@ -72,7 +72,9 @@
     const patronStore=$('multiStoreOwnerSalesStore');if(patronStore&&!patronStore.dataset.saleBound){patronStore.addEventListener('change',window.comptivaLoadPatronSaleCatalog);patronStore.dataset.saleBound='1';}
     ['multiStoreOwnerSalesProduct','multiStoreOwnerSalesQuantity','multiStoreOwnerSalesCurrency'].forEach(id=>{const n=$(id);if(n&&!n.dataset.totalBound){n.addEventListener('change',window.comptivaUpdatePatronSaleTotal);n.addEventListener('input',window.comptivaUpdatePatronSaleTotal);n.dataset.totalBound='1';}});
     ['multiStoreOwnerPriceProduct','multiStoreOwnerPriceCurrency'].forEach(id=>{const n=$(id);if(n&&!n.dataset.priceBound){n.addEventListener('change',window.comptivaUpdateProductPriceEditor);n.dataset.priceBound='1';}});
-    if(patronStore&&patronStore.value)await window.comptivaLoadPatronSaleCatalog();
+    if(patronStore&&!patronStore.dataset.currencyBound){patronStore.addEventListener('change',window.comptivaLoadStoreCurrencyConfig);patronStore.dataset.currencyBound='1';}
+    const currencyMode=$('multiStoreOwnerCurrencyMode');if(currencyMode&&!currencyMode.dataset.primaryBound){currencyMode.addEventListener('change',window.comptivaSyncPrimaryCurrencyChoices);currencyMode.dataset.primaryBound='1';}
+    if(patronStore&&patronStore.value){window.comptivaLoadStoreCurrencyConfig();await window.comptivaLoadPatronSaleCatalog();}
     if(organization){status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
       if(owner()&&window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
     }else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
@@ -205,6 +207,51 @@
     if(!payload.data||payload.data.ok!==true)throw new Error('Confirmation de modification invalide.');
     return payload.data;
   }
+  window.comptivaSyncPrimaryCurrencyChoices=function(){
+    const mode=$('multiStoreOwnerCurrencyMode')?.value,select=$('multiStoreOwnerPrimaryCurrency');
+    if(!select)return;
+    const accepted=mode==='GNF_ONLY'?['GNF']:mode==='XOF_ONLY'?['XOF']:mode==='GNF_AND_XOF'?['GNF','XOF']:[];
+    const previous=select.value;
+    select.innerHTML=accepted.map(code=>'<option value="'+code+'">'+(code==='XOF'?'FCFA (XOF)':'GNF')+'</option>').join('');
+    select.value=accepted.includes(previous)?previous:(mode==='XOF_ONLY'?'XOF':'GNF');
+  };
+  window.comptivaLoadStoreCurrencyConfig=function(){
+    const storeId=$('multiStoreOwnerSalesStore')?.value;
+    const store=stores.find(item=>item.id===storeId);
+    const modeSelect=$('multiStoreOwnerCurrencyMode'),primarySelect=$('multiStoreOwnerPrimaryCurrency');
+    const statusNode=$('multiStoreOwnerCurrencyStatus');
+    if(!modeSelect||!primarySelect)return;
+    modeSelect.value=store&&['GNF_ONLY','XOF_ONLY','GNF_AND_XOF'].includes(store.currencyMode)?store.currencyMode:'GNF_ONLY';
+    window.comptivaSyncPrimaryCurrencyChoices();
+    primarySelect.value=store&&store.primaryCurrency|| (modeSelect.value==='XOF_ONLY'?'XOF':'GNF');
+    window.comptivaSyncPrimaryCurrencyChoices();
+    if(statusNode)statusNode.textContent=storeId
+      ?'Configuration actuelle : '+modeSelect.value+' · devise principale '+primarySelect.value+'.'
+      :'Choisissez un magasin pour afficher sa configuration.';
+  };
+  window.comptivaUpdateStoreCurrencyConfig=async function(){
+    const statusNode=$('multiStoreOwnerCurrencyStatus'),button=$('multiStoreOwnerCurrencySaveButton');
+    if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Seul le patron connecté peut configurer les devises.';return;}
+    const storeId=$('multiStoreOwnerSalesStore')?.value;
+    const mode=$('multiStoreOwnerCurrencyMode')?.value;
+    const primaryCurrency=$('multiStoreOwnerPrimaryCurrency')?.value;
+    if(!storeId||!['GNF_ONLY','XOF_ONLY','GNF_AND_XOF'].includes(mode)||
+      !(mode==='GNF_ONLY'?['GNF']:mode==='XOF_ONLY'?['XOF']:['GNF','XOF']).includes(primaryCurrency)){
+      if(statusNode)statusNode.textContent='Choisissez un magasin, un mode et une devise principale cohérents.';
+      return;
+    }
+    button.disabled=true;
+    if(statusNode)statusNode.textContent='Vérification de tous les prix produits et enregistrement sécurisé…';
+    try{
+      const result=await callComptivaBusinessEndpoint('/api/stores/currency/configure',{orgId:organization.id,storeId,mode,primaryCurrency});
+      const store=stores.find(item=>item.id===storeId);
+      if(store)Object.assign(store,{currencyMode:mode,primaryCurrency,acceptedCurrencies:result.acceptedCurrencies});
+      if(statusNode)statusNode.textContent='Configuration enregistrée : '+mode+' · principale '+primaryCurrency+' · '+Number(result.productsChecked||0)+' produit(s) vérifié(s) · audit '+result.auditId+'.';
+      await window.comptivaLoadPatronSaleCatalog();
+    }catch(error){
+      if(statusNode)statusNode.textContent='Configuration refusée ou non confirmée : '+(error.message||error);
+    }finally{button.disabled=false;}
+  };
   async function callComptivaTaskFunction(name,data){
     const token=await krediUser.getIdToken();
     const firebaseApp=window.firebase&&firebase.apps&&firebase.apps[0];
