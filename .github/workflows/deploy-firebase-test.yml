@@ -86,3 +86,10 @@ jobs:
             --only firestore:rules,firestore:indexes,functions \
             --project comptiva-test \
             --non-interactive
+
+      - name: Certifier les retours client à crédit et fournisseurs sur Firebase TEST réel
+        working-directory: functions
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+        run: node test-financial-ledger-live.integration.mjs
