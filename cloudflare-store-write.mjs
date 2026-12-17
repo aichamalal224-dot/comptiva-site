@@ -11,8 +11,14 @@ import {
 import { decodeFields } from "./cloudflare-authorization.mjs";
 import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
-function jsonBody(request) {
-  return request.json().catch(() => null);
+async function jsonBody(request) {
+  try {
+    const raw = await request.text();
+    if (raw.length > 2048) return null;
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
 }
 
 export function createComptivaStoreWriteOperations(
