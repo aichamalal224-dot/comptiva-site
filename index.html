@@ -1766,7 +1766,14 @@ async function loadCreatorDirectory(){
    const endDate=paidEndDate(item.data.paidUntil);
    return !!endDate&&endDate>now;
   };
-  const pending=displayItems.filter(item=>!isPaidSubscriptionCurrent(item));
+  const isTrialCurrent=item=>{
+   if(!item.exists||String(item.data.status||'').toLowerCase()!=='trial')return false;
+   const endDate=paidEndDate(item.data.trialEnd);
+   return !!endDate&&endDate>now;
+  };
+  // Un essai valide n'est pas un abonnement en attente.
+  // Les fiches absentes, expirées, suspendues ou incohérentes restent à traiter.
+  const pending=displayItems.filter(item=>!isPaidSubscriptionCurrent(item)&&!isTrialCurrent(item));
   if(pendingCount)pendingCount.textContent=String(pending.length);
   if(subList){
    const subRows=displayItems.map(item=>{
