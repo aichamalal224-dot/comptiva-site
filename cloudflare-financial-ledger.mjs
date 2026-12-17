@@ -73,7 +73,9 @@ function applyToSnapshot(type, record, current, nowIso) {
     if (record.restock) {
       if (!sale.stockProductId) return { error:"sale-stock-untracked" };
       const products = next.products.filter(item => item && item.id === sale.stockProductId);
-      if (products.length !== 1 || !qtyOk(products[0].quantity)) return { error:"stock-not-verifiable" };
+      if (products.length !== 1 || !qtyOk(products[0].quantity) ||
+          String(products[0].name||"").trim().toLowerCase() !== String(sale.product||"").trim().toLowerCase())
+        return { error:"stock-not-verifiable" };
       const units = Math.round(products[0].quantity*100)+requested;
       if (!Number.isSafeInteger(units)) return { error:"stock-overflow" };
       products[0].quantity = units/100; stockRestored = true;
@@ -104,7 +106,8 @@ function applyToSnapshot(type, record, current, nowIso) {
     const amount = Math.round(Number(purchase.amount)*cumulativeUnits/Math.round(Number(purchase.quantity)*100))-priorAmount;
     if (!Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
     const products = next.products.filter(item => item && item.id === purchase.productId);
-    if (products.length !== 1 || !qtyOk(products[0].quantity) || products[0].quantity < requested/100)
+    if (products.length !== 1 || !qtyOk(products[0].quantity) || products[0].quantity < requested/100 ||
+        String(products[0].name||"").trim().toLowerCase() !== String(purchase.item||"").trim().toLowerCase())
       return { error:"stock-insufficient-for-return" };
     products[0].quantity = (Math.round(products[0].quantity*100)-requested)/100;
     next.supplierReturns.push({...record,amount});
