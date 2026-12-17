@@ -313,6 +313,32 @@ const publicApiHelperSource = html.slice(publicApiHelperStart, publicApiHelperEn
 if (publicApiHelperSource.includes('return comptivaPublicApiFetch(path,options)')) {
   throw new Error('COMPTIVA PUB API helper must not call itself recursively.');
 }
+// Classic merchant GNF/XOF regression gates.
+const classicCurrencyChecks = [
+  ["legacy stores default to GNF only", "acceptedCurrencies:['GNF']"],
+  ["classic merchant can configure GNF, XOF or both", "value:'GNF_AND_XOF'"],
+  ["classic sales capture a currency", "classicCurrencyField()+field('unitPrice'"],
+  ["classic purchases capture a currency", "title='Enregistrer un achat"],
+  ["classic expenses capture a currency", "fields=classicCurrencyField()+field('category'"],
+  ["classic debts capture a currency", "classicCurrencyField()+field('amount','Montant'"],
+  ["sales persist their currency", "total,currency,date:v.date"],
+  ["purchases persist their currency", "amount,currency,date:v.date,method:purchaseMethod"],
+  ["expenses persist their currency", "amount,currency,date:v.date,method:expenseMethod"],
+  ["repayments inherit the debt currency", "currency:recordCurrency(d),date:v.date,method:v.method"],
+  ["repayments cannot cross currencies", "recordCurrency(p)!==recordCurrency(d)"],
+  ["sale-linked debt currency matches the sale", "currencyModel.resolveRecordCurrency(sale)!==currencyModel.resolveRecordCurrency(debt)"],
+  ["financial summaries keep currency totals separate", "moneyByCurrency(daySummary.totals)"],
+  ["receipts print in the source currency", "money(s.total,recordCurrency(s))"],
+  ["legacy transactions without currency resolve to GNF", "resolveRecordCurrency(record)"]
+];
+for (const [label, marker] of classicCurrencyChecks) {
+  if (!html.includes(marker)) throw new Error("Classic merchant currency regression: " + label);
+}
+if (!html.includes("currencyModel.resolveRecordCurrency(payment)!==currencyModel.resolveRecordCurrency(linkedDebt)") ||
+    !html.includes("currencyModel.resolveRecordCurrency(credit)!==currencyModel.resolveRecordCurrency(source)")) {
+  throw new Error('Repayments and customer credits must preserve the exact originating debt currency.');
+}
+console.log('PASS: classic merchant GNF/XOF currency and legacy GNF regression guards.');
 void (async () => {
   let requestedUrl = '';
   let requestedOptions = null;
