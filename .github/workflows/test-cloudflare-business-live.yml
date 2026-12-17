@@ -8,6 +8,12 @@ on:
     paths:
       - "functions/test-cloudflare-business-live.integration.mjs"
       - ".github/workflows/test-cloudflare-business-live.yml"
+  pull_request:
+    branches:
+      - test/cloudflare-firebase-foundation
+    paths:
+      - "functions/test-cloudflare-business-live.integration.mjs"
+      - ".github/workflows/test-cloudflare-business-live.yml"
 
 permissions:
   contents: read
@@ -15,7 +21,11 @@ permissions:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: github.event_name == 'workflow_dispatch' ||
+        github.ref == 'refs/heads/test/cloudflare-firebase-foundation' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.base.ref == 'test/cloudflare-firebase-foundation' &&
+         github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
