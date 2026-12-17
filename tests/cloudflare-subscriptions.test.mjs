@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createComptivaSubscriptionHandlers } from "../cloudflare-subscriptions.mjs";
 
 const env = { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" };
-const merchant = { uid: "merchant-1", claims: { sub: "merchant-1" } };
+const merchant = { uid: "merchant-1", claims: { sub: "merchant-1", email: "merchant@example.com", email_verified: true } };
 const creator = { uid: "creator-1", claims: {
   sub: "creator-1", email: "mamadoumalald214@gmail.com", email_verified: true
 } };
@@ -17,18 +17,19 @@ test("merchant trial is created atomically for 14 days", async () => {
   let committed;
   const handlers = createComptivaSubscriptionHandlers({
     authenticate: async () => merchant,
-    requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx",
-    getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
-      ? { fields: { uid: { stringValue: "merchant-1" } } } : null,
+    getDocument: async () => null,
     commitTransaction: async (_env, tx, writes) => { committed = { tx, writes }; },
     now: () => Date.parse("2026-12-07T10:00:00.000Z")
   });
-  const response = await handlers.startTrial(req(), env);
+  const response = await handlers.startTrial(req({ displayName: "Boutique Test" }), env);
   assert.equal(response.status, 201);
   assert.deepEqual(await response.json(), { ok: true, created: true, uid: "merchant-1", status: "trial" });
-  const write = committed.writes[0];
-  assert.equal(write.path, "merchantSubscriptions/merchant-1");
+  assert.equal(committed.writes.length, 2);
+  const directory = committed.writes.find(write => write.path === "merchantDirectory/merchant-1");
+  assert.equal(directory.fields.email.stringValue, "merchant@example.com");
+  assert.equal(directory.fields.displayName.stringValue, "Boutique Test");
+  const write = committed.writes.find(write => write.path === "merchantSubscriptions/merchant-1");
   assert.equal(write.fields.status.stringValue, "trial");
   assert.equal(write.fields.trialStart.timestampValue, "2026-12-07T10:00:00.000Z");
   assert.equal(write.fields.trialEnd.timestampValue, "2026-12-21T10:00:00.000Z");
@@ -38,7 +39,6 @@ test("existing subscription prevents a second trial", async () => {
   let commits = 0, rollbacks = 0;
   const handlers = createComptivaSubscriptionHandlers({
     authenticate: async () => merchant,
-    requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx",
     getDocument: async (_env, path) => path.endsWith("merchantDirectory/merchant-1")
       ? { fields: { uid: { stringValue: "merchant-1" } } } : { fields: { status: { stringValue: "paid" } } },
@@ -50,6 +50,34 @@ test("existing subscription prevents a second trial", async () => {
   assert.deepEqual(await response.json(), { ok: true, created: false });
   assert.equal(commits, 0);
   assert.equal(rollbacks, 1);
+});
+
+
+test("an existing merchant directory without a subscription cannot claim a first trial", async () => {
+  let commits = 0, rollbacks = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => merchant,
+    beginTransaction: async () => "tx",
+    getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
+      ? { fields: { uid: { stringValue: "merchant-1" } } } : null,
+    commitTransaction: async () => { commits++; },
+    rollbackTransaction: async () => { rollbacks++; }
+  });
+  const response = await handlers.startTrial(req(), env);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /compte commerçant existe déjà/);
+  assert.equal(commits, 0);
+  assert.equal(rollbacks, 1);
+});
+
+test("trial registration rejects extra client-controlled fields before authentication", async () => {
+  let authCalls = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => { authCalls++; return merchant; }
+  });
+  const response = await handlers.startTrial(req({ displayName: "Boutique", uid: "spoofed" }), env);
+  assert.equal(response.status, 400);
+  assert.equal(authCalls, 0);
 });
 
 test("Creator can change multi-store entitlement atomically with an audit record", async () => {
