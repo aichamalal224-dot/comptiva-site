@@ -128,3 +128,10 @@ test("retourne au client les confirmations calculées par le serveur",async()=>{
  const result=await outbox.flush("merchant-a");
  assert.deepEqual(result.confirmed,[confirmation]);
 });
+
+test("accepte les ventes dans la file financière durable",()=>{
+ const storage=memoryStorage(),outbox=createFinancialOutbox({storage,send:async()=>({status:201})});
+ const sale={id:"sale-queued-1",product:"Riz",quantity:1,unitPrice:7000,total:7000,date:"2026-12-17",saleType:"paid",clientId:"",method:"Espèces",paidAmount:7000,creditAmount:0,cashPart:0,mobilePart:0};
+ outbox.enqueue("merchant-a",{operationId:sale.id,type:"sale",record:sale});
+ assert.equal(outbox.count("merchant-a"),1);
+});
