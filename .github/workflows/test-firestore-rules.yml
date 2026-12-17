@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "comptiva/**"
+      - "fix/server-customer-returns-transactional"
   pull_request:
     branches:
       - main
