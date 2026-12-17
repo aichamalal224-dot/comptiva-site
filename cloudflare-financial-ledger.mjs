@@ -60,15 +60,20 @@ function applyToSnapshot(type, record, current, nowIso) {
         Number(sale.total) !== Math.round(Number(sale.unitPrice) * Number(sale.quantity)))
       return { error:"sale-not-returnable" };
     const prior = next.saleReturns.filter(item => item && item.saleId === record.saleId);
-    const alreadyReturned = prior.reduce((sum,item) => sum + Number(item.quantity),0);
+    if (prior.some(item => !qtyOk(item.quantity) || item.quantity <= 0 ||
+        !Number.isSafeInteger(item.amount) || item.amount <= 0)) return { error:"return-history-invalid" };
+    const alreadyReturned = prior.reduce((sum,item) => sum + item.quantity,0);
     const remaining = Math.round(Number(sale.quantity)*100)-Math.round(alreadyReturned*100);
     const requested = Math.round(Number(record.quantity)*100);
     if (!Number.isSafeInteger(requested) || requested <= 0 || requested > remaining)
       return { error:"return-quantity-exceeded" };
-    const priorAmount = prior.reduce((sum,item) => sum + Number(item.amount||0),0);
+    const priorAmount = prior.reduce((sum,item) => sum + item.amount,0);
     const cumulativeQuantity = (Math.round(alreadyReturned*100)+requested)/100;
-    const amount = Math.round(Number(sale.unitPrice)*cumulativeQuantity)-priorAmount;
-    if (!Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
+    const cumulativeAmount = Math.round(Number(sale.unitPrice)*cumulativeQuantity);
+    const amount = cumulativeAmount-priorAmount;
+    if (!Number.isSafeInteger(priorAmount) || priorAmount < 0 ||
+        !Number.isSafeInteger(cumulativeAmount) || cumulativeAmount > Number(sale.total) ||
+        !Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
     let stockRestored = false;
     if (record.restock) {
       if (!sale.stockProductId) return { error:"sale-stock-untracked" };
@@ -96,15 +101,20 @@ function applyToSnapshot(type, record, current, nowIso) {
         !Number.isSafeInteger(Number(purchase.amount)) || purchase.amount <= 0)
       return { error:"purchase-stock-untracked" };
     const prior = next.supplierReturns.filter(item => item && item.purchaseId === record.purchaseId);
-    const alreadyReturned = prior.reduce((sum,item) => sum + Number(item.quantity),0);
+    if (prior.some(item => !qtyOk(item.quantity) || item.quantity <= 0 ||
+        !Number.isSafeInteger(item.amount) || item.amount <= 0)) return { error:"return-history-invalid" };
+    const alreadyReturned = prior.reduce((sum,item) => sum + item.quantity,0);
     const remaining = Math.round(Number(purchase.quantity)*100)-Math.round(alreadyReturned*100);
     const requested = Math.round(Number(record.quantity)*100);
     if (!Number.isSafeInteger(requested) || requested <= 0 || requested > remaining)
       return { error:"return-quantity-exceeded" };
-    const priorAmount = prior.reduce((sum,item) => sum + Number(item.amount||0),0);
+    const priorAmount = prior.reduce((sum,item) => sum + item.amount,0);
     const cumulativeUnits = Math.round(alreadyReturned*100)+requested;
-    const amount = Math.round(Number(purchase.amount)*cumulativeUnits/Math.round(Number(purchase.quantity)*100))-priorAmount;
-    if (!Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
+    const cumulativeAmount = Math.round(Number(purchase.amount)*cumulativeUnits/Math.round(Number(purchase.quantity)*100));
+    const amount = cumulativeAmount-priorAmount;
+    if (!Number.isSafeInteger(priorAmount) || priorAmount < 0 ||
+        !Number.isSafeInteger(cumulativeAmount) || cumulativeAmount > Number(purchase.amount) ||
+        !Number.isSafeInteger(amount) || amount <= 0) return { error:"return-amount-invalid" };
     const products = next.products.filter(item => item && item.id === purchase.productId);
     if (products.length !== 1 || !qtyOk(products[0].quantity) || products[0].quantity < requested/100 ||
         String(products[0].name||"").trim().toLowerCase() !== String(purchase.item||"").trim().toLowerCase())
