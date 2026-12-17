@@ -17,6 +17,9 @@ on:
       - "functions/package.json"
       - "functions/test-cloudflare-business-live.integration.mjs"
       - "functions/test-financial-ledger-live.integration.mjs"
+      - "functions/index.js"
+      - "firestore.rules"
+      - "tests/firestore.rules.test.js"
       - ".github/workflows/deploy-firebase-test.yml"
       - ".github/workflows/cloudflare-firebase-tests.yml"
   pull_request:
@@ -60,6 +63,9 @@ on:
       - "functions/package.json"
       - "functions/test-cloudflare-business-live.integration.mjs"
       - "functions/test-financial-ledger-live.integration.mjs"
+      - "functions/index.js"
+      - "firestore.rules"
+      - "tests/firestore.rules.test.js"
       - ".github/workflows/deploy-firebase-test.yml"
       - ".github/workflows/cloudflare-firebase-tests.yml"
 permissions:
