@@ -1580,7 +1580,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const orderPayload = {
       orgId, storeId:'store-a', orderId:'supplier-order-it-001',
       idempotencyKey:'supplier-order-create-key-001', supplierName:'Fournisseur test',
-      supplierPhone:'+224600000001', notes:'Livraison en deux fois',
+      supplierPhone:'+224600000001', notes:'Livraison en deux fois', currency:'XOF',
       lines:[{productId:'supplier-rice',quantity:5,unitCost:140000},{productId:'supplier-oil',quantity:2,unitCost:70000}]
     };
     const created = await callable('createSupplierOrder')(orderPayload);
@@ -1617,6 +1617,13 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(replayReceipt.data.status,'partially_received');
     assert.equal((await productRef.get()).data().quantity,6,'une répétition identique ne doit pas doubler le stock');
     assert.equal((await store.collection('purchases').where('supplierReceiptId','==','supplier-receipt-it-001').get()).size,1);
+    const firstPurchase=(await store.collection('purchases').doc('supplier_supplier-receipt-it-001_supplier-rice').get()).data();
+    assert.equal(firstPurchase.currency,'XOF');
+    const firstPurchaseLedger=(await adminDb.doc('organizations/'+orgId+'/financialLedger/purchase_supplier-receipt-it-001_supplier-rice').get()).data();
+    assert.equal(firstPurchaseLedger.operationType,'purchase');
+    assert.equal(firstPurchaseLedger.direction,'outflow');
+    assert.equal(firstPurchaseLedger.amount,280000);
+    assert.equal(firstPurchaseLedger.currency,'XOF');
 
     await assert.rejects(callable('receiveSupplierOrder')({
       orgId,storeId:'store-a',orderId:orderPayload.orderId,
@@ -1701,7 +1708,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       adminDb.doc('organizations/'+orgId+'/supplierOrderReceipts/supplier-receipt-it-003').delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-001_supplier-rice').delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-002_supplier-rice').delete(),
-      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-003_supplier-oil').delete()
+      adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_receipt_supplier-receipt-it-003_supplier-oil').delete(),
+       adminDb.doc('organizations/'+orgId+'/financialLedger/purchase_supplier-receipt-it-001_supplier-rice').delete(),
+       adminDb.doc('organizations/'+orgId+'/financialLedger/purchase_supplier-receipt-it-002_supplier-rice').delete(),
+       adminDb.doc('organizations/'+orgId+'/financialLedger/purchase_supplier-receipt-it-003_supplier-oil').delete()
     ]);
   });
 
