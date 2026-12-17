@@ -59,6 +59,21 @@ test("an existing subscription is never restarted or extended", async () => {
   assert.equal(writes.length, 0);
 });
 
+test("an existing merchant directory without a subscription cannot receive a late trial", async () => {
+  let commits = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => merchant,
+    beginTransaction: async () => "tx",
+    getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
+      ? { fields: { uid: { stringValue: "merchant-1" } } }
+      : null,
+    commitTransaction: async () => { commits++; }
+  });
+  const response = await handlers.startTrial(req(), env);
+  assert.equal(response.status, 409);
+  assert.equal(commits, 0);
+});
+
 test("Creator identity is rejected before any trial write", async () => {
   let transactions = 0;
   const handlers = createComptivaSubscriptionHandlers({
