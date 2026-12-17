@@ -50,10 +50,23 @@ test("sale catalog returns only valid products belonging to the authorized store
   assert.equal(requestedPath, "organizations/org-1/stores/store-1/products");
   assert.equal(requestedLimit, 100);
   assert.deepEqual(result, {
-    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, salePrice: 5000 }],
+    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, currency: "GNF", salePrice: 5000, salePrices: { GNF: 5000 } }],
     truncated: false,
   nextPageToken: null
   });
+});
+
+test("sale catalog exposes only valid explicit GNF/XOF prices and supports XOF-only products", async () => {
+  const query = async () => [
+    doc("xof-only", { organizationId: orgId, storeId, name: "Produit XOF", quantity: 2, currency: "XOF", salePrices: { XOF: 2500, GNF: 0, XAF: 900 } }),
+    doc("bad-price", { organizationId: orgId, storeId, name: "Prix invalide", quantity: 2, salePrices: { XOF: -10 } }),
+    doc("legacy", { organizationId: orgId, storeId, name: "Ancien produit", quantity: 1, salePrice: 7000 })
+  ];
+  const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
+  assert.deepEqual(result.products, [
+    { productId: "xof-only", name: "Produit XOF", sku: "", quantity: 2, currency: "XOF", salePrice: 2500, salePrices: { XOF: 2500 } },
+    { productId: "legacy", name: "Ancien produit", sku: "", quantity: 1, currency: "GNF", salePrice: 7000, salePrices: { GNF: 7000 } }
+  ]);
 });
 
 test("sale catalog explicitly signals when the 100-document query cap may hide more products", async () => {
