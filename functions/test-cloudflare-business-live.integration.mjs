@@ -417,7 +417,7 @@ try {
     const excessiveId = paidSaleId + "_extra";
     const excessive = await call("/api/financial/entry", ownerToken, "POST", {
       operationId: excessiveId, type: "sale",
-      record: { ...record, id: excessiveId, quantity: 2, total: 14000 }
+      record: { ...record, id: excessiveId, quantity: 2.5, total: 17500 }
     });
     assert(excessive.status === 409 &&
       !(await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + excessiveId).get()).exists,
