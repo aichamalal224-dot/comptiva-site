@@ -68,6 +68,7 @@ test("seller presence refuses owner and mismatched membership contexts", async (
 });
 
 const ownerAccess = { uid: "owner-1", role: "owner", orgId: "org-1", storeId: "store-1" };
+const testEnv = { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" };
 function priceUpdateRequest(body) {
   return new Request("https://worker.test", {
     method: "POST",
@@ -101,7 +102,7 @@ test("owner updates XOF product price atomically while preserving legacy GNF pri
   });
   const result = await operations["product-prices-update"].execute({
     request: priceUpdateRequest({ productId: "product-1", currency: "XOF", amount: 2500 }),
-    env: { FIREBASE_PROJECT_ID: "comptiva-test" },
+    env: testEnv,
     orgId: "org-1", storeId: "store-1", access: ownerAccess
   });
   assert.deepEqual(result, {
@@ -129,7 +130,7 @@ test("owner updating GNF also synchronizes the legacy salePrice field", async ()
   });
   await operations["product-prices-update"].execute({
     request: priceUpdateRequest({ productId: "product-1", currency: "GNF", amount: 7000 }),
-    env: {}, orgId: "org-1", storeId: "store-1", access: ownerAccess
+    env: testEnv, orgId: "org-1", storeId: "store-1", access: ownerAccess
   });
   assert.deepEqual(writes[0].updateMask, ["salePrices", "salePrice"]);
   assert.deepEqual(writes[0].fields.salePrice, { integerValue: "7000" });
@@ -149,7 +150,7 @@ test("product price updates reject sellers, malformed prices, and foreign produc
   const operation = operations["product-prices-update"];
   await assert.rejects(operation.execute({
     request: priceUpdateRequest({ productId: "product-1", currency: "XOF", amount: 2500 }),
-    env: {}, orgId: "org-1", storeId: "store-1",
+    env: testEnv, orgId: "org-1", storeId: "store-1",
     access: { uid: "seller-1", role: "seller", orgId: "org-1", storeId: "store-1" }
   }), { code: "permission-denied" });
   for (const body of [
@@ -159,7 +160,7 @@ test("product price updates reject sellers, malformed prices, and foreign produc
     { productId: "product-1", currency: "XOF", amount: 2500, actorUid: "owner-1" }
   ]) {
     await assert.rejects(operation.execute({
-      request: priceUpdateRequest(body), env: {}, orgId: "org-1", storeId: "store-1", access: ownerAccess
+      request: priceUpdateRequest(body), env: testEnv, orgId: "org-1", storeId: "store-1", access: ownerAccess
     }), /Informations de prix produit invalides/);
   }
   assert.equal(begins, 0);
@@ -177,7 +178,7 @@ test("product price update rolls back if the product is absent", async () => {
   });
   await assert.rejects(operations["product-prices-update"].execute({
     request: priceUpdateRequest({ productId: "product-1", currency: "XOF", amount: 2500 }),
-    env: {}, orgId: "org-1", storeId: "store-1", access: ownerAccess
+    env: testEnv, orgId: "org-1", storeId: "store-1", access: ownerAccess
   }), /Produit introuvable/);
   assert.equal(committed, false);
   assert.equal(rolledBack, true);
@@ -196,10 +197,23 @@ test("replaying an identical product price update creates no duplicate audit ent
   });
   const result = await operations["product-prices-update"].execute({
     request: priceUpdateRequest({ productId: "product-1", currency: "XOF", amount: 2500 }),
-    env: {}, orgId: "org-1", storeId: "store-1", access: ownerAccess
+    env: testEnv, orgId: "org-1", storeId: "store-1", access: ownerAccess
   });
   assert.equal(result.alreadyApplied, true);
   assert.equal(result.auditId, null);
   assert.equal(commits, 0);
   assert.equal(rollbacks, 1);
+});
+
+test("product price updates remain unavailable in Production", async () => {
+  let begins = 0;
+  const operations = createComptivaStoreWriteOperations(undefined, undefined, {
+    begin: async () => { begins++; return "tx-prod"; }
+  });
+  await assert.rejects(operations["product-prices-update"].execute({
+    request: priceUpdateRequest({ productId: "product-1", currency: "XOF", amount: 2500 }),
+    env: { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-6c3cb" },
+    orgId: "org-1", storeId: "store-1", access: ownerAccess
+  }), { code: "permission-denied" });
+  assert.equal(begins, 0);
 });
