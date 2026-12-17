@@ -1335,7 +1335,7 @@ describe('COMPTIVA financial referential integrity parity', function () {
     await assertSucceeds(getDoc(orgRef));
     const bootstrap = writeBatch(owner);
     bootstrap.set(orgRef, {
-      ownerUid, name: 'Commerce test', status: 'active', storeCount: 1, createdAt: serverTimestamp()
+      ownerUid, name: 'Commerce test', status: 'active', storeCount: 1, currency: 'XOF', createdAt: serverTimestamp()
     });
     bootstrap.set(doc(owner, 'organizations/' + orgId + '/stores/store-main'), {
       name: 'Magasin principal', status: 'active'
@@ -1346,7 +1346,8 @@ describe('COMPTIVA financial referential integrity parity', function () {
       permissions: ['store:read', 'products:read', 'stock:read'],
       createdAt: serverTimestamp()
     }));
-    await assertSucceeds(getDoc(doc(seller, 'organizations/' + orgId)));
+    const sellerOrganization = await getDoc(doc(seller, 'organizations/' + orgId));
+    assert.equal(sellerOrganization.data().currency, 'XOF');
     const sellerMember = doc(seller, 'organizations/' + orgId + '/members/' + sellerUid);
     await assertSucceeds(getDoc(sellerMember));
     await assertSucceeds(updateDoc(sellerMember, {
@@ -1356,6 +1357,16 @@ describe('COMPTIVA financial referential integrity parity', function () {
     await assertFails(updateDoc(sellerMember, { status: 'suspended' }));
   });
 
+
+  it('rejects unsupported organization currencies', async () => {
+    const ownerUid = 'invalid-currency-owner';
+    await seedOrganizationOwnerSubscription(ownerUid, 'active', 10 * 86400000);
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertFails(setDoc(doc(owner, 'organizations/' + ownerUid), {
+      ownerUid, name: 'Commerce invalide', status: 'active', storeCount: 1,
+      currency: 'USD', createdAt: serverTimestamp()
+    }));
+  });
 
   it('blocks direct client writes to the organization counter and additional stores', async () => {
     const ownerUid = 'store-cap-owner', orgId = ownerUid;
