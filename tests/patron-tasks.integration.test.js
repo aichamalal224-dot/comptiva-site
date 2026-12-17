@@ -1856,7 +1856,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const productRef = store.collection('products').doc('cancel-product');
     await productRef.set({ organizationId: orgId, storeId: 'store-a', productId: 'cancel-product',
       name: 'Produit retour stock', quantity: 4, salePrice: 1000 });
-    await login(ownerUid);
+    await adminDb.collection('organizations').doc(orgId).collection('members').doc(sellerAUid).set({
+      uid: sellerAUid, organizationId: orgId, role: 'seller', status: 'active',
+      storeIds: ['store-a'], permissions: ['sales:create','sales:read','sales:cancel','debts:create','payments:create']
+    });
+    await login(sellerAUid);
     const salePayload = {
       orgId, storeId: 'store-a', saleId: 'sale-cancel-it-001', idempotencyKey: 'sale-cancel-it-key-001',
       productId: 'cancel-product', quantity: 2, method: 'Crédit client',
