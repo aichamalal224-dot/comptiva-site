@@ -409,3 +409,18 @@ if (!html.includes('function krediFinancialOutboxBlocksCloudSync()') ||
 if (!html.includes('error.status=response.status;throw error;')) {
   throw new Error('Worker HTTP rejections must retain their status so financial outbox entries are not misclassified as network failures.');
 }
+
+
+/* TEST unpaid-credit sale cancellation is a single server-side stock+ledger transaction. */
+const cancellationStart = html.indexOf('async function cancelUnpaidCreditSale(saleId){');
+const cancellationEnd = html.indexOf('function renderSales()', cancellationStart);
+if (cancellationStart < 0 || cancellationEnd < 0) {
+  throw new Error('The sale cancellation handler must remain present and asynchronous.');
+}
+const cancellationSource = html.slice(cancellationStart, cancellationEnd);
+if (!cancellationSource.includes("comptivaWorkerRequest('/api/financial/entry'") ||
+    !cancellationSource.includes("type:'saleCancellation'") ||
+    !cancellationSource.includes('serverResult.cancelledAt') ||
+    !cancellationSource.includes('comptivaCancelUnpaidCreditSale(db,saleId,serverResult.cancelledAt)')) {
+  throw new Error('TEST sale cancellation must be confirmed by the Worker before local state is saved.');
+}
