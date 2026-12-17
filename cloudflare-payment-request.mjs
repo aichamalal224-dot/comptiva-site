@@ -13,14 +13,23 @@ import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorizati
 import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
-const PROVIDERS = Object.freeze({"Orange Money":["COMPTIVA_ORANGE_MONEY_NUMBER","COMPTIVA_ORANGE_MONEY_NAME"],"MTN MoMo":["COMPTIVA_MTN_MONEY_NUMBER","COMPTIVA_MTN_MONEY_NAME"]});
+const PROVIDERS = Object.freeze({
+  "Orange Money": {
+    GNF: ["COMPTIVA_ORANGE_MONEY_NUMBER", "COMPTIVA_ORANGE_MONEY_NAME"],
+    XOF: ["COMPTIVA_ORANGE_MONEY_XOF_NUMBER", "COMPTIVA_ORANGE_MONEY_XOF_NAME"]
+  },
+  "MTN MoMo": {
+    GNF: ["COMPTIVA_MTN_MONEY_NUMBER", "COMPTIVA_MTN_MONEY_NAME"],
+    XOF: ["COMPTIVA_MTN_MONEY_XOF_NUMBER", "COMPTIVA_MTN_MONEY_XOF_NAME"]
+  }
+});
 
 function isValidPhone(value) {
   return typeof value === "string" && /^[+0-9][0-9 ()-]{5,23}$/.test(value) && value.replace(/\D/g, "").length >= 6;
 }
 
-function isProviderConfigured(method, env) {
-  const keys = PROVIDERS[method];
+function isProviderConfigured(method, currency, env) {
+  const keys = PROVIDERS[method] && PROVIDERS[method][currency];
   if (!keys) return false;
   const number = typeof env[keys[0]] === "string" ? env[keys[0]].trim() : "";
   const beneficiary = typeof env[keys[1]] === "string" ? env[keys[1]].trim() : "";
@@ -96,11 +105,6 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
 
-    // The server checks its own environment-specific provider configuration; browser-side checks are not trusted.
-    if (!isProviderConfigured(method, env)) {
-      return json({ error: "Moyen de paiement non configuré côté serveur." }, 409);
-    }
-
     // Subscription currency follows the merchant's saved profile, never a client-supplied country or amount.
     // GNF is 75,000 per 30 days; XOF is 5,200 FCFA per 30 days.
     // Legacy profiles without a currency remain GNF.
@@ -127,6 +131,11 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       return json({ error: "Choisis d'abord la devise de ton commerce dans ton profil (GNF ou FCFA)." }, 409);
     }
     const amount = currency === "XOF" ? 5200 : 75000;
+
+    // Never direct an XOF merchant to a GNF-only beneficiary account.
+    if (!isProviderConfigured(method, currency, env)) {
+      return json({ error: "Moyen de paiement non configuré pour la devise " + (currency === "XOF" ? "FCFA (XOF)" : "GNF") + "." }, 409);
+    }
 
     const normalizedReference = reference.toLocaleLowerCase("en-US");
     const referenceHash = await hash(normalizedReference);
