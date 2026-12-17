@@ -214,7 +214,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
     let ctx;try{ctx=await context(request,env,body);}catch(e){return json({error:e.message},e.status||401);}
     const root="organizations/"+ctx.orgId, storePath=root+"/stores/"+ctx.storeId;
     const sourcePath="users/"+ctx.uid+"/comptivaData/main", jobPath=storePath+"/migrationJobs/legacy-main-v1";
-    const subscriptionPath="merchantSubscriptions/"+ctx.uid";
+    const subscriptionPath="merchantSubscriptions/"+ctx.uid;
     let tx,committed=false;
     try {
       const jobBefore=decode(await readOptional(env,jobPath));
