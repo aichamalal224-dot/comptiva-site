@@ -247,15 +247,21 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Données privées de chaque commerçant.
-    match /users/{userId}/{document=**} {
-      allow read: if signedIn()
-        && request.auth.uid == userId;
-
+    // Données privées de chaque commerçant. Les chemins clients utilisés sont
+    // déclarés explicitement pour que le document legacy main puisse être isolé
+    // sans qu'une règle récursive plus large réautorise ses écritures.
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow write: if signedIn() && request.auth.uid == userId
+        && (isCreator() || hasActiveSubscription(userId));
+    }
+    match /users/{userId}/{collection}/{docId} {
+      allow read: if signedIn() && request.auth.uid == userId;
       allow write: if signedIn()
         && request.auth.uid == userId
         && (isCreator() || hasActiveSubscription(userId))
-        && (document != 'comptivaData/main' || !legacyMainMigrationCompleted(userId));
+        && (collection != 'comptivaData' || docId != 'main'
+          || !legacyMainMigrationCompleted(userId));
     }
 
     // Annuaire des commerçants.
