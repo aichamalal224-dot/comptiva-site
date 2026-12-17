@@ -708,6 +708,65 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
   return response;
 });
 
+exports.recordStoreExpense = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, expenseId, idempotencyKey } = request.data || {};
+  const { normalizeStoreExpense } = require('./financial-ledger');
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(expenseId) || !safeId(idempotencyKey)) {
+    fail('invalid-argument', 'Référence de dépense invalide.');
+  }
+  let expense;
+  try {
+    expense = normalizeStoreExpense(request.data || {});
+  } catch (error) {
+    fail('invalid-argument', error.message || 'Données de dépense invalides.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'expenses:create');
+  const expenseRef = actor.storeRef.collection('expenses').doc(expenseId);
+  const idemRef = actor.orgRef.collection('expenseIdempotency').doc(idempotencyKey);
+  const ledgerRef = actor.orgRef.collection('financialLedger').doc('expense_' + expenseId);
+  let response = null;
+  await db.runTransaction(async tx => {
+    const [storeSnap, expenseSnap, idemSnap, ledgerSnap] = await Promise.all([
+      tx.get(actor.storeRef), tx.get(expenseRef), tx.get(idemRef), tx.get(ledgerRef)
+    ]);
+    if (!storeSnap.exists || storeSnap.data().status !== 'active') {
+      fail('failed-precondition', 'Magasin inactif : dépense refusée.');
+    }
+    const store = storeSnap.data() || {};
+    const acceptedCurrencies = store.currencyMode === 'XOF_ONLY' ? ['XOF'] :
+      store.currencyMode === 'GNF_AND_XOF' ? ['GNF', 'XOF'] : ['GNF'];
+    if (!acceptedCurrencies.includes(expense.currency)) {
+      fail('failed-precondition', 'La devise de cette dépense n’est pas autorisée pour ce magasin.');
+    }
+    const signature = JSON.stringify({ orgId, storeId, ...expense });
+    if (expenseSnap.exists || idemSnap.exists || ledgerSnap.exists) {
+      const prior = idemSnap.exists ? idemSnap.data() : {};
+      if (prior.signature === signature && expenseSnap.exists && ledgerSnap.exists) {
+        response = { ok: true, expenseId, alreadyApplied: true };
+        return;
+      }
+      fail('already-exists', 'Cette dépense ou sa clé d’idempotence est déjà utilisée.');
+    }
+    tx.create(expenseRef, {
+      id: expenseId, organizationId: orgId, storeId, ...expense,
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp()
+    });
+    tx.create(ledgerRef, {
+      id: ledgerRef.id, organizationId: orgId, storeId,
+      operationType: 'expense', operationId: expenseId, direction: 'outflow',
+      amount: expense.amount, currency: expense.currency, category: expense.category,
+      method: expense.method, idempotencyKey, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.create(idemRef, {
+      expenseId, signature, storeId, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    response = { ok: true, expenseId, alreadyApplied: false };
+  });
+  return response;
+});
+
 exports.dispatchStockTransfer = onCall({ region: REGION }, async function(request) {
   const { orgId, fromStoreId, transferId, idempotencyKey } = request.data || {};
   if (!safeId(orgId) || !safeId(fromStoreId) || !safeId(transferId) || !safeId(idempotencyKey)) {
