@@ -22,7 +22,7 @@ function fixture({ subscription = null, duplicate = false, principal = creator, 
     "merchantDirectory/merchant-1": encoded({ uid: "merchant-1" }),
     "users/merchant-1/comptivaData/main": { fields: {
       db: { mapValue: { fields: {
-        profile: { mapValue: { fields: { currency: { stringValue: currency } } } }
+        profile: { mapValue: { fields: currency === null ? {} : { currency: { stringValue: currency } } } }
       } } }
     } },
     ...(subscription ? { "merchantSubscriptions/merchant-1": encoded(subscription) } : {}),
@@ -40,6 +40,17 @@ function fixture({ subscription = null, duplicate = false, principal = creator, 
   });
   return { handler, getCommitted: () => committed };
 }
+
+test("Creator cannot activate a new merchant subscription before the merchant chooses a currency", async () => {
+  const { handler, getCommitted } = fixture({ currency: null });
+  const response = await handler(req({
+    merchantUid: "merchant-1", method: "Orange Money", reference: "REF-NO-CURRENCY",
+    note: "Paiement présenté mais devise du commerce non sélectionnée."
+  }), env);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /doit choisir GNF ou FCFA/);
+  assert.equal(getCommitted(), undefined);
+});
 
 test("Creator manually activates merchant subscription and connection atomically with audit", async () => {
   const { handler, getCommitted } = fixture({ subscription: { uid: "merchant-1", status: "trial", trialEnd: 1 } });
