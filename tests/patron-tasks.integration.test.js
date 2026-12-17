@@ -2116,6 +2116,16 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       productId: productRef.id, productName: 'Savon', quantity: 2, unitPrice: 1000,
       total: 2000, paidAmount: 500, creditAmount: 1500, currency: 'XOF',
       clientId: 'customer-return-client-002', cancelledAt: null });
+    const inconsistentSaleRef = store.collection('sales').doc('customer-return-inconsistent-sale');
+    await inconsistentSaleRef.set({ id: inconsistentSaleRef.id, organizationId: orgId, storeId: 'store-a',
+      productId: productRef.id, productName: 'Savon', quantity: 1, unitPrice: 1000,
+      total: 1000, paidAmount: 1000, returnedQuantity: 0.5, refundedPaidAmount: 0,
+      currency: 'XOF', clientId: 'customer-return-client-004', cancelledAt: null });
+    await assert.rejects(callable('recordStoreCustomerReturn')({
+      orgId, storeId: 'store-a', saleId: inconsistentSaleRef.id,
+      returnId: 'customer-return-inconsistent-return', idempotencyKey: 'customer-return-inconsistent-key',
+      quantity: 0.5, method: 'Espèces', reason: 'Historique de retour incohérent'
+    }), error => error.code === 'functions/failed-precondition');
     const partialList = await callable('getStoreCustomerReturnableSales')({ orgId, storeId: 'store-a' });
     assert.equal(partialList.data.sales.find(item => item.saleId === partialSaleRef.id).maxReturnQuantity, 0.5);
     await assert.rejects(callable('recordStoreCustomerReturn')({
@@ -2130,7 +2140,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     }), error => error.code === 'functions/invalid-argument');
 
     await Promise.all([
-      saleRef.delete(), mobileSaleRef.delete(), partialSaleRef.delete(), productRef.delete(), creditRef.delete(), debtRef.delete(),
+      saleRef.delete(), mobileSaleRef.delete(), partialSaleRef.delete(), inconsistentSaleRef.delete(), productRef.delete(), creditRef.delete(), debtRef.delete(),
       store.collection('payments').doc(creditApplication.paymentId).delete(), appliedCreditRef.delete(),
       adminDb.doc('organizations/'+orgId+'/customerCreditApplicationIdempotency/'+creditApplication.idempotencyKey).delete(),
       creditApplicationLedger.delete(),
