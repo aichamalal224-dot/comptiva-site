@@ -2111,12 +2111,14 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       productId: productRef.id, productName: 'Savon', quantity: 2, unitPrice: 1000,
       total: 2000, paidAmount: 500, creditAmount: 1500, currency: 'XOF',
       clientId: 'customer-return-client-002', cancelledAt: null });
+    const partialList = await callable('getStoreCustomerReturnableSales')({ orgId, storeId: 'store-a' });
+    assert.equal(partialList.data.sales.find(item => item.saleId === partialSaleRef.id).maxReturnQuantity, 0.5);
     await assert.rejects(callable('recordStoreCustomerReturn')({
       orgId, storeId: 'store-a', saleId: partialSaleRef.id,
       returnId: 'customer-return-overpaid-001', idempotencyKey: 'customer-return-overpaid-key-001',
       quantity: 1, method: 'Espèces', reason: 'Test plafond encaissement'
     }), error => error.code === 'functions/failed-precondition');
-    assert.equal((await productRef.get()).data().quantity, 6);
+    assert.equal((await productRef.get()).data().quantity, 7);
     await assert.rejects(callable('recordStoreCustomerReturn')({
       ...payload, returnId: 'customer-return-invalid-method',
       idempotencyKey: 'customer-return-invalid-method-key', method: 'Crédit fournisseur'
