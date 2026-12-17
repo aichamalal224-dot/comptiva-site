@@ -54,7 +54,7 @@ test("repeated payment reference returns the existing request without a second c
     getDocument: async () => null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { commits++; throw new Error("already exists"); },
-    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : ({ requestId: "existing-request-1" }),
+    readDocument: async (_env, path) => path.includes("merchantPaymentRequestRefs/") ? ({ requestId: "existing-request-1" }) : null,
     sha256: async () => "c".repeat(64)
   });
   const response = await handler(request({
@@ -65,7 +65,7 @@ test("repeated payment reference returns the existing request without a second c
     ok: true, requestId: "existing-request-1", duplicate: true,
     status: "pending_manual_verification", paymentConfirmed: false
   });
-  assert.equal(commits, 1);
+  assert.equal(commits, 0);
 });
 
 test("payment requests never accept client claims of payment, UID or amount", async () => {
@@ -75,6 +75,7 @@ test("payment requests never accept client claims of payment, UID or amount", as
     readDocument: async () => null,
     queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async () => null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {},
     sha256: async () => "d".repeat(64)
@@ -94,6 +95,7 @@ test("expired subscription is not required to submit a payment request", async (
     readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
     queryRequests: async () => [],
     requireMerchant: async (_principal, _env) => { allowExpired = true; return { uid: "merchant-1" }; },
+    getDocument: async () => null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {},
     sha256: async () => "e".repeat(64)
@@ -127,6 +129,7 @@ test("direct submission is refused server-side when both providers are unconfigu
     readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
     queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async () => null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { writes++; }
   });
@@ -144,6 +147,7 @@ test("direct submission rejects invalid server configuration and legacy payment 
     readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
     queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async () => null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {}
   });
@@ -168,6 +172,7 @@ test("XOF subscription request stores the server-defined 5000 FCFA price", async
     readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
     queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async () => null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async (_env, tx, operations) => { committed = operations; },
     sha256: async value => value === "ref-xof" ? "f".repeat(64) : "e".repeat(64)
@@ -192,6 +197,7 @@ test("billing currency cannot change while a payment request is pending", async 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async () => null,
     readDocument: async () => null,
     queryRequests: async () => [{ fields: { status: { stringValue: "pending_manual_verification" }, currency: { stringValue: "GNF" } } }]
   });
@@ -203,9 +209,31 @@ test("billing currency cannot change during an active paid subscription", async 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async () => null,
     readDocument: async () => ({ status: "paid", paidUntil: Date.now() + 86400000, billingCurrency: "GNF" }),
     queryRequests: async () => []
   });
   const response = await handler(request({ business: "Boutique", reference: "REF-XOF", method: "Orange Money", currency: "XOF" }), configuredEnv);
   assert.equal(response.status, 409);
+});
+
+test("an existing merchant billing lock blocks a second request transactionally", async () => {
+  let commits = 0;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    readDocument: async () => null,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async (_env, path) => path === "merchantBillingLocks/merchant-1"
+      ? { fields: { requestId: { stringValue: "another-request" }, currency: { stringValue: "GNF" } } }
+      : null,
+    beginTransaction: async () => "tx-lock",
+    commitTransaction: async () => { commits++; },
+    rollbackTransaction: async () => {},
+    sha256: async () => "9".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Boutique", reference: "REF-LOCK", method: "Orange Money", currency: "XOF"
+  }), configuredEnv);
+  assert.equal(response.status, 409);
+  assert.equal(commits, 0);
 });
