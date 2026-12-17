@@ -1464,16 +1464,42 @@ function comptivaApplyFinancialOutboxConfirmations(confirmations){
  let changed=false;
  for(const confirmation of confirmations){
   if(!confirmation||typeof confirmation.operationId!=='string')continue;
-  const saleReturn=(db.saleReturns||[]).find(item=>item&&item.id===confirmation.operationId);
+  const operationId=confirmation.operationId;
+  if(Number.isSafeInteger(confirmation.appliedAmount)&&confirmation.appliedAmount>0){
+   const payment=(db.payments||[]).find(item=>item&&item.id===operationId);
+   if(payment){
+    payment.amount=confirmation.appliedAmount;
+    if(Number.isSafeInteger(confirmation.surplus)&&confirmation.surplus>=0){
+     payment.creditAmount=confirmation.surplus;
+     const issued=(db.customerCredits||[]).find(item=>item&&item.id===operationId+'_credit'&&item.type==='issued');
+     if(confirmation.surplus>0){
+      if(issued){issued.amount=confirmation.surplus}
+      else{
+       const debt=(db.debts||[]).find(item=>item&&item.id===payment.debtId);
+       if(debt){if(!Array.isArray(db.customerCredits))db.customerCredits=[];db.customerCredits.push({id:operationId+'_credit',clientId:debt.clientId,type:'issued',amount:confirmation.surplus,date:payment.date,sourcePaymentId:operationId,sourceDebtId:debt.id})}
+      }
+     }else if(issued){db.customerCredits=db.customerCredits.filter(item=>item!==issued)}
+    }
+    changed=true;
+   }else{
+    const applied=(db.customerCredits||[]).find(item=>item&&item.id===operationId+'_applied'&&item.type==='applied');
+    if(applied){applied.amount=confirmation.appliedAmount;changed=true}
+   }
+  }
+  const saleReturn=(db.saleReturns||[]).find(item=>item&&item.id===operationId);
   if(saleReturn){
    if(Number.isSafeInteger(confirmation.amount)&&confirmation.amount>0)saleReturn.amount=confirmation.amount;
    if(confirmation.stockRestoredAt===null||typeof confirmation.stockRestoredAt==='string')saleReturn.stockRestoredAt=confirmation.stockRestoredAt;
    changed=true;continue;
   }
-  const supplierReturn=(db.supplierReturns||[]).find(item=>item&&item.id===confirmation.operationId);
+  const supplierReturn=(db.supplierReturns||[]).find(item=>item&&item.id===operationId);
   if(supplierReturn&&Number.isSafeInteger(confirmation.amount)&&confirmation.amount>0){supplierReturn.amount=confirmation.amount;changed=true}
  }
- if(changed){try{localStorage.setItem(STORE,JSON.stringify(db))}catch(error){console.error('[COMPTIVA] Impossible de sauvegarder les confirmations serveur dans le stockage local.',error)}}
+ if(changed){
+  try{localStorage.setItem(STORE,JSON.stringify(db))}
+  catch(error){console.error('[COMPTIVA] Impossible de sauvegarder les confirmations serveur dans le stockage local.',error)}
+  try{renderAll()}catch(error){console.error('[COMPTIVA] Actualisation après confirmation financière impossible.',error)}
+ }
 }
 async function comptivaFlushFinancialOutbox(uid){
  if(!uid||!comptivaIsTestPreview()||!window.comptivaFinancialOutboxReady)return {sent:0,remaining:0,blocked:false,reason:null};
