@@ -874,12 +874,12 @@ for(const payment of db.payments){
 if(!payment||typeof payment!=='object'||Array.isArray(payment)||typeof payment.id!=='string'||!payment.id||paymentIds.has(payment.id)||typeof payment.debtId!=='string'||!payment.debtId||db.debts.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)&&x.id===payment.debtId).length!==1)return{valid:false,paid:NaN,remaining:NaN};
 paymentIds.add(payment.id);
 }
-const total=Number(d.amount);
-if(!Number.isSafeInteger(total)||total<=0)return{valid:false,paid:NaN,remaining:NaN};
+const total=Number(d.amount),debtCurrency=d.currency===undefined||d.currency===null||d.currency===''?'GNF':d.currency;
+if(!Number.isSafeInteger(total)||total<=0||!['GNF','XOF'].includes(debtCurrency))return{valid:false,paid:NaN,remaining:NaN};
 const history=db.payments.filter(p=>p.debtId===d.id),seen=new Set();let paid=0;
 for(const p of history){
 const amount=Number(p.amount),date=String(p.date||'');
-if(typeof p.id!=='string'||!p.id||seen.has(p.id)||db.payments.filter(x=>x&&x.id===p.id).length!==1||recordCurrency(p)!==recordCurrency(d)||(p.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Virement','Autre','Avoir client'].includes(p.method))||!Number.isSafeInteger(amount)||amount<=0||!isValidDateKey(date)||!isValidDateKey(d.date)||date<d.date||date>dayKey(new Date()))return{valid:false,paid:NaN,remaining:NaN};
+if(typeof p.id!=='string'||!p.id||seen.has(p.id)||db.payments.filter(x=>x&&x.id===p.id).length!==1||((p.currency===undefined||p.currency===null||p.currency==='')?'GNF':p.currency)!==debtCurrency||(p.method!==undefined&&!['Espèces','Orange Money','Mobile Money','Virement','Autre','Avoir client'].includes(p.method))||!Number.isSafeInteger(amount)||amount<=0||!isValidDateKey(date)||!isValidDateKey(d.date)||date<d.date||date>dayKey(new Date()))return{valid:false,paid:NaN,remaining:NaN};
 seen.add(p.id);paid+=amount;if(!Number.isSafeInteger(paid)||paid>total)return{valid:false,paid:NaN,remaining:NaN};
 }
 if(d.cancelledAt){if(history.length)return{valid:false,paid:NaN,remaining:NaN};return{valid:true,paid:0,remaining:0}}
