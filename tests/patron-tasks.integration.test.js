@@ -62,6 +62,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.match(app, /callComptivaTaskFunction\('createSupplierOrder'/);
     assert.match(app, /callComptivaTaskFunction\('transitionSupplierOrder'/);
     assert.match(app, /callComptivaTaskFunction\('receiveSupplierOrder'/);
+    assert.match(app, /callComptivaTaskFunction\('getStoreSupplierReturnablePurchases'/);
+    assert.match(app, /callComptivaTaskFunction\('recordSupplierReturn'/);
+    assert.match(app, /window\.comptivaRecordSupplierReturn=/);
+    assert.match(html, /id="multiStoreSupplierReturnsCard"/);
+    assert.match(html, /id="multiStoreSupplierReturnMethod"/);
     assert.match(app, /window\.comptivaSupplierOrders=supplierOrders/);
   });
 
@@ -1918,6 +1923,60 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       adminDb.doc('organizations/'+orgId+'/saleCancellationIdempotency/cancel-paid-it-key-001').delete(),
       store.collection('payments').doc('payment-cancel-paid-it-001').delete(),
       adminDb.doc('organizations/'+orgId+'/paymentIdempotency/payment-cancel-paid-key-001').delete()
+    ]);
+  });
+
+  it('records supplier returns transactionally, limits cumulative quantity and refuses supplier credit', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    await store.set({ name: 'Boutique A', status: 'active', currencyMode: 'GNF_AND_XOF' }, { merge: true });
+    const productRef = store.collection('products').doc('supplier-return-product');
+    const purchaseRef = store.collection('purchases').doc('supplier_return_purchase_001');
+    await productRef.set({ organizationId: orgId, storeId: 'store-a', productId: 'supplier-return-product',
+      name: 'Huile', quantity: 10, salePrice: 1500 });
+    await purchaseRef.set({ id: purchaseRef.id, organizationId: orgId, storeId: 'store-a',
+      productId: 'supplier-return-product', item: 'Huile', supplier: 'Fournisseur test',
+      quantity: 5, returnedQuantity: 0, unitPrice: 1000, amount: 5000, currency: 'XOF' });
+    await login(ownerUid);
+    const listed = await callable('getStoreSupplierReturnablePurchases')({ orgId, storeId: 'store-a' });
+    assert.equal(listed.data.purchases.some(p => p.purchaseId === purchaseRef.id && p.remainingQuantity === 5), true);
+
+    const payload = { orgId, storeId: 'store-a', purchaseId: purchaseRef.id,
+      returnId: 'supplier-return-it-001', idempotencyKey: 'supplier-return-key-it-001',
+      quantity: 2, method: 'Mobile Money', reason: 'Marchandise défectueuse' };
+    const first = await callable('recordSupplierReturn')(payload);
+    assert.equal(first.data.ok, true);
+    assert.equal(first.data.refundAmount, 2000);
+    assert.equal(first.data.currency, 'XOF');
+    assert.equal((await productRef.get()).data().quantity, 8);
+    assert.equal((await purchaseRef.get()).data().returnedQuantity, 2);
+    const returnDoc = (await store.collection('supplierReturns').doc(payload.returnId).get()).data();
+    assert.equal(returnDoc.method, 'Mobile Money');
+    assert.equal(returnDoc.refundAmount, 2000);
+    const movementRef = adminDb.doc('organizations/'+orgId+'/stockMovements/supplier_return_'+payload.returnId);
+    assert.equal((await movementRef.get()).data().quantityDelta, -2);
+    const ledgerRef = adminDb.doc('organizations/'+orgId+'/financialLedger/supplier_return_'+payload.returnId);
+    const ledger = (await ledgerRef.get()).data();
+    assert.equal(ledger.direction, 'inflow');
+    assert.equal(ledger.amount, 2000);
+    assert.equal(ledger.currency, 'XOF');
+    assert.equal((await callable('recordSupplierReturn')(payload)).data.alreadyApplied, true);
+    assert.equal((await productRef.get()).data().quantity, 8);
+
+    await assert.rejects(callable('recordSupplierReturn')({
+      ...payload, returnId: 'supplier-return-overflow', idempotencyKey: 'supplier-return-overflow-key',
+      quantity: 4
+    }), error => error.code === 'functions/failed-precondition');
+    await assert.rejects(callable('recordSupplierReturn')({
+      ...payload, returnId: 'supplier-return-credit', idempotencyKey: 'supplier-return-credit-key',
+      method: 'Crédit fournisseur'
+    }), error => error.code === 'functions/invalid-argument');
+
+    await ledgerRef.update({ direction: 'outflow' });
+    await assert.rejects(callable('recordSupplierReturn')(payload), error => error.code === 'functions/data-loss');
+    await Promise.all([
+      purchaseRef.delete(), productRef.delete(), store.collection('supplierReturns').doc(payload.returnId).delete(),
+      movementRef.delete(), ledgerRef.delete(),
+      adminDb.doc('organizations/'+orgId+'/supplierReturnIdempotency/'+payload.idempotencyKey).delete()
     ]);
   });
 
