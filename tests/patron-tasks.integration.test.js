@@ -62,7 +62,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.match(app, /callComptivaTaskFunction\('createSupplierOrder'/);
     assert.match(app, /callComptivaTaskFunction\('transitionSupplierOrder'/);
     assert.match(app, /callComptivaTaskFunction\('receiveSupplierOrder'/);
-    assert.match(app, /callComptivaTaskFunction\('getStoreSupplierReturnablePurchases'/);
+    assert.match(app, /callComptivaStoreQueryOperation\(organization\.id,storeId,'supplier-returnable-purchases'\)/);
     assert.match(app, /callComptivaTaskFunction\('recordSupplierReturn'/);
     assert.match(app, /window\.comptivaRecordSupplierReturn=/);
     assert.match(html, /id="multiStoreSupplierReturnsCard"/);
