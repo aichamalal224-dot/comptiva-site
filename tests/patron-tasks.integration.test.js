@@ -1624,6 +1624,13 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(firstPurchaseLedger.direction,'outflow');
     assert.equal(firstPurchaseLedger.amount,280000);
     assert.equal(firstPurchaseLedger.currency,'XOF');
+    const firstPurchaseLedgerRef=adminDb.doc('organizations/'+orgId+'/financialLedger/purchase_supplier-receipt-it-001_supplier-rice');
+    await firstPurchaseLedgerRef.update({ amount: 1 });
+    await assert.rejects(callable('receiveSupplierOrder')({
+      orgId,storeId:'store-a',orderId:orderPayload.orderId,receiptId:'supplier-receipt-it-001',
+      idempotencyKey:'supplier-receipt-key-001',receivedLines:[{productId:'supplier-rice',quantity:2}]
+    }), error=>error.code==='functions/data-loss');
+    await firstPurchaseLedgerRef.set(firstPurchaseLedger);
 
     await assert.rejects(callable('receiveSupplierOrder')({
       orgId,storeId:'store-a',orderId:orderPayload.orderId,
@@ -1803,6 +1810,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(ledger.amount, 12500);
     const retry = await callable('recordStoreExpense')(payload);
     assert.equal(retry.data.alreadyApplied, true);
+    const expenseLedgerRef=adminDb.doc('organizations/'+orgId+'/financialLedger/expense_'+payload.expenseId);
+    const validExpenseLedger=(await expenseLedgerRef.get()).data();
+    await expenseLedgerRef.update({ amount: 1 });
+    await assert.rejects(callable('recordStoreExpense')(payload), error => error.code === 'functions/data-loss');
+    await expenseLedgerRef.set(validExpenseLedger);
     await assert.rejects(callable('recordStoreExpense')({ ...payload, amount: 13000 }),
       error => error.code === 'functions/already-exists');
     await assert.rejects(callable('recordStoreExpense')({ ...payload, expenseId: 'expense-invalid-currency', idempotencyKey: 'expense-invalid-currency-key', currency: 'EUR' }),
@@ -1835,8 +1847,13 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.ok((await store.collection('sales').doc(salePayload.saleId).get()).data().cancelledAt);
     assert.equal((await store.collection('debts').doc(saleResult.data.debtId).get()).data().status, 'cancelled');
     assert.equal((await adminDb.doc('organizations/'+orgId+'/stockMovements/sale_cancel_'+salePayload.saleId).get()).data().quantityDelta, 2);
-    assert.equal((await adminDb.doc('organizations/'+orgId+'/financialLedger/sale_cancellation_'+salePayload.saleId).get()).data().operationType, 'sale_cancellation');
+    const cancellationLedgerRef=adminDb.doc('organizations/'+orgId+'/financialLedger/sale_cancellation_'+salePayload.saleId);
+    assert.equal((await cancellationLedgerRef.get()).data().operationType, 'sale_cancellation');
     assert.equal((await callable('cancelUnpaidStoreCreditSale')(cancelPayload)).data.alreadyApplied, true);
+    const validCancellationLedger=(await cancellationLedgerRef.get()).data();
+    await cancellationLedgerRef.update({ direction: 'outflow' });
+    await assert.rejects(callable('cancelUnpaidStoreCreditSale')(cancelPayload), error => error.code === 'functions/data-loss');
+    await cancellationLedgerRef.set(validCancellationLedger);
 
     const paidSalePayload = {
       ...salePayload, saleId: 'sale-cancel-paid-it-001', idempotencyKey: 'sale-cancel-paid-key-001',
