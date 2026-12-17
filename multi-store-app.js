@@ -498,6 +498,8 @@
   window.comptivaLoadSupplierProducts=async function(){
     const storeId=$('multiStoreSupplierStore')?.value, node=$('multiStoreSupplierLines');
     if(!node)return;
+    const currencySelect=$('multiStoreSupplierCurrency'),selectedStore=stores.find(item=>item.id===storeId);
+    if(currencySelect){const allowed=selectedStore?.currencyMode==='XOF_ONLY'?['XOF']:selectedStore?.currencyMode==='GNF_AND_XOF'?['GNF','XOF']:['GNF'];const previous=currencySelect.value;currencySelect.innerHTML=allowed.map(code=>'<option value="'+code+'">'+(code==='XOF'?'FCFA (XOF)':'GNF')+'</option>').join('');currencySelect.value=allowed.includes(previous)?previous:allowed[0];}
     supplierProducts=[];
     if(!storeId){node.innerHTML='<div class="empty">Choisissez un magasin pour charger ses produits.</div>';return;}
     node.textContent='Chargement des produits…';
