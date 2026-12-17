@@ -4,12 +4,15 @@ import { createComptivaFinancialLedgerHandler } from "../cloudflare-financial-le
 
 const env={COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"};
 const principal={uid:"merchant-1",claims:{sub:"merchant-1"}};
-const purchase={id:"purchase-1",item:"Riz",supplier:"Fournisseur",quantity:2.5,amount:15000,date:"2026-12-17",method:"Espèces",note:""};
+const purchase={id:"purchase-1",item:"Riz",supplier:"Fournisseur",quantity:2.5,amount:15000,date:"2026-12-17",method:"Espèces",note:"",productId:"product-1"};
 const expense={id:"expense-1",category:"Transport",description:"Livraison",amount:5000,date:"2026-12-17",method:"Orange Money",note:""};
 const req=(body,method="POST")=>new Request("https://worker.test/api/financial/entry",{method,headers:{"Content-Type":"application/json"},...(method==="GET"||method==="HEAD"?{}:{body:JSON.stringify(body)})});
-const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,typeof v==="string"?{stringValue:v}:typeof v==="number"?{integerValue:String(v)}:{booleanValue:v}]))});
-function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
- const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing};
+const firestoreValue=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="number"?(Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v}):typeof v==="boolean"?{booleanValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(firestoreValue)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,firestoreValue(x)]))}};
+const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,firestoreValue(v)]))});
+const baseDb=()=>({products:[{id:"product-1",name:"Riz",quantity:3.25,purchasePrice:5000,salePrice:7000}],purchases:[],expenses:[],sales:[],clients:[],debts:[],payments:[]});
+const mainSnapshot=db=>({fields:{db:firestoreValue(db)}});
+function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,main=mainSnapshot(baseDb()),auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
+ const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing,"users/merchant-1/comptivaData/main":main};
  let writes=null,rolled=false;
  const handler=createComptivaFinancialLedgerHandler({authenticate:auth,begin:async()=>"tx",get:async(_e,path)=>reads[path]||null,commit:async(_e,_tx,ops)=>{writes=ops;},rollback:async()=>{rolled=true;},now:clock});
  return {handler,get writes(){return writes;},get rolled(){return rolled;}};
@@ -18,14 +21,23 @@ function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"tr
 test("écrit un achat validé dans le journal serveur par création transactionnelle",async()=>{
  const h=harness();const response=await h.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env);
  assert.equal(response.status,201);assert.deepEqual(await response.json(),{ok:true,operationId:"purchase-1",alreadyApplied:false});
- assert.equal(h.writes.length,1);assert.equal(h.writes[0].type,"create");
- assert.equal(h.writes[0].path,"merchantFinancialOperations/merchant-1/entries/purchase-1");
- assert.equal(h.writes[0].fields.type.stringValue,"purchase");
- assert.equal(h.writes[0].fields.record.mapValue.fields.amount.integerValue,"15000");
+ assert.equal(h.writes.length,2);
+ assert.equal(h.writes[0].type,"update");
+ assert.equal(h.writes[0].path,"users/merchant-1/comptivaData/main");
+ assert.deepEqual(h.writes[0].updateMask,["db"]);
+ const updatedDb=h.writes[0].fields.db.mapValue.fields;
+ assert.equal(updatedDb.products.arrayValue.values[0].mapValue.fields.quantity.doubleValue,5.75);
+ assert.equal(updatedDb.purchases.arrayValue.values[0].mapValue.fields.id.stringValue,"purchase-1");
+ assert.equal(h.writes[1].type,"create");
+ assert.equal(h.writes[1].path,"merchantFinancialOperations/merchant-1/entries/purchase-1");
+ assert.equal(h.writes[1].fields.type.stringValue,"purchase");
+ assert.equal(h.writes[1].fields.record.mapValue.fields.amount.integerValue,"15000");
 });
 
 test("écrit une dépense et refuse les montants invalides ou les dates futures",async()=>{
  const h=harness();assert.equal((await h.handler(req({operationId:expense.id,type:"expense",record:expense}),env)).status,201);
+ const expenseWrites=h.writes;assert.equal(expenseWrites.length,2);
+ assert.equal(expenseWrites[0].fields.db.mapValue.fields.expenses.arrayValue.values[0].mapValue.fields.id.stringValue,"expense-1");
  const invalid={...expense,amount:-1};assert.equal((await harness().handler(req({operationId:expense.id,type:"expense",record:invalid}),env)).status,400);
  const future={...expense,date:"2026-12-18"};assert.equal((await harness().handler(req({operationId:expense.id,type:"expense",record:future}),env)).status,400);
 });
@@ -40,10 +52,21 @@ test("bloque une identité non authentifiée, Creator, un commerçant absent et 
 
 test("rend les répétitions idempotentes et refuse la réutilisation conflictuelle d'un identifiant",async()=>{
  const same=doc({signature:JSON.stringify({type:"purchase",record:purchase})});
- const h=harness({existing:same});const response=await h.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env);
+ const db=baseDb();db.purchases.push(purchase);db.products[0].quantity=5.75;
+ const h=harness({existing:same,main:mainSnapshot(db)});const response=await h.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env);
  assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,operationId:"purchase-1",alreadyApplied:true});assert.equal(h.writes,null);
  const conflict=doc({signature:"different"});
  assert.equal((await harness({existing:conflict}).handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env)).status,409);
+});
+
+test("refuse un registre cloud absent ou un stock produit incohérent sans écriture",async()=>{
+ const absent=harness({main:null});
+ assert.equal((await absent.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env)).status,409);
+ assert.equal(absent.writes,null);
+ const invalidDb=baseDb();invalidDb.products=[];
+ const invalid=harness({main:mainSnapshot(invalidDb)});
+ assert.equal((await invalid.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env)).status,409);
+ assert.equal(invalid.writes,null);
 });
 
 test("refuse les champs supplémentaires, méthodes inconnues, mauvais chemin d'environnement et mauvais HTTP",async()=>{
