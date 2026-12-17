@@ -91,7 +91,7 @@ function applyToSnapshot(type, record, current, nowIso) {
       if (!sale.clientId) return { error:"return-client-required" };
       next.customerCredits.push({id:record.id,clientId:sale.clientId,type:"issued",amount,date:record.date,sourceSaleReturnId:record.id});
     }
-    return {db:next,result:{amount,stockRestored}};
+    return {db:next,result:{amount,stockRestored,stockRestoredAt:stockRestored?nowIso:null}};
   }
   if (type === "supplierReturn") {
     const matches = next.purchases.filter(item => item && item.id === record.purchaseId);
