@@ -4,12 +4,16 @@ import { createComptivaFinancialLedgerHandler } from "../cloudflare-financial-le
 
 const env={COMPTIVA_ENVIRONMENT:"test",FIREBASE_PROJECT_ID:"comptiva-test"};
 const principal={uid:"merchant-1",claims:{sub:"merchant-1"}};
-const purchase={id:"purchase-1",item:"Riz",supplier:"Fournisseur",quantity:2.5,amount:15000,date:"2026-12-17",method:"Espèces",note:""};
+const purchase={id:"purchase-1",item:"Riz",supplier:"Fournisseur",quantity:2.5,amount:15000,date:"2026-12-17",method:"Espèces",note:"",productId:"product-1"};
 const expense={id:"expense-1",category:"Transport",description:"Livraison",amount:5000,date:"2026-12-17",method:"Orange Money",note:""};
 const req=(body,method="POST")=>new Request("https://worker.test/api/financial/entry",{method,headers:{"Content-Type":"application/json"},...(method==="GET"||method==="HEAD"?{}:{body:JSON.stringify(body)})});
-const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,typeof v==="string"?{stringValue:v}:typeof v==="number"?{integerValue:String(v)}:{booleanValue:v}]))});
-function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
- const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing};
+const firestoreValue=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="number"?(Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v}):typeof v==="boolean"?{booleanValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(firestoreValue)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,firestoreValue(x)]))}};
+const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,firestoreValue(v)]))});
+const stable=v=>Array.isArray(v)?"["+v.map(stable).join(",")+"]":v&&typeof v==="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}":JSON.stringify(v);
+const baseDb=()=>({products:[{id:"product-1",name:"Riz",quantity:3.25,purchasePrice:5000,salePrice:7000}],purchases:[],expenses:[],sales:[],clients:[],debts:[],payments:[]});
+const mainSnapshot=db=>({fields:{db:firestoreValue(db)}});
+function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,main=mainSnapshot(baseDb()),extraReads={},auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
+ const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing,"users/merchant-1/comptivaData/main":main,...extraReads};
  let writes=null,rolled=false;
  const handler=createComptivaFinancialLedgerHandler({authenticate:auth,begin:async()=>"tx",get:async(_e,path)=>reads[path]||null,commit:async(_e,_tx,ops)=>{writes=ops;},rollback:async()=>{rolled=true;},now:clock});
  return {handler,get writes(){return writes;},get rolled(){return rolled;}};
@@ -18,14 +22,23 @@ function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"tr
 test("écrit un achat validé dans le journal serveur par création transactionnelle",async()=>{
  const h=harness();const response=await h.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env);
  assert.equal(response.status,201);assert.deepEqual(await response.json(),{ok:true,operationId:"purchase-1",alreadyApplied:false});
- assert.equal(h.writes.length,1);assert.equal(h.writes[0].type,"create");
- assert.equal(h.writes[0].path,"merchantFinancialOperations/merchant-1/entries/purchase-1");
- assert.equal(h.writes[0].fields.type.stringValue,"purchase");
- assert.equal(h.writes[0].fields.record.mapValue.fields.amount.integerValue,"15000");
+ assert.equal(h.writes.length,2);
+ assert.equal(h.writes[0].type,"update");
+ assert.equal(h.writes[0].path,"users/merchant-1/comptivaData/main");
+ assert.deepEqual(h.writes[0].updateMask,["db"]);
+ const updatedDb=h.writes[0].fields.db.mapValue.fields;
+ assert.equal(updatedDb.products.arrayValue.values[0].mapValue.fields.quantity.doubleValue,5.75);
+ assert.equal(updatedDb.purchases.arrayValue.values[0].mapValue.fields.id.stringValue,"purchase-1");
+ assert.equal(h.writes[1].type,"create");
+ assert.equal(h.writes[1].path,"merchantFinancialOperations/merchant-1/entries/purchase-1");
+ assert.equal(h.writes[1].fields.type.stringValue,"purchase");
+ assert.equal(h.writes[1].fields.record.mapValue.fields.amount.integerValue,"15000");
 });
 
 test("écrit une dépense et refuse les montants invalides ou les dates futures",async()=>{
  const h=harness();assert.equal((await h.handler(req({operationId:expense.id,type:"expense",record:expense}),env)).status,201);
+ const expenseWrites=h.writes;assert.equal(expenseWrites.length,2);
+ assert.equal(expenseWrites[0].fields.db.mapValue.fields.expenses.arrayValue.values[0].mapValue.fields.id.stringValue,"expense-1");
  const invalid={...expense,amount:-1};assert.equal((await harness().handler(req({operationId:expense.id,type:"expense",record:invalid}),env)).status,400);
  const future={...expense,date:"2026-12-18"};assert.equal((await harness().handler(req({operationId:expense.id,type:"expense",record:future}),env)).status,400);
 });
@@ -39,11 +52,22 @@ test("bloque une identité non authentifiée, Creator, un commerçant absent et 
 });
 
 test("rend les répétitions idempotentes et refuse la réutilisation conflictuelle d'un identifiant",async()=>{
- const same=doc({signature:JSON.stringify({type:"purchase",record:purchase})});
- const h=harness({existing:same});const response=await h.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env);
+ const same=doc({signature:stable({type:"purchase",record:purchase})});
+ const db=baseDb();db.purchases.push(purchase);db.products[0].quantity=5.75;
+ const h=harness({existing:same,main:mainSnapshot(db)});const response=await h.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env);
  assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,operationId:"purchase-1",alreadyApplied:true});assert.equal(h.writes,null);
  const conflict=doc({signature:"different"});
  assert.equal((await harness({existing:conflict}).handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env)).status,409);
+});
+
+test("refuse un registre cloud absent ou un stock produit incohérent sans écriture",async()=>{
+ const absent=harness({main:null});
+ assert.equal((await absent.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env)).status,409);
+ assert.equal(absent.writes,null);
+ const invalidDb=baseDb();invalidDb.products=[];
+ const invalid=harness({main:mainSnapshot(invalidDb)});
+ assert.equal((await invalid.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env)).status,409);
+ assert.equal(invalid.writes,null);
 });
 
 test("refuse les champs supplémentaires, méthodes inconnues, mauvais chemin d'environnement et mauvais HTTP",async()=>{
@@ -51,4 +75,102 @@ test("refuse les champs supplémentaires, méthodes inconnues, mauvais chemin d'
  assert.equal((await harness().handler(req({operationId:purchase.id,type:"purchase",record:{...purchase,method:"Carte bancaire"}}),env)).status,400);
  assert.equal((await harness().handler(req({operationId:purchase.id,type:"purchase",record:purchase}),{COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva-6c3cb"})).status,503);
  assert.equal((await harness().handler(req({}, "GET"),env)).status,405);
+});
+
+
+test("annule une vente à crédit impayée et restaure le stock dans la même transaction",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=1.5;
+ db.sales.push({id:"sale-1",product:"Riz",stockProductId:"product-1",quantity:2,unitPrice:7000,total:14000,saleType:"credit",paidAmount:0,creditAmount:14000});
+ db.debts.push({id:"debt-1",saleId:"sale-1",amount:14000,clientId:"client-1"});
+ const operationId="cancel_sale-1";
+ const body={operationId,type:"saleCancellation",record:{id:operationId,saleId:"sale-1"}};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req(body),env);
+ assert.equal(response.status,201);
+ const result=await response.json();
+ assert.equal(result.ok,true);assert.equal(result.stockRestored,true);
+ assert.equal(result.cancelledAt,"2026-12-17T12:00:00.000Z");
+ assert.equal(h.writes.length,2);
+ const updated=h.writes[0].fields.db.mapValue.fields;
+ assert.equal(updated.products.arrayValue.values[0].mapValue.fields.quantity.doubleValue,3.5);
+ assert.equal(updated.sales.arrayValue.values[0].mapValue.fields.cancelledAt.stringValue,result.cancelledAt);
+ assert.equal(updated.debts.arrayValue.values[0].mapValue.fields.cancelledAt.stringValue,result.cancelledAt);
+});
+
+test("refuse l’annulation si un remboursement existe ou si la vente est déjà réglée",async()=>{
+ const db=baseDb();
+ db.sales.push({id:"sale-2",product:"Riz",stockProductId:"product-1",quantity:1,unitPrice:7000,total:7000,saleType:"credit",paidAmount:0,creditAmount:7000});
+ db.debts.push({id:"debt-2",saleId:"sale-2",amount:7000,clientId:"client-1"});
+ db.payments.push({id:"payment-1",debtId:"debt-2",amount:1000});
+ const operationId="cancel_sale-2";
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId,type:"saleCancellation",record:{id:operationId,saleId:"sale-2"}}),env);
+ assert.equal(response.status,409);assert.equal(h.writes,null);
+});
+
+
+test("rend une annulation déjà validée idempotente sans restaurer le stock une seconde fois",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=3.5;
+ db.sales.push({id:"sale-3",product:"Riz",stockProductId:"product-1",quantity:2,unitPrice:7000,total:14000,saleType:"credit",paidAmount:0,creditAmount:14000,cancelledAt:"2026-12-17T12:00:00.000Z",stockRestoredAt:"2026-12-17T12:00:00.000Z"});
+ db.debts.push({id:"debt-3",saleId:"sale-3",amount:14000,clientId:"client-1",cancelledAt:"2026-12-17T12:00:00.000Z"});
+ const operationId="cancel_sale-3",record={id:operationId,saleId:"sale-3"};
+ const existing=doc({signature:stable({type:"saleCancellation",record}),result:{cancelledAt:"2026-12-17T12:00:00.000Z",stockRestored:true}});
+ const h=harness({main:mainSnapshot(db),extraReads:{["merchantFinancialOperations/merchant-1/entries/"+operationId]:existing}});
+ const response=await h.handler(req({operationId,type:"saleCancellation",record}),env);
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{ok:true,operationId,alreadyApplied:true,cancelledAt:"2026-12-17T12:00:00.000Z",stockRestored:true});
+ assert.equal(h.writes,null);
+});
+
+
+test("retour client partiel: restaure le stock et crée un avoir client atomiquement",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=1.25;
+ db.sales.push({id:"sale-return-1",product:"Riz",stockProductId:"product-1",quantity:2,unitPrice:7000,total:14000,date:"2026-12-17",saleType:"paid",clientId:"client-1",paidAmount:14000,creditAmount:0});
+ const record={id:"return-client-1",saleId:"sale-return-1",quantity:0.5,date:"2026-12-17",reason:"Produit non conforme",restock:true,settlement:"Avoir client"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"saleReturn",record}),env);
+ assert.equal(response.status,201);
+ const result=await response.json();assert.equal(result.amount,3500);assert.equal(result.stockRestored,true);
+ assert.equal(h.writes.length,2);
+ const updated=h.writes[0].fields.db.mapValue.fields;
+ assert.equal(updated.products.arrayValue.values[0].mapValue.fields.quantity.doubleValue,1.75);
+ assert.equal(updated.saleReturns.arrayValue.values[0].mapValue.fields.amount.integerValue,"3500");
+ assert.equal(updated.customerCredits.arrayValue.values[0].mapValue.fields.amount.integerValue,"3500");
+});
+
+test("retour client refuse une quantité supérieure au solde retournable sans écriture",async()=>{
+ const db=baseDb();
+ db.sales.push({id:"sale-return-2",product:"Riz",stockProductId:"product-1",quantity:1,unitPrice:7000,total:7000,date:"2026-12-17",saleType:"paid",clientId:"client-1",paidAmount:7000,creditAmount:0});
+ const record={id:"return-client-2",saleId:"sale-return-2",quantity:1.5,date:"2026-12-17",reason:"Test",restock:true,settlement:"Espèces"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"saleReturn",record}),env);
+ assert.equal(response.status,409);assert.equal(h.writes,null);
+});
+
+test("retour fournisseur: réduit le stock et conserve le montant calculé",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=5;
+ db.purchases.push({id:"purchase-return-1",item:"Riz",supplier:"Fournisseur",productId:"product-1",quantity:4,amount:20000,date:"2026-12-17"});
+ const record={id:"return-supplier-1",purchaseId:"purchase-return-1",quantity:1.5,date:"2026-12-17",reason:"Sacs endommagés",settlement:"Avoir fournisseur"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"supplierReturn",record}),env);
+ assert.equal(response.status,201);
+ const result=await response.json();assert.equal(result.amount,7500);assert.equal(result.stockReduced,true);
+ assert.equal(h.writes.length,2);
+ const updated=h.writes[0].fields.db.mapValue.fields;
+ assert.equal(updated.products.arrayValue.values[0].mapValue.fields.quantity.doubleValue,3.5);
+ assert.equal(updated.supplierReturns.arrayValue.values[0].mapValue.fields.amount.integerValue,"7500");
+});
+
+test("retour fournisseur refuse de dépasser le stock disponible",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=0.5;
+ db.purchases.push({id:"purchase-return-2",item:"Riz",supplier:"Fournisseur",productId:"product-1",quantity:4,amount:20000,date:"2026-12-17"});
+ const record={id:"return-supplier-2",purchaseId:"purchase-return-2",quantity:1,date:"2026-12-17",reason:"Défectueux",settlement:"Remboursement fournisseur"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"supplierReturn",record}),env);
+ assert.equal(response.status,409);assert.equal(h.writes,null);
 });

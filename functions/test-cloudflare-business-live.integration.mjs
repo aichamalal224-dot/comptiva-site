@@ -107,6 +107,7 @@ async function cleanup() {
   if (audits) for (const doc of audits.docs) await doc.ref.delete();
   await recursiveDelete("organizations/" + orgId).catch(() => {});
   for (const uid of [ownerUid, sellerUid, trialUid].filter(Boolean)) {
+    await recursiveDelete("merchantFinancialOperations/" + uid).catch(() => {});
     await db.doc("merchantDirectory/" + uid).delete();
     await db.doc("merchantSubscriptions/" + uid).delete();
     await recursiveDelete("users/" + uid);
@@ -261,6 +262,132 @@ try {
     status: "in_transit", createdForTestRun: runId
   });
   createdPaths.push("organizations/" + orgId);
+
+  // Seed disposable legacy snapshot data for the TEST-only financial ledger.
+  const financialMainRef = db.doc("users/" + ownerUid + "/comptivaData/main");
+  const financialDate = new Date().toISOString().slice(0, 10);
+  const customerSaleId = "sale_" + runId.slice(0, 12);
+  const supplierPurchaseId = "purchase_" + runId.slice(0, 12);
+  const customerReturnId = "returnc_" + runId.slice(0, 12);
+  const supplierReturnId = "returns_" + runId.slice(0, 12);
+  await financialMainRef.set({ db: {
+    products: [
+      { id: "product_customer_" + runId.slice(0, 8), name: "Riz TEST", quantity: 2, purchasePrice: 5000, salePrice: 7000, alertAt: 0 },
+      { id: "product_supplier_" + runId.slice(0, 8), name: "Farine TEST", quantity: 5, purchasePrice: 5000, salePrice: 7000, alertAt: 0 }
+    ],
+    sales: [{
+      id: customerSaleId, product: "Riz TEST", stockProductId: "product_customer_" + runId.slice(0, 8),
+      quantity: 2, unitPrice: 7000, total: 14000, date: financialDate,
+      saleType: "paid", clientId: "client_" + runId.slice(0, 8),
+      paidAmount: 14000, creditAmount: 0, method: "Espèces"
+    }],
+    purchases: [{
+      id: supplierPurchaseId, item: "Farine TEST", supplier: "Fournisseur TEST",
+      productId: "product_supplier_" + runId.slice(0, 8), quantity: 4, amount: 20000,
+      date: financialDate, method: "Espèces", note: "Achat jetable d'intégration"
+    }],
+    expenses: [], debts: [], payments: [], clients: [], customerCredits: []
+  }});
+  createdPaths.push("users/" + ownerUid + "/comptivaData/main");
+
+  await check("registre financier TEST — retour client partiel, avoir et restauration atomique du stock", async () => {
+    const record = {
+      id: customerReturnId, saleId: customerSaleId, quantity: 0.5,
+      date: financialDate, reason: "Retour client de test automatisé",
+      restock: true, settlement: "Avoir client"
+    };
+    const response = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: customerReturnId, type: "saleReturn", record
+    });
+    assert(response.status === 201 && response.data.ok === true &&
+      response.data.amount === 3500 && response.data.stockRestored === true &&
+      typeof response.data.stockRestoredAt === "string",
+      "Retour client TEST refusé ou confirmation serveur incomplète (HTTP " + response.status + ").");
+    const snapshot = (await financialMainRef.get()).data().db;
+    const product = snapshot.products.find(item => item.id === "product_customer_" + runId.slice(0, 8));
+    assert(product?.quantity === 2.5 &&
+      snapshot.saleReturns?.some(item => item.id === customerReturnId && item.amount === 3500) &&
+      snapshot.customerCredits?.some(item => item.sourceSaleReturnId === customerReturnId && item.amount === 3500),
+      "Le retour client, l'avoir ou la restauration du stock n'est pas atomique dans Firestore.");
+    const audit = await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + customerReturnId).get();
+    assert(audit.exists && audit.data().type === "saleReturn" && audit.data().result?.amount === 3500,
+      "L'écriture d'audit immuable du retour client est absente.");
+    return { amount: response.data.amount, stockAfterReturn: product.quantity };
+  });
+
+  await check("registre financier TEST — idempotence du retour client et refus du dépassement", async () => {
+    const record = {
+      id: customerReturnId, saleId: customerSaleId, quantity: 0.5,
+      date: financialDate, reason: "Retour client de test automatisé",
+      restock: true, settlement: "Avoir client"
+    };
+    const replay = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: customerReturnId, type: "saleReturn", record
+    });
+    assert(replay.status === 200 && replay.data.alreadyApplied === true && replay.data.amount === 3500,
+      "La répétition du retour client n'est pas idempotente.");
+    const excessiveId = customerReturnId + "_extra";
+    const excessive = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: excessiveId, type: "saleReturn",
+      record: { ...record, id: excessiveId, quantity: 2 }
+    });
+    assert(excessive.status === 409 &&
+      !(await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + excessiveId).get()).exists,
+      "Le serveur a accepté un retour client supérieur à la quantité encore retournable.");
+    const snapshot = (await financialMainRef.get()).data().db;
+    assert(snapshot.products.find(item => item.id === "product_customer_" + runId.slice(0, 8)).quantity === 2.5,
+      "Le rejeu ou le dépassement a modifié le stock.");
+    return { replay: "idempotent", excessiveReturn: "blocked" };
+  });
+
+  await check("registre financier TEST — retour fournisseur partiel et décrémentation atomique du stock", async () => {
+    const record = {
+      id: supplierReturnId, purchaseId: supplierPurchaseId, quantity: 1.5,
+      date: financialDate, reason: "Retour fournisseur de test automatisé",
+      settlement: "Avoir fournisseur"
+    };
+    const response = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: supplierReturnId, type: "supplierReturn", record
+    });
+    assert(response.status === 201 && response.data.ok === true &&
+      response.data.amount === 7500 && response.data.stockReduced === true,
+      "Retour fournisseur TEST refusé ou montant serveur incorrect (HTTP " + response.status + ").");
+    const snapshot = (await financialMainRef.get()).data().db;
+    const product = snapshot.products.find(item => item.id === "product_supplier_" + runId.slice(0, 8));
+    assert(product?.quantity === 3.5 &&
+      snapshot.supplierReturns?.some(item => item.id === supplierReturnId && item.amount === 7500),
+      "Le retour fournisseur ou la décrémentation du stock n'est pas atomique dans Firestore.");
+    const audit = await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + supplierReturnId).get();
+    assert(audit.exists && audit.data().type === "supplierReturn" && audit.data().result?.amount === 7500,
+      "L'écriture d'audit immuable du retour fournisseur est absente.");
+    return { amount: response.data.amount, stockAfterReturn: product.quantity };
+  });
+
+  await check("registre financier TEST — idempotence du retour fournisseur et refus du dépassement", async () => {
+    const record = {
+      id: supplierReturnId, purchaseId: supplierPurchaseId, quantity: 1.5,
+      date: financialDate, reason: "Retour fournisseur de test automatisé",
+      settlement: "Avoir fournisseur"
+    };
+    const replay = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: supplierReturnId, type: "supplierReturn", record
+    });
+    assert(replay.status === 200 && replay.data.alreadyApplied === true && replay.data.amount === 7500,
+      "La répétition du retour fournisseur n'est pas idempotente.");
+    const excessiveId = supplierReturnId + "_extra";
+    const excessive = await call("/api/financial/entry", ownerToken, "POST", {
+      operationId: excessiveId, type: "supplierReturn",
+      record: { ...record, id: excessiveId, quantity: 3 }
+    });
+    assert(excessive.status === 409 &&
+      !(await db.doc("merchantFinancialOperations/" + ownerUid + "/entries/" + excessiveId).get()).exists,
+      "Le serveur a accepté un retour fournisseur supérieur à la quantité achetée encore retournable.");
+    const snapshot = (await financialMainRef.get()).data().db;
+    assert(snapshot.products.find(item => item.id === "product_supplier_" + runId.slice(0, 8)).quantity === 3.5,
+      "Le rejeu ou le dépassement a modifié le stock.");
+    return { replay: "idempotent", excessiveReturn: "blocked" };
+  });
+
 
   await check("identités Firebase TEST réelles (patron, vendeur, commerçant essai)", async () => {
     assert(ownerToken && sellerToken && trialToken, "Jeton ID Firebase absent.");

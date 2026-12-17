@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/server-financial-ledger-test
 
 permissions:
   contents: read
