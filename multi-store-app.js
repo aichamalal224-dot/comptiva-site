@@ -579,25 +579,26 @@ if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST ind
     if(!ready()||!organization||!button)return;
     const storeId=$('multiStoreSellerSalesStore').value,productId=$('multiStoreSellerSalesProduct').value;
     const product=sellerSaleProducts.find(p=>p.productId===productId);
+    const currency=$('multiStoreSellerSalesCurrency').value,unitPrice=saleUnitPrice(product,currency);
     const qty=Number($('multiStoreSellerSalesQuantity').value),method=$('multiStoreSellerSalesMethod').value;
     const cashAmount=Number($('multiStoreSellerSalesCash').value||0),mobileAmount=Number($('multiStoreSellerSalesMobile').value||0);
     const clientName=$('multiStoreSellerSalesClient').value.trim(),clientPhone=$('multiStoreSellerSalesPhone').value.trim();
-    if(!storeId||!product||!Number.isFinite(qty)||qty<=0||Math.round(qty*100)!==qty*100){statusNode.textContent='Choisissez un magasin, un article et une quantité valide.';return;}
+    if(!storeId||!product||unitPrice===null||!Number.isFinite(qty)||qty<=0||Math.round(qty*100)!==qty*100){statusNode.textContent='Choisissez un magasin, un article, une devise autorisée et une quantité valide.';return;}
     if(qty>Number(product.quantity)){statusNode.textContent='Stock insuffisant dans ce magasin.';return;}
-    const total=Math.round(qty*Number(product.salePrice));
+    const total=Math.round(qty*unitPrice);
     const paid=method==='Crédit client'?0:(method==='Mixte'?cashAmount+mobileAmount:total);
     if(!Number.isSafeInteger(total)||total<=0||!Number.isSafeInteger(cashAmount)||cashAmount<0||!Number.isSafeInteger(mobileAmount)||mobileAmount<0||paid>total||(method==='Mixte'&&paid<=0)){
       statusNode.textContent='Vérifiez les montants encaissés.';return;
     }
     if(total-paid>0&&!clientName){statusNode.textContent='Le nom du client est obligatoire pour créer la dette.';return;}
-    const payload={storeId,productId,qty,method,cashAmount,mobileAmount,clientName,clientPhone};
+    const payload={storeId,productId,qty,method,cashAmount,mobileAmount,clientName,clientPhone,currency};
     const operation=pendingOperation('multiStoreSellerSaleButton','store_sale',payload);
     if(operation.error){statusNode.textContent=operation.error;return;}
     button.disabled=true;statusNode.textContent='Enregistrement sécurisé en cours…';
     try{
-      const result=await callComptivaBusinessEndpoint('/api/sales/record',{saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone,currency:'GNF'},{orgId:organization.id,storeId});
+      const result=await callComptivaBusinessEndpoint('/api/sales/record',{saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone,currency},{orgId:organization.id,storeId});
       finishOperation(button,true);
-      statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' GNF'+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
+      statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' '+saleCurrencyLabel(currency)+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
       $('multiStoreSellerSalesQuantity').value='1';$('multiStoreSellerSalesClient').value='';$('multiStoreSellerSalesPhone').value='';
       await window.comptivaLoadSellerSaleCatalog();
     }catch(error){button.disabled=false;statusNode.textContent='Vente non confirmée. Réessayez avec exactement les mêmes informations pour éviter un doublon : '+(error.message||error);}
@@ -633,11 +634,12 @@ if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST ind
     if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
     const storeId=$('multiStoreOwnerSalesStore').value,productId=$('multiStoreOwnerSalesProduct').value;
     const product=patronSaleProducts.find(p=>p.productId===productId),qty=Number($('multiStoreOwnerSalesQuantity').value);
+    const currency=$('multiStoreOwnerSalesCurrency').value,unitPrice=saleUnitPrice(product,currency);
     const method=$('multiStoreOwnerSalesMethod').value,cashAmount=Number($('multiStoreOwnerSalesCash').value||0),mobileAmount=Number($('multiStoreOwnerSalesMobile').value||0);
     const clientName=$('multiStoreOwnerSalesClient').value.trim(),clientPhone=$('multiStoreOwnerSalesPhone').value.trim();
-    if(!storeId||!product||!Number.isFinite(qty)||qty<=0||Math.round(qty*100)!==qty*100){statusNode.textContent='Choisissez un magasin, un article et une quantité valide.';return;}
+    if(!storeId||!product||unitPrice===null||!Number.isFinite(qty)||qty<=0||Math.round(qty*100)!==qty*100){statusNode.textContent='Choisissez un magasin, un article, une devise autorisée et une quantité valide.';return;}
     if(qty>Number(product.quantity)){statusNode.textContent='Stock insuffisant dans ce magasin.';return;}
-    const total=Math.round(qty*Number(product.salePrice)),paid=method==='Crédit client'?0:(method==='Mixte'?cashAmount+mobileAmount:total);
+    const total=Math.round(qty*unitPrice),paid=method==='Crédit client'?0:(method==='Mixte'?cashAmount+mobileAmount:total);
     if(!Number.isSafeInteger(total)||total<=0||!Number.isSafeInteger(cashAmount)||cashAmount<0||!Number.isSafeInteger(mobileAmount)||mobileAmount<0||paid>total||(method==='Mixte'&&paid<=0)){
       statusNode.textContent='Vérifiez les montants encaissés.';return;
     }
@@ -647,9 +649,9 @@ if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST ind
     if(operation.error){statusNode.textContent=operation.error;return;}
     button.disabled=true;statusNode.textContent='Enregistrement sécurisé en cours…';
     try{
-      const result=await callComptivaBusinessEndpoint('/api/sales/record',{saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone,currency:'GNF'},{orgId:organization.id,storeId});
+      const result=await callComptivaBusinessEndpoint('/api/sales/record',{saleId:'sale_'+operation.id,idempotencyKey:operation.id,productId,quantity:qty,method,cashAmount,mobileAmount,clientName,clientPhone,currency},{orgId:organization.id,storeId});
       finishOperation(button,true);
-      statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' GNF'+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
+      statusNode.textContent='Vente enregistrée dans ce magasin · '+Number(result.total).toLocaleString('fr-FR')+' '+saleCurrencyLabel(currency)+(result.debtId?' · dette client créée':'')+(result.alreadyApplied?' · confirmation récupérée':'')+'.';
       $('multiStoreOwnerSalesQuantity').value='1';$('multiStoreOwnerSalesClient').value='';$('multiStoreOwnerSalesPhone').value='';
       await window.comptivaLoadPatronSaleCatalog();
       if(window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
