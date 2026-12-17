@@ -26,13 +26,21 @@ test("rejects insufficient stock and overpayment",async()=>{
  assert.equal((await h.handler(req(),env)).status,409);
  const h2=harness();assert.equal((await h2.handler(req({...body,method:"Mixte",cashAmount:9000,mobileAmount:2000}),env)).status,400);
 });
-test("replay requires matching signature and both sale and movement",async()=>{
+test("replay requires matching signature, sale, movement and financial ledger",async()=>{
  const signature=JSON.stringify({orgId:"org-1",storeId:"store-1",saleId:"sale-1",productId:"rice-1",qtyUnits:200,method:"Espèces",cashAmount:0,mobileAmount:0,clientName:"",clientPhone:"",currency:"GNF"});
  const idem={fields:{signature:s(signature),total:i(10000),debtId:{nullValue:null}}};
  const sale={fields:{id:s("sale-1")}},movement={fields:{id:s("sale_sale-1")}};
  const h=harness({"organizations/org-1/saleIdempotency/idem-1":idem,"organizations/org-1/stores/store-1/sales/sale-1":sale,"organizations/org-1/stockMovements/sale_sale-1":movement,"organizations/org-1/financialLedger/sale_sale-1":{fields:{operationType:s("sale"),operationId:s("sale-1"),amount:i(10000),currency:s("GNF")}}});
  const res=await h.handler(req(),env);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,currency:"GNF",debtId:null,alreadyApplied:true});assert.equal(h.writes,undefined);assert.equal(h.rolled,true);
 });
+test("does not accept an idempotent sale replay when its financial ledger entry is missing",async()=>{
+ const signature=JSON.stringify({orgId:"org-1",storeId:"store-1",saleId:"sale-1",productId:"rice-1",qtyUnits:200,method:"Espèces",cashAmount:0,mobileAmount:0,clientName:"",clientPhone:"",currency:"GNF"});
+ const idem={fields:{signature:s(signature),total:i(10000),debtId:{nullValue:null}}};
+ const sale={fields:{id:s("sale-1")}},movement={fields:{id:s("sale_sale-1")}};
+ const h=harness({"organizations/org-1/saleIdempotency/idem-1":idem,"organizations/org-1/stores/store-1/sales/sale-1":sale,"organizations/org-1/stockMovements/sale_sale-1":movement});
+ const res=await h.handler(req(),env);assert.equal(res.status,409);
+});
+
 test("rejects production environment and missing debt permission",async()=>{
  assert.equal((await createComptivaRecordSaleHandler()(req(),{COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva"})).status,503);
  const h=harness({}, {uid:"seller-1",role:"seller",permissions:[]});
