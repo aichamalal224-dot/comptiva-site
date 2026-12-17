@@ -2074,6 +2074,23 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal((await callable('recordStoreCustomerReturn')(payload)).data.alreadyApplied, true);
     assert.equal((await productRef.get()).data().quantity, 6);
 
+    const debtRef = store.collection('debts').doc('customer-credit-application-debt');
+    await debtRef.set({ id: debtRef.id, organizationId: orgId, storeId: 'store-a',
+      clientId: 'customer-return-client-001', amount: 1500, paidAmount: 0,
+      remaining: 1500, currency: 'XOF', status: 'unpaid' });
+    const creditApplication = { orgId, storeId: 'store-a', debtId: debtRef.id,
+      creditId: creditRef.id, paymentId: 'customer-credit-application-payment',
+      idempotencyKey: 'customer-credit-application-key', amount: 500 };
+    const applied = await callable('applyStoreCustomerCreditToDebt')(creditApplication);
+    assert.equal(applied.data.ok, true);
+    assert.equal((await debtRef.get()).data().paidAmount, 500);
+    assert.equal((await debtRef.get()).data().remaining, 1000);
+    const appliedCreditRef = store.collection('customerCredits').doc('applied_'+creditApplication.paymentId);
+    assert.equal((await appliedCreditRef.get()).data().sourceCreditId, creditRef.id);
+    assert.equal((await callable('applyStoreCustomerCreditToDebt')(creditApplication)).data.ok, true);
+    const creditApplicationLedger = adminDb.doc('organizations/'+orgId+'/financialLedger/customer_credit_applied_'+creditApplication.paymentId);
+    assert.equal((await creditApplicationLedger.get()).data().direction, 'non_cash');
+
     const mobileSaleRef = store.collection('sales').doc('customer-return-mobile-sale');
     await mobileSaleRef.set({ id: mobileSaleRef.id, organizationId: orgId, storeId: 'store-a',
       productId: productRef.id, productName: 'Savon', quantity: 1, unitPrice: 1000,
@@ -2106,7 +2123,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     }), error => error.code === 'functions/invalid-argument');
 
     await Promise.all([
-      saleRef.delete(), mobileSaleRef.delete(), partialSaleRef.delete(), productRef.delete(), creditRef.delete(),
+      saleRef.delete(), mobileSaleRef.delete(), partialSaleRef.delete(), productRef.delete(), creditRef.delete(), debtRef.delete(),
+      store.collection('payments').doc(creditApplication.paymentId).delete(), appliedCreditRef.delete(),
+      adminDb.doc('organizations/'+orgId+'/customerCreditApplicationIdempotency/'+creditApplication.idempotencyKey).delete(),
+      creditApplicationLedger.delete(),
       store.collection('customerReturns').doc(mobilePayload.returnId).delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/customer_return_'+mobilePayload.returnId).delete(),
       adminDb.doc('organizations/'+orgId+'/financialLedger/customer_return_'+mobilePayload.returnId).delete(),
