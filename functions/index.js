@@ -2158,6 +2158,7 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
   const orgRef = db.collection('organizations').doc(orgId);
   const storeRef = orgRef.collection('stores').doc(storeId);
   const sourceRef = db.collection('users').doc(uid).collection('comptivaData').doc('main');
+  const subscriptionRef = db.collection('merchantSubscriptions').doc(uid);
   const jobRef = storeRef.collection('migrationJobs').doc('legacy-main-v1');
   const existingJob = await jobRef.get();
 
@@ -2219,6 +2220,17 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
     if (jobSnap.exists) {
       const job = jobSnap.data();
       if (job.status === 'completed') {
+        if (job.sourceVersion !== sourceVersion || job.organizationId !== orgId || job.storeId !== storeId) {
+          fail('data-loss', 'Le marqueur de migration terminée ne correspond plus à la source ou au magasin.');
+        }
+        if (subSnap.data().legacyMigrationStatus !== 'completed') {
+          tx.update(subscriptionRef, {
+            legacyMigrationStatus: 'completed',
+            legacyMigrationJobId: 'legacy-main-v1',
+            legacyMigrationCompletedAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+          });
+        }
         result = { status: 'completed', alreadyCompleted: true, migrated: job.migrated, total: job.total };
         return;
       }
@@ -2257,6 +2269,16 @@ exports.migrateLegacyData = onCall({ region: REGION }, async function(request) {
       tx.create(jobRef, { ...jobData, createdBy: uid, createdAt: FieldValue.serverTimestamp() });
     } else {
       tx.update(jobRef, jobData);
+    }
+    // La bascule de sécurité et le statut completed sont engagés dans la même
+    // transaction que le dernier lot : aucun état protégé avant copie complète.
+    if (completed) {
+      tx.update(subscriptionRef, {
+        legacyMigrationStatus: 'completed',
+        legacyMigrationJobId: 'legacy-main-v1',
+        legacyMigrationCompletedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
     }
     result = { status: jobData.status, migrated: nextCursor, total, remaining: total - nextCursor,
       chunkSize: chunk.length, sourcePreserved: true };
