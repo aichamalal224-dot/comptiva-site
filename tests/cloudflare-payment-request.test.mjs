@@ -61,7 +61,7 @@ test("subscription payment amount and currency are derived from the merchant's s
   assert.equal(response.status, 201);
   assert.equal(committed[0].fields.amount.integerValue, "5200");
   assert.equal(committed[0].fields.currency.stringValue, "XOF");
-  assert.match(committed[2].fields.message.stringValue, /5\\s?200 FCFA/);
+  assert.match(committed[2].fields.message.stringValue, /5\s?200 FCFA/);
 });
 
 test("repeated payment reference returns the existing request without a second create", async () => {
