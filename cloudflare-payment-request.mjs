@@ -7,7 +7,8 @@ import {
   authenticateFirebaseRequest,
   beginFirestoreTransaction,
   commitFirestoreTransaction,
-  firestoreDocumentRequest
+  firestoreDocumentRequest,
+  firestoreCollectionQuery
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
 
@@ -54,6 +55,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
   const beginTransaction = dependencies.beginTransaction || beginFirestoreTransaction;
   const commitTransaction = dependencies.commitTransaction || commitFirestoreTransaction;
   const readDocument = dependencies.readDocument || defaultReadDocument;
+  const queryRequests = dependencies.queryRequests || firestoreCollectionQuery;
   const hash = dependencies.sha256 || sha256;
 
   return async function handle(request, env) {
@@ -100,6 +102,33 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     // The server checks its own TEST secrets; browser-side checks are not trusted.
     if (!isProviderConfigured(method, env)) {
       return json({ error: "Moyen de paiement non configuré côté serveur." }, 409);
+    }
+
+    // A billing currency cannot be changed while a paid period is active or
+    // while another request is awaiting manual verification.
+    try {
+      const [subscription, priorRequests] = await Promise.all([
+        readDocument(env, "merchantSubscriptions/" + merchant.uid),
+        queryRequests(env, "merchantPaymentRequests", {
+          where: { fieldPath: "merchantUid", op: "EQUAL", value: { stringValue: merchant.uid } },
+          limit: 100
+        })
+      ]);
+      const activeCurrency = subscription && (subscription.billingCurrency || subscription.lastPaymentCurrency);
+      const activePaid = subscription && subscription.status === "paid" &&
+        (!Number.isFinite(subscription.paidUntil) || subscription.paidUntil > Date.now());
+      if (activePaid && activeCurrency && activeCurrency !== currency) {
+        return json({ error: "La devise de facturation ne peut pas être modifiée pendant un abonnement actif." }, 409);
+      }
+      for (const document of Array.isArray(priorRequests) ? priorRequests : []) {
+        const prior = document && document.fields ? decodeFields(document.fields) : null;
+        if (prior && ["pending_manual_verification", "awaiting_provider_confirmation"].includes(prior.status) &&
+            prior.currency && prior.currency !== currency) {
+          return json({ error: "Une demande de paiement est déjà en attente dans une autre devise. Attends sa vérification avant de changer." }, 409);
+        }
+      }
+    } catch (_) {
+      return json({ error: "Vérification de la devise de facturation temporairement indisponible." }, 503);
     }
 
     const normalizedReference = reference.toLocaleLowerCase("en-US");
