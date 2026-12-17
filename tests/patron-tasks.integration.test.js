@@ -1961,6 +1961,17 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const listed = await callable('getStoreSupplierReturnablePurchases')({ orgId, storeId: 'store-a' });
     assert.equal(listed.data.purchases.some(p => p.purchaseId === purchaseRef.id && p.remainingQuantity === 5), true);
 
+    const malformedPurchaseRef = store.collection('purchases').doc('supplier-return-bad-total');
+    await malformedPurchaseRef.set({ id: malformedPurchaseRef.id, organizationId: orgId, storeId: 'store-a',
+      productId: 'supplier-return-product', quantity: 2, returnedQuantity: 0,
+      unitPrice: 1000, amount: 1500, currency: 'XOF' });
+    await assert.rejects(callable('recordSupplierReturn')({
+      orgId, storeId: 'store-a', purchaseId: malformedPurchaseRef.id,
+      returnId: 'supplier-return-bad-total-op', idempotencyKey: 'supplier-return-bad-total-key',
+      quantity: 1, method: 'Mobile Money', reason: 'Contrôle du montant total'
+    }), error => error.code === 'functions/failed-precondition');
+    await malformedPurchaseRef.delete();
+
     const payload = { orgId, storeId: 'store-a', purchaseId: purchaseRef.id,
       returnId: 'supplier-return-it-001', idempotencyKey: 'supplier-return-key-it-001',
       quantity: 2, method: 'Mobile Money', reason: 'Marchandise défectueuse' };
@@ -2016,9 +2027,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await ledgerRef.update({ direction: 'outflow' });
     await assert.rejects(callable('recordSupplierReturn')(payload), error => error.code === 'functions/data-loss');
     await Promise.all([
-      purchaseRef.delete(), productRef.delete(), store.collection('supplierReturns').doc(payload.returnId).delete(),
-      movementRef.delete(), ledgerRef.delete(),
-      adminDb.doc('organizations/'+orgId+'/supplierReturnIdempotency/'+payload.idempotencyKey).delete()
+      purchaseRef.delete(), productRef.delete(),
+      ...['supplier-return-it-001','supplier-return-race-a','supplier-return-race-b'].map(id => store.collection('supplierReturns').doc(id).delete()),
+      ...['supplier_return_'+payload.returnId,'supplier_return_supplier-return-race-a','supplier_return_supplier-return-race-b'].map(id => adminDb.doc('organizations/'+orgId+'/stockMovements/'+id).delete()),
+      ...['supplier_return_'+payload.returnId,'supplier_return_supplier-return-race-a','supplier_return_supplier-return-race-b'].map(id => adminDb.doc('organizations/'+orgId+'/financialLedger/'+id).delete()),
+      ...[payload.idempotencyKey,'supplier-return-race-key-a','supplier-return-race-key-b'].map(id => adminDb.doc('organizations/'+orgId+'/supplierReturnIdempotency/'+id).delete())
     ]);
   });
 
