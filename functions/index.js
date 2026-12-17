@@ -381,11 +381,11 @@ exports.getStoreIncomingTransfers = onCall({ region: REGION }, async function(re
 // Commandes fournisseurs : documents dédiés, journal append-only et réception transactionnelle.
 // Le fournisseur est externe : seul le patron consigne sa réponse (aucun faux compte fournisseur).
 exports.createSupplierOrder = onCall({ region: REGION }, async function(request) {
-  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines } = request.data || {};
+  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines, currency='GNF' } = request.data || {};
   if (!safeId(orgId) || !safeId(storeId) || !safeId(orderId) || !safeId(idempotencyKey) ||
       typeof supplierName !== 'string' || !supplierName.trim() || supplierName.trim().length > 120 ||
       typeof supplierPhone !== 'string' || supplierPhone.length > 30 ||
-      typeof notes !== 'string' || notes.length > 1000 ||
+      typeof notes !== 'string' || notes.length > 1000 || !['GNF','XOF'].includes(currency) ||
       !Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
     fail('invalid-argument', 'Informations de commande fournisseur invalides.');
   }
@@ -405,10 +405,15 @@ exports.createSupplierOrder = onCall({ region: REGION }, async function(request)
   const idemRef = actor.orgRef.collection('supplierOrderIdempotency').doc(idempotencyKey);
   const productRefs = normalized.map(line => actor.storeRef.collection('products').doc(line.productId));
   await db.runTransaction(async tx => {
-    const [orderSnap, idemSnap, ...productSnaps] = await Promise.all([
-      tx.get(orderRef), tx.get(idemRef), ...productRefs.map(ref => tx.get(ref))
+    const [orderSnap, idemSnap, storeSnap, ...productSnaps] = await Promise.all([
+      tx.get(orderRef), tx.get(idemRef), tx.get(actor.storeRef), ...productRefs.map(ref => tx.get(ref))
     ]);
     if (orderSnap.exists || idemSnap.exists) fail('already-exists', 'Cette commande ou sa clé existe déjà.');
+    const store = storeSnap.data() || {};
+    const acceptedCurrencies = store.currencyMode === 'XOF_ONLY' ? ['XOF'] :
+      store.currencyMode === 'GNF_AND_XOF' ? ['GNF','XOF'] : ['GNF'];
+    if (!storeSnap.exists || store.status !== 'active' || !acceptedCurrencies.includes(currency))
+      fail('failed-precondition', 'Devise non autorisée ou magasin inactif pour cette commande.');
     const safeLines = normalized.map((line, index) => {
       const snap = productSnaps[index];
       if (!snap.exists) fail('not-found', 'Un produit de la commande est introuvable.');
@@ -422,7 +427,7 @@ exports.createSupplierOrder = onCall({ region: REGION }, async function(request)
     });
     tx.create(orderRef, {
       id: orderId, workflowType: 'supplier_order', organizationId: orgId, storeId,
-      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(),
+      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(), currency,
       lines: safeLines, status: 'submitted', createdBy: actor.uid,
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
     });
@@ -452,6 +457,12 @@ exports.transitionSupplierOrder = onCall({ region: REGION }, async function(requ
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
     if (idemSnap.exists || eventSnap.exists) fail('already-exists', 'Cette transition a déjà été enregistrée.');
     const order = orderSnap.data() || {};
+    const store = storeSnap.data() || {};
+    const orderCurrency = order.currency || 'GNF';
+    const acceptedCurrencies = store.currencyMode === 'XOF_ONLY' ? ['XOF'] :
+      store.currencyMode === 'GNF_AND_XOF' ? ['GNF','XOF'] : ['GNF'];
+    if (!storeSnap.exists || store.status !== 'active' || !acceptedCurrencies.includes(orderCurrency))
+      fail('failed-precondition', 'Devise de commande non autorisée ou magasin inactif.');
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId) {
       fail('permission-denied', 'Commande hors de cette organisation ou de ce magasin.');
     }
@@ -490,12 +501,14 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
     actor.orgRef.collection('stockMovements').doc('supplier_receipt_' + receiptId + '_' + productId));
   const purchaseRefs = [...incoming.keys()].map(productId =>
     actor.storeRef.collection('purchases').doc('supplier_' + receiptId + '_' + productId));
+  const ledgerRefs = [...incoming.keys()].map(productId =>
+    actor.orgRef.collection('financialLedger').doc('purchase_' + receiptId + '_' + productId));
   let resultingStatus = '';
   let alreadyApplied = false;
   await db.runTransaction(async tx => {
     const orderSnap = await tx.get(orderRef);
-    const [receiptSnap, idemSnap, ...productSnaps] = await Promise.all([
-      tx.get(receiptRef), tx.get(idemRef),
+    const [receiptSnap, idemSnap, storeSnap, ...productSnaps] = await Promise.all([
+      tx.get(receiptRef), tx.get(idemRef), tx.get(actor.storeRef),
       ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId)))
     ]);
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
@@ -563,9 +576,14 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       tx.create(purchaseRefs[i], { id: purchaseRefs[i].id, organizationId: orgId, storeId,
         item: item.line.productName || item.product.name || item.productId, supplier: order.supplierName,
         productId: item.productId, quantity: item.receivedQty, unitPrice: item.line.unitCost,
-        amount: item.amount, method, date: new Date().toISOString().slice(0,10),
+        amount: item.amount, currency: orderCurrency, method, date: new Date().toISOString().slice(0,10),
         supplierOrderId: orderId, supplierReceiptId: receiptId, createdBy: actor.uid,
         createdAt: FieldValue.serverTimestamp() });
+      tx.create(ledgerRefs[i], { id: ledgerRefs[i].id, organizationId: orgId, storeId,
+        operationType: 'purchase', operationId: receiptId, productId: item.productId,
+        direction: 'outflow', amount: item.amount, currency: orderCurrency, method,
+        supplierName: order.supplierName, idempotencyKey: 'supplier_receipt_' + idempotencyKey,
+        createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
     }
     resultingStatus = complete ? 'received' : 'partially_received';
     tx.update(orderRef, { lines: nextLines, status: resultingStatus,
