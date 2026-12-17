@@ -15,6 +15,8 @@ test("payment request creates a pending manual-verification record atomically", 
   let committed;
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
+    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
+    queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async (_env, tx, operations) => { committed = { tx, operations }; },
@@ -44,10 +46,12 @@ test("repeated payment reference returns the existing request without a second c
   let commits = 0;
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
+    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
+    queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { commits++; throw new Error("already exists"); },
-    readDocument: async () => ({ requestId: "existing-request-1" }),
+    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : ({ requestId: "existing-request-1" }),
     sha256: async () => "c".repeat(64)
   });
   const response = await handler(request({
@@ -65,6 +69,8 @@ test("payment requests never accept client claims of payment, UID or amount", as
   let authCalls = 0;
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => { authCalls++; return principal; },
+    readDocument: async () => null,
+    queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {},
@@ -82,6 +88,8 @@ test("expired subscription is not required to submit a payment request", async (
   let allowExpired;
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
+    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
+    queryRequests: async () => [],
     requireMerchant: async (_principal, _env) => { allowExpired = true; return { uid: "merchant-1" }; },
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {},
@@ -97,6 +105,8 @@ test("expired subscription is not required to submit a payment request", async (
 test("payment request rejects production project and invalid payment method", async () => {
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
+    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
+    queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" })
   });
   assert.equal((await handler(request({
@@ -111,6 +121,8 @@ test("direct submission is refused server-side when both providers are unconfigu
   let writes = 0;
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
+    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
+    queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { writes++; }
@@ -126,6 +138,8 @@ test("direct submission is refused server-side when both providers are unconfigu
 test("direct submission rejects invalid server configuration and legacy payment methods", async () => {
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
+    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
+    queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {}
@@ -148,6 +162,8 @@ test("XOF subscription request stores the server-defined 5000 FCFA price", async
   let committed;
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
+    readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
+    queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async (_env, tx, operations) => { committed = operations; },
