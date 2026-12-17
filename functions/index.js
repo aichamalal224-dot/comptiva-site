@@ -797,23 +797,19 @@ exports.getStoreCustomerReturnableSales = onCall({ region: REGION }, async funct
   const sales = snapshot.docs.map(doc => {
     const sale = doc.data() || {};
     const returned = sale.returnedQuantity === undefined ? 0 : sale.returnedQuantity;
-    const refundedPaid = sale.refundedPaidAmount === undefined ? 0 : sale.refundedPaidAmount;
+    const paidAmount = sale.paidAmount === undefined ? 0 : sale.paidAmount;
     if (sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== doc.id ||
         sale.cancelledAt || !safeId(sale.productId) || !nonNegativeQty(sale.quantity) ||
         sale.quantity <= 0 || !positiveInt(sale.unitPrice) || !positiveInt(sale.total) ||
         sale.total !== Math.round(sale.quantity * sale.unitPrice) ||
         !nonNegativeQty(returned) || returned >= sale.quantity ||
-        !positiveInt(sale.paidAmount) || sale.paidAmount > sale.total ||
-        !nonNegativeQty(refundedPaid) || refundedPaid >= sale.paidAmount) return null;
+        !Number.isSafeInteger(paidAmount) || paidAmount < 0 || paidAmount > sale.total) return null;
     const remainingQuantity = fromUnits(quantity(sale.quantity) - quantity(returned));
-    const maxReturnQuantity = Math.min(remainingQuantity,
-      Math.floor(((sale.paidAmount - refundedPaid) / sale.unitPrice) * 100) / 100);
-    if (maxReturnQuantity <= 0) return null;
     return { saleId: doc.id, productId: sale.productId,
       productName: typeof sale.productName === 'string' ? sale.productName : sale.productId,
       quantity: sale.quantity, returnedQuantity: returned,
-      remainingQuantity, maxReturnQuantity,
-      unitPrice: sale.unitPrice, total: sale.total, paidAmount: sale.paidAmount,
+      remainingQuantity, maxReturnQuantity: remainingQuantity,
+      unitPrice: sale.unitPrice, total: sale.total, paidAmount,
       currency: sale.currency || 'GNF', clientId: sale.clientId || null,
       clientName: sale.clientName || '' };
   }).filter(Boolean);
@@ -842,47 +838,65 @@ exports.recordStoreCustomerReturn = onCall({ region: REGION }, async function(re
     ]);
     if (!saleSnap.exists) fail('not-found', 'Vente introuvable.');
     const sale = saleSnap.data() || {};
+    const salePaid = sale.paidAmount === undefined ? 0 : sale.paidAmount;
+    const originalCredit = sale.creditAmount === undefined ? Math.max(0, sale.total - salePaid) : sale.creditAmount;
     if (sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== saleId ||
         sale.cancelledAt || !safeId(sale.productId) || !nonNegativeQty(sale.quantity) ||
         sale.quantity <= 0 || !positiveInt(sale.unitPrice) || !positiveInt(sale.total) ||
         sale.total !== Math.round(sale.quantity * sale.unitPrice) ||
-        !positiveInt(sale.paidAmount) || sale.paidAmount > sale.total) {
-      fail('failed-precondition', 'Vente ou montant encaissé incohérent : retour refusé.');
+        !Number.isSafeInteger(salePaid) || salePaid < 0 || salePaid > sale.total ||
+        !Number.isSafeInteger(originalCredit) || originalCredit < 0 ||
+        salePaid + originalCredit !== sale.total) {
+      fail('failed-precondition', 'Vente ou ventilation entre montant encaissé et crédit incohérente : retour refusé.');
     }
     const signature = JSON.stringify({ orgId, storeId, saleId, returnId, qty: quantity(returnQty), method, reason: reason.trim() });
     const productRef = actor.storeRef.collection('products').doc(sale.productId);
-    const productSnap = await tx.get(productRef);
+    const debtId = originalCredit > 0 ? (sale.debtId || 'debt_' + saleId) : null;
+    if (originalCredit > 0 && !safeId(debtId)) fail('failed-precondition', 'Référence de dette invalide.');
+    const debtRef = debtId ? actor.storeRef.collection('debts').doc(debtId) : null;
+    const paymentHistoryQuery = debtId ? db.collectionGroup('payments')
+      .where('organizationId', '==', orgId).where('debtId', '==', debtId) : null;
+    const [productSnap, debtSnap, paymentHistorySnap] = await Promise.all([
+      tx.get(productRef), debtRef ? tx.get(debtRef) : Promise.resolve(null),
+      paymentHistoryQuery ? tx.get(paymentHistoryQuery) : Promise.resolve(null)
+    ]);
+    const movementRef = actor.orgRef.collection('stockMovements').doc('customer_return_' + returnId);
+    const ledgerRef = actor.orgRef.collection('financialLedger').doc('customer_return_' + returnId);
+    const creditRef = actor.storeRef.collection('customerCredits').doc('return_' + returnId);
+    const creditSnap = method === 'Avoir client' ? await tx.get(creditRef) : null;
     if (returnSnap.exists || idemSnap.exists) {
       const prior = returnSnap.exists ? returnSnap.data() : null;
       const idem = idemSnap.exists ? idemSnap.data() : null;
       if (!prior || !idem || idem.returnId !== returnId || idem.signature !== signature ||
           prior.signature !== signature || prior.saleId !== saleId ||
-          prior.quantity !== returnQty || prior.method !== method ||
-          prior.refundAmount !== Math.round(returnQty * sale.unitPrice)) {
+          prior.quantity !== returnQty || prior.method !== method) {
         fail('already-exists', 'Cette référence de retour ou sa clé d’idempotence est déjà utilisée.');
       }
-      const movementRef = actor.orgRef.collection('stockMovements').doc('customer_return_' + returnId);
-      const ledgerRef = actor.orgRef.collection('financialLedger').doc('customer_return_' + returnId);
-      const creditRef = actor.storeRef.collection('customerCredits').doc('return_' + returnId);
-      const creditSnap = method === 'Avoir client' ? await tx.get(creditRef) : null;
       const [movementSnap, ledgerSnap] = await Promise.all([tx.get(movementRef), tx.get(ledgerRef)]);
       const movement = movementSnap.exists ? movementSnap.data() : {};
       const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
-      const expectedDirection = method === 'Avoir client' ? 'non_cash' : 'outflow';
-      const expectedOperation = method === 'Avoir client' ? 'customer_return_credit' : 'customer_return_refund';
+      const expectedLedgerAmount = prior.refundAmount > 0 ? prior.refundAmount : prior.debtReductionAmount;
+      const expectedOperation = prior.refundAmount > 0
+        ? (method === 'Avoir client' ? 'customer_return_credit' : 'customer_return_refund')
+        : 'customer_return_debt_reduction';
       if (!movementSnap.exists || !ledgerSnap.exists ||
           movement.movementType !== 'customer_return' || movement.operationId !== returnId ||
           movement.organizationId !== orgId || movement.storeId !== storeId ||
           movement.productId !== sale.productId || movement.quantityDelta !== returnQty ||
-          ledger.operationType !== expectedOperation || ledger.direction !== expectedDirection ||
-          ledger.operationId !== returnId || ledger.amount !== prior.refundAmount ||
-          ledger.currency !== prior.currency || ledger.method !== method || ledger.saleId !== saleId ||
-          (method === 'Avoir client' && (!creditSnap || !creditSnap.exists ||
-            creditSnap.data().type !== 'issued' || creditSnap.data().sourceReturnId !== returnId ||
-            creditSnap.data().clientId !== sale.clientId || creditSnap.data().amount !== prior.refundAmount))) {
+          ledger.operationType !== expectedOperation || ledger.operationId !== returnId ||
+          ledger.amount !== expectedLedgerAmount || ledger.grossReturnAmount !== prior.grossReturnAmount ||
+          ledger.debtReductionAmount !== prior.debtReductionAmount ||
+          ledger.refundAmount !== prior.refundAmount || ledger.method !== method || ledger.saleId !== saleId ||
+          (prior.refundAmount > 0 && method === 'Avoir client' &&
+            (!creditSnap || !creditSnap.exists || creditSnap.data().type !== 'issued' ||
+             creditSnap.data().sourceReturnId !== returnId ||
+             creditSnap.data().clientId !== sale.clientId ||
+             creditSnap.data().amount !== prior.refundAmount))) {
         fail('data-loss', 'Retour référencé mais justificatif, avoir, mouvement ou journal financier incomplet.');
       }
       response = { ok: true, returnId, refundAmount: prior.refundAmount,
+        grossReturnAmount: prior.grossReturnAmount,
+        debtReductionAmount: prior.debtReductionAmount,
         currency: prior.currency, alreadyApplied: true };
       return;
     }
@@ -892,67 +906,122 @@ exports.recordStoreCustomerReturn = onCall({ region: REGION }, async function(re
         !nonNegativeQty(product.quantity)) {
       fail('failed-precondition', 'Fiche produit ou stock incohérent.');
     }
-    let returnedUnits = 0, refundedPaid = 0;
+    let returnedUnits = 0, refundedPaid = 0, grossReturned = 0, priorDebtReductions = 0;
     for (const doc of historySnap.docs) {
       const prior = doc.data() || {};
+      const priorGross = prior.grossReturnAmount === undefined ? prior.refundAmount : prior.grossReturnAmount;
+      const priorDebtReduction = prior.debtReductionAmount === undefined ? 0 : prior.debtReductionAmount;
       if (prior.organizationId !== orgId || prior.storeId !== storeId ||
           prior.saleId !== saleId || !nonNegativeQty(prior.quantity) || prior.quantity <= 0 ||
-          !positiveInt(prior.refundAmount) ||
-          prior.refundAmount !== Math.round(prior.quantity * sale.unitPrice) ||
+          !positiveInt(priorGross) || !Number.isSafeInteger(prior.refundAmount) || prior.refundAmount < 0 ||
+          !Number.isSafeInteger(priorDebtReduction) || priorDebtReduction < 0 ||
+          priorGross !== Math.round(prior.quantity * sale.unitPrice) ||
+          prior.refundAmount + priorDebtReduction !== priorGross ||
           !['Espèces', 'Orange Money', 'Mobile Money', 'Avoir client'].includes(prior.method)) {
         fail('failed-precondition', 'Historique des retours client incohérent.');
       }
       returnedUnits += quantity(prior.quantity);
       refundedPaid += prior.refundAmount;
-      if (!Number.isSafeInteger(returnedUnits) || !Number.isSafeInteger(refundedPaid)) {
+      grossReturned += priorGross;
+      priorDebtReductions += priorDebtReduction;
+      if (![returnedUnits, refundedPaid, grossReturned, priorDebtReductions].every(Number.isSafeInteger)) {
         fail('failed-precondition', 'Historique des retours dépasse les limites autorisées.');
       }
     }
     const storedReturnedQuantity = sale.returnedQuantity === undefined ? 0 : sale.returnedQuantity;
     const storedRefundedPaidAmount = sale.refundedPaidAmount === undefined ? 0 : sale.refundedPaidAmount;
+    const storedGrossReturned = sale.returnedGrossAmount === undefined ? grossReturned : sale.returnedGrossAmount;
+    const storedDebtReduction = sale.debtReducedAmount === undefined ? priorDebtReductions : sale.debtReducedAmount;
     if (!nonNegativeQty(storedReturnedQuantity) ||
         !Number.isSafeInteger(storedRefundedPaidAmount) || storedRefundedPaidAmount < 0 ||
         quantity(storedReturnedQuantity) !== returnedUnits ||
         storedRefundedPaidAmount !== refundedPaid ||
+        storedGrossReturned !== grossReturned || storedDebtReduction !== priorDebtReductions ||
         (sale.returnedAmount !== undefined && sale.returnedAmount !== refundedPaid)) {
       fail('failed-precondition', 'Les cumuls de retour de la vente ne correspondent pas aux justificatifs enregistrés. Retour bloqué.');
     }
     if (returnedUnits + quantity(returnQty) > quantity(sale.quantity)) {
       fail('failed-precondition', 'La quantité retournée dépasse la quantité vendue restante.');
     }
-    const refundAmount = Math.round(returnQty * sale.unitPrice);
-    if (!positiveInt(refundAmount) || refundedPaid + refundAmount > sale.paidAmount) {
-      fail('failed-precondition', 'Le remboursement dépasse le montant réellement encaissé sur cette vente.');
+    const grossReturnAmount = Math.round(returnQty * sale.unitPrice);
+    if (!positiveInt(grossReturnAmount)) fail('failed-precondition', 'Valeur totale du retour invalide.');
+    let debtReductionAmount = 0, debtPaid = 0, debtRemaining = 0;
+    if (debtId) {
+      if (!debtSnap || !debtSnap.exists) fail('failed-precondition', 'Dette liée à la vente introuvable : retour bloqué.');
+      const debt = debtSnap.data() || {};
+      if (debt.organizationId !== orgId || debt.storeId !== storeId ||
+          debt.saleId !== saleId || debt.clientId !== sale.clientId ||
+          !positiveInt(debt.amount)) fail('failed-precondition', 'Dette liée à la vente incohérente.');
+      const seenPaymentIds = new Set(), seenPaymentKeys = new Set();
+      for (const paymentDoc of paymentHistorySnap.docs) {
+        const payment = paymentDoc.data() || {};
+        const paymentStoreId = paymentDoc.ref.parent.parent && paymentDoc.ref.parent.parent.id;
+        if (payment.organizationId !== orgId || payment.debtId !== debtId ||
+            payment.clientId !== debt.clientId || (payment.debtStoreId || payment.storeId) !== storeId ||
+            !safeId(payment.storeId) || payment.storeId !== paymentStoreId ||
+            !safeId(payment.id) || seenPaymentIds.has(payment.id) ||
+            !safeId(payment.idempotencyKey) || seenPaymentKeys.has(payment.idempotencyKey) ||
+            !positiveInt(payment.amount) || !safeId(payment.createdBy) ||
+            payment.status === 'reversed' || payment.reversedAt !== undefined || payment.reversalId !== undefined) {
+          fail('failed-precondition', 'Historique des paiements de la dette invalide : retour bloqué.');
+        }
+        seenPaymentIds.add(payment.id); seenPaymentKeys.add(payment.idempotencyKey);
+        debtPaid += payment.amount;
+        if (!Number.isSafeInteger(debtPaid)) fail('failed-precondition', 'Total des paiements de dette invalide.');
+      }
+      if (debt.amount !== originalCredit - priorDebtReductions || debtPaid > debt.amount ||
+          (debt.paidAmount !== undefined && debt.paidAmount !== debtPaid) ||
+          (debt.remaining !== undefined && debt.remaining !== debt.amount - debtPaid)) {
+        fail('failed-precondition', 'Le solde de la dette ne correspond pas à ses paiements et retours précédents.');
+      }
+      debtRemaining = debt.amount - debtPaid;
+      debtReductionAmount = Math.min(grossReturnAmount, debtRemaining);
+    }
+    const refundAmount = grossReturnAmount - debtReductionAmount;
+    if (!Number.isSafeInteger(refundAmount) || refundAmount < 0 ||
+        refundedPaid + refundAmount > salePaid + debtPaid) {
+      fail('failed-precondition', 'Le remboursement dépasserait les sommes réellement encaissées.');
     }
     const nextStock = quantity(product.quantity) + quantity(returnQty);
     if (!Number.isSafeInteger(nextStock)) fail('failed-precondition', 'Quantité de stock restaurée invalide.');
     const currency = sale.currency || 'GNF';
     if (!['GNF', 'XOF'].includes(currency)) fail('failed-precondition', 'Devise de vente non prise en charge.');
-    const movementRef = actor.orgRef.collection('stockMovements').doc('customer_return_' + returnId);
-    const ledgerRef = actor.orgRef.collection('financialLedger').doc('customer_return_' + returnId);
-    const creditRef = actor.storeRef.collection('customerCredits').doc('return_' + returnId);
-    const creditSnap = method === 'Avoir client' ? await tx.get(creditRef) : null;
+    if (method === 'Avoir client' && refundAmount > 0 && !safeId(sale.clientId)) {
+      fail('failed-precondition', 'Un avoir exige un client identifié sur la vente.');
+    }
     if (creditSnap && creditSnap.exists) fail('already-exists', 'Avoir de retour déjà existant sans retour correspondant.');
     tx.update(productRef, { quantity: fromUnits(nextStock), updatedAt: FieldValue.serverTimestamp() });
+    if (debtId && debtReductionAmount > 0) {
+      const debtAmountAfter = debtSnap.data().amount - debtReductionAmount;
+      const debtRemainingAfter = debtAmountAfter - debtPaid;
+      tx.update(debtRef, { amount: debtAmountAfter, paidAmount: debtPaid,
+        remaining: debtRemainingAfter, status: debtRemainingAfter === 0 ? 'paid' : (debtPaid ? 'partially_paid' : 'unpaid'),
+        updatedAt: FieldValue.serverTimestamp() });
+    }
     tx.update(saleRef, { returnedQuantity: fromUnits(returnedUnits + quantity(returnQty)),
       returnedAmount: refundedPaid + refundAmount,
       refundedPaidAmount: refundedPaid + refundAmount,
+      returnedGrossAmount: grossReturned + grossReturnAmount,
+      debtReducedAmount: priorDebtReductions + debtReductionAmount,
       updatedAt: FieldValue.serverTimestamp() });
     tx.create(returnRef, { id: returnId, organizationId: orgId, storeId, saleId,
       productId: sale.productId, clientId: sale.clientId || null,
-      quantity: returnQty, refundAmount, currency, method, reason: reason.trim(),
-      signature, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+      quantity: returnQty, grossReturnAmount, debtReductionAmount, refundAmount,
+      currency, method, reason: reason.trim(), signature,
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
     tx.create(movementRef, { id: movementRef.id, organizationId: orgId, storeId,
       productId: sale.productId, movementType: 'customer_return', operationId: returnId,
       quantityDelta: returnQty, idempotencyKey: 'customer_return_' + idempotencyKey,
       createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
     tx.create(ledgerRef, { id: ledgerRef.id, organizationId: orgId, storeId,
-      operationType: method === 'Avoir client' ? 'customer_return_credit' : 'customer_return_refund',
-      operationId: returnId, direction: method === 'Avoir client' ? 'non_cash' : 'outflow',
-      amount: refundAmount, currency, method, saleId, clientId: sale.clientId || null,
+      operationType: refundAmount === 0 ? 'customer_return_debt_reduction' :
+        (method === 'Avoir client' ? 'customer_return_credit' : 'customer_return_refund'),
+      operationId: returnId, direction: refundAmount === 0 || method === 'Avoir client' ? 'non_cash' : 'outflow',
+      amount: refundAmount > 0 ? refundAmount : debtReductionAmount,
+      grossReturnAmount, debtReductionAmount, refundAmount,
+      currency, method, saleId, clientId: sale.clientId || null,
       createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
-    if (method === 'Avoir client') {
-      if (!safeId(sale.clientId)) fail('failed-precondition', 'Un avoir exige un client identifié sur la vente.');
+    if (method === 'Avoir client' && refundAmount > 0) {
       tx.create(creditRef, { id: creditRef.id, organizationId: orgId, storeId,
         clientId: sale.clientId, type: 'issued', amount: refundAmount, currency,
         date: new Date().toISOString().slice(0, 10), sourceReturnId: returnId,
@@ -960,8 +1029,9 @@ exports.recordStoreCustomerReturn = onCall({ region: REGION }, async function(re
     }
     tx.create(idemRef, { returnId, signature, createdBy: actor.uid,
       createdAt: FieldValue.serverTimestamp() });
-    response = { ok: true, returnId, refundAmount, currency, alreadyApplied: false,
-      creditId: method === 'Avoir client' ? creditRef.id : null };
+    response = { ok: true, returnId, grossReturnAmount, debtReductionAmount,
+      refundAmount, currency, alreadyApplied: false,
+      creditId: method === 'Avoir client' && refundAmount > 0 ? creditRef.id : null };
   });
   return response;
 });
