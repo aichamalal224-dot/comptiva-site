@@ -358,18 +358,27 @@ describe('COMPTIVA Firestore security rules', function () {
     }
   });
 
-  it('restricts merchantDirectory updates to the owner and keeps reads for the Creator', async () => {
+  it('makes merchantDirectory server-managed and keeps Creator-only reads', async () => {
     const merchantDb = testEnv.authenticatedContext('merchant-a').firestore();
     const otherDb = testEnv.authenticatedContext('merchant-b').firestore();
     const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
-    await assertSucceeds(setDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'merchantDirectory/merchant-a'), {
+        uid: 'merchant-a',
+        email: 'merchant@example.test',
+        displayName: 'Marchand A',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    });
+    await assertFails(setDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
       uid: 'merchant-a',
       email: 'merchant@example.test',
-      displayName: 'Marchand A',
+      displayName: 'Précréation client',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     }));
-    await assertSucceeds(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
+    await assertFails(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
       displayName: 'Marchand A modifié',
       updatedAt: serverTimestamp()
     }));
@@ -378,19 +387,12 @@ describe('COMPTIVA Firestore security rules', function () {
       displayName: 'Usurpation',
       updatedAt: serverTimestamp()
     }));
-    await assertFails(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
-      uid: 'merchant-b',
-      updatedAt: serverTimestamp()
-    }));
-    await assertFails(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
-      displayName: 'Horodatage falsifié',
-      updatedAt: Timestamp.fromMillis(Date.now() - 60000)
-    }));
     await assertFails(setDoc(doc(otherDb, 'merchantDirectory/merchant-b'), {
       uid: 'merchant-b',
       email: 'merchant-b@example.test',
       updatedAt: serverTimestamp()
     }));
+    await assertFails(deleteDoc(doc(merchantDb, 'merchantDirectory/merchant-a')));
     await assertSucceeds(getDoc(doc(creatorDb, 'merchantDirectory/merchant-a')));
   });
 
