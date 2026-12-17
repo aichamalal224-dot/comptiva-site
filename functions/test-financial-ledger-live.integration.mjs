@@ -36,7 +36,7 @@ async function callable(name, data) {
     signal: AbortSignal.timeout(20000)
   });
   const result = await response.json().catch(() => ({}));
-  return { status: response.status, result };
+  return { status: response.status, payload: result.result ?? result.data ?? result };
 }
 async function cleanup() {
   if (orgId) await db.recursiveDelete(db.doc("organizations/" + orgId)).catch(() => {});
@@ -80,7 +80,7 @@ try {
       idempotencyKey: "sale_key_" + runId.slice(0, 16), productId, quantity: 2,
       method: "Mixte", cashAmount: 500, mobileAmount: 0,
       clientName: "Client financier TEST", clientPhone: "" });
-    assert(r.status === 200 && r.result.data?.ok === true, "Création de vente refusée : " + JSON.stringify(r.result));
+    assert(r.status === 200 && r.payload?.ok === true, "Création de vente refusée : " + JSON.stringify(r.payload));
     const sale = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + saleId).get()).data();
     assert(sale.total === 2000 && sale.paidAmount === 500 && sale.creditAmount === 1500 && sale.debtId === "debt_" + saleId,
       "Ventilation vente encaissé/crédit incorrecte.");
