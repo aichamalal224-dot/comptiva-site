@@ -123,8 +123,12 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         }
         const currentTime = now();
         if (!Number.isFinite(currentTime)) return json({ error: "Horloge serveur indisponible." }, 500);
-        const existingPaidUntil = subscription && Number.isFinite(subscription.paidUntil) ? subscription.paidUntil : 0;
-        const paidUntil = Math.max(currentTime, existingPaidUntil) + 30 * DAY_MS;
+        const existingPaidUntilValue = subscription && subscription.paidUntil;
+        const existingPaidUntil = typeof existingPaidUntilValue === "number"
+          ? existingPaidUntilValue
+          : typeof existingPaidUntilValue === "string" ? Date.parse(existingPaidUntilValue) : 0;
+        const safeExistingPaidUntil = Number.isFinite(existingPaidUntil) ? existingPaidUntil : 0;
+        const paidUntil = Math.max(currentTime, safeExistingPaidUntil) + 30 * DAY_MS;
         const subscriptionFields = {
           uid: stringValue(merchantUid),
           status: stringValue("paid"),
