@@ -18,6 +18,7 @@ test("payment request creates a pending manual-verification record atomically", 
     readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
     queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async () => null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async (_env, tx, operations) => { committed = { tx, operations }; },
     sha256: async value => value === "ref-123" ? "a".repeat(64) : "b".repeat(64)
@@ -31,15 +32,16 @@ test("payment request creates a pending manual-verification record atomically", 
   assert.equal(body.paymentConfirmed, false);
   assert.equal(body.status, "pending_manual_verification");
   assert.equal(committed.tx, "tx-test");
-  assert.equal(committed.operations.length, 3);
+  assert.equal(committed.operations.length, 4);
+  assert.equal(committed.operations[2].path, "merchantBillingLocks/merchant-1");
   assert.equal(committed.operations[0].fields.amount.integerValue, "75000");
   assert.equal(committed.operations[0].fields.currency.stringValue, "GNF");
   assert.equal(committed.operations[0].fields.billingCurrency.stringValue, "GNF");
   assert.equal(committed.operations[0].fields.paymentConfirmed.booleanValue, false);
   assert.equal(committed.operations[0].transforms[0].setToServerValue, "REQUEST_TIME");
   assert.equal(committed.operations[1].fields.requestId.stringValue, body.requestId);
-  assert.equal(committed.operations[2].path, "userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/payment_request_" + body.requestId);
-  assert.match(committed.operations[2].fields.message.stringValue, /ne confirme pas la réception du paiement/);
+  assert.equal(committed.operations[3].path, "userNotifications/7w8Sc6k8pSahL4vhEgIu8BZ2UCs2/items/payment_request_" + body.requestId);
+  assert.match(committed.operations[3].fields.message.stringValue, /ne confirme pas la réception du paiement/);
 });
 
 test("repeated payment reference returns the existing request without a second create", async () => {
@@ -49,6 +51,7 @@ test("repeated payment reference returns the existing request without a second c
     readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : null,
     queryRequests: async () => [],
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async () => null,
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { commits++; throw new Error("already exists"); },
     readDocument: async (_env, path) => path.startsWith('merchantSubscriptions/') ? null : ({ requestId: "existing-request-1" }),
