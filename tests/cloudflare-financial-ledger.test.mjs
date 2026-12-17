@@ -39,6 +39,25 @@ test("expense callable authorizes the store actor and writes expense, ledger and
   assert.match(handler, /acceptedCurrencies\.includes\(expense\.currency\)/);
 });
 
+test("supplier receipts write purchase and financial ledger entries with currency validation", () => {
+  const createStart = functionSource.indexOf("exports.createSupplierOrder = onCall");
+  const receiveStart = functionSource.indexOf("exports.receiveSupplierOrder = onCall");
+  const receiveEnd = functionSource.indexOf("exports.getStoreOpenDebts = onCall", receiveStart);
+  const create = functionSource.slice(createStart, receiveStart);
+  const receive = functionSource.slice(receiveStart, receiveEnd);
+  assert.match(create, /!\['GNF','XOF'\]\.includes\(currency\)/);
+  assert.match(create, /acceptedCurrencies\.includes\(currency\)/);
+  assert.match(create, /currency,/);
+  assert.match(receive, /const orderCurrency = order\.currency \|\| 'GNF'/);
+  assert.match(receive, /purchaseRefs/);
+  assert.match(receive, /ledgerRefs/);
+  assert.match(receive, /tx\.create\(ledgerRefs\[i\]/);
+  assert.match(receive, /completeHistory/);
+  assert.match(receive, /functions\/data-loss|data-loss/);
+  assert.match(htmlSource, /id="multiStoreSupplierCurrency"/);
+  assert.match(appSource, /currency,lines\}\)/);
+});
+
 test("unpaid-credit sale cancellation is authorized and restores debt and stock in one transaction", () => {
   const start = functionSource.indexOf("exports.cancelUnpaidStoreCreditSale = onCall");
   const end = functionSource.indexOf("exports.dispatchStockTransfer = onCall", start);
