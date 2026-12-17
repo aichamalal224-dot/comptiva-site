@@ -195,6 +195,10 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(debt.remaining,2000);
     const movement = await adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+payload.saleId).get();
     assert.equal(movement.data().quantityDelta,-2);
+    const saleLedger = await adminDb.doc('organizations/'+orgId+'/financialLedger/sale_'+payload.saleId).get();
+    assert.equal(saleLedger.data().operationType,'sale');
+    assert.equal(saleLedger.data().grossAmount,2000);
+    assert.equal(saleLedger.data().creditAmount,2000);
     const retry = await callable('recordStoreSale')(payload);
     assert.equal(retry.data.alreadyApplied,true);
     assert.equal((await store.collection('products').doc('sale-product').get()).data().quantity,3);
@@ -215,6 +219,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       store.collection('debts').doc(first.data.debtId).delete(),
       store.collection('clients').doc(storedSale.clientId).delete(),      store.collection('products').doc('sale-product').delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+payload.saleId).delete(),
+      adminDb.doc('organizations/'+orgId+'/financialLedger/sale_'+payload.saleId).delete(),
       adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+payload.idempotencyKey).delete()
     ]);
   });
