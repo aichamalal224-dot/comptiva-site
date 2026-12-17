@@ -9,7 +9,7 @@ import {
   commitFirestoreTransaction,
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
-import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
+import { decodeFields } from "./cloudflare-authorization.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
