@@ -7,12 +7,25 @@ const principal={uid:"owner-1",claims:{sub:"owner-1"}};
 const request=body=>new Request("https://worker.test/api/stores/currency/configure",{
   method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
 });
+const productDoc=({gnf=1000,xof=500,legacy=false}={})=>{
+  const fields={
+    organizationId:{stringValue:"org-1"},storeId:{stringValue:"store-1"},
+    productId:{stringValue:"product-1"},name:{stringValue:"Produit test"}
+  };
+  if(legacy)fields.salePrice={integerValue:String(gnf)};
+  else fields.salePrices={mapValue:{fields:{
+    ...(gnf===null?{}:{GNF:{integerValue:String(gnf)}}),
+    ...(xof===null?{}:{XOF:{integerValue:String(xof)}})
+  }}};
+  return {name:"projects/comptiva-test/databases/(default)/documents/organizations/org-1/stores/store-1/products/product-1",fields};
+};
 function harness({access={uid:"owner-1",orgId:"org-1",storeId:"store-1",role:"owner",store:{}},
-  identity=principal,commitError=false}={}) {
-  const calls={writes:null,rolledBack:false};
+  identity=principal,commitError=false,docs=[productDoc()],queryError=false}={}) {
+  const calls={writes:null,rolledBack:false,queries:0};
   const handler=createComptivaStoreCurrencyConfigHandler({
     authenticate:async()=>identity,
     authorize:async()=>access,
+    query:async()=>{calls.queries++;if(queryError)throw Error("query failed");return docs;},
     begin:async()=>({transaction:"tx"}),
     commit:async(_env,_tx,writes)=>{if(commitError)throw Error("commit failed");calls.writes=writes;},
     rollback:async()=>{calls.rolledBack=true;},
@@ -21,12 +34,15 @@ function harness({access={uid:"owner-1",orgId:"org-1",storeId:"store-1",role:"ow
   return {handler,calls};
 }
 
-test("owner saves GNF and XOF atomically with a matching audit entry",async()=>{
+test("owner saves GNF and XOF atomically only after all product prices are verified",async()=>{
   const h=harness({access:{uid:"owner-1",orgId:"org-1",storeId:"store-1",role:"owner",
     store:{currencyMode:"GNF_ONLY",primaryCurrency:"GNF",acceptedCurrencies:["GNF"]}}});
   const res=await h.handler(request({orgId:"org-1",storeId:"store-1",mode:"GNF_AND_XOF",primaryCurrency:"XOF"}),env);
   assert.equal(res.status,200);
-  assert.deepEqual((await res.json()).acceptedCurrencies,["GNF","XOF"]);
+  const body=await res.json();
+  assert.deepEqual(body.acceptedCurrencies,["GNF","XOF"]);
+  assert.equal(body.productsChecked,1);
+  assert.equal(h.calls.queries,1);
   assert.equal(h.calls.writes.length,3);
   assert.equal(h.calls.writes[0].path,"organizations/org-1/stores/store-1");
   assert.deepEqual(h.calls.writes[0].updateMask,["currencyMode","primaryCurrency","acceptedCurrencies"]);
@@ -35,6 +51,7 @@ test("owner saves GNF and XOF atomically with a matching audit entry",async()=>{
   assert.equal(h.calls.writes[1].fields.actorUid.stringValue,"owner-1");
   assert.equal(h.calls.writes[1].fields.previousCurrencyMode.stringValue,"GNF_ONLY");
   assert.equal(h.calls.writes[1].fields.currencyMode.stringValue,"GNF_AND_XOF");
+  assert.equal(h.calls.writes[1].fields.productsChecked.integerValue,"1");
   assert.deepEqual(h.calls.writes[1].fields.acceptedCurrencies.arrayValue.values.map(v=>v.stringValue),["GNF","XOF"]);
   assert.equal(h.calls.writes[2].path,"creatorAuditLog/audit-123");
   assert.equal(h.calls.writes[2].fields.action.stringValue,"store_currency_config_updated");
@@ -42,13 +59,37 @@ test("owner saves GNF and XOF atomically with a matching audit entry",async()=>{
   assert.equal(h.calls.writes[2].fields.storeId.stringValue,"store-1");
 });
 
-test("supports GNF-only and XOF-only configurations",async()=>{
+test("supports GNF-only and XOF-only configurations with matching product prices",async()=>{
   for(const [mode,primary] of [["GNF_ONLY","GNF"],["XOF_ONLY","XOF"]]){
     const h=harness();
     const res=await h.handler(request({orgId:"org-1",storeId:"store-1",mode,primaryCurrency:primary}),env);
     assert.equal(res.status,200);
     assert.deepEqual(h.calls.writes[0].fields.acceptedCurrencies.arrayValue.values.map(v=>v.stringValue),[primary]);
   }
+});
+
+test("blocks XOF activation when a product has no explicit XOF price and performs no writes",async()=>{
+  const h=harness({docs:[productDoc({xof:null})]});
+  const res=await h.handler(request({orgId:"org-1",storeId:"store-1",mode:"GNF_AND_XOF",primaryCurrency:"GNF"}),env);
+  assert.equal(res.status,409);
+  assert.match((await res.json()).error,/prix valide en XOF/);
+  assert.equal(h.calls.writes,null);
+});
+
+test("blocks invalid product prices and fails closed when the catalog cannot be read",async()=>{
+  const invalid=harness({docs:[productDoc({gnf:0})]});
+  assert.equal((await invalid.handler(request({orgId:"org-1",storeId:"store-1",mode:"GNF_ONLY",primaryCurrency:"GNF"}),env)).status,409);
+  assert.equal(invalid.calls.writes,null);
+  const unavailable=harness({queryError:true});
+  assert.equal((await unavailable.handler(request({orgId:"org-1",storeId:"store-1",mode:"GNF_ONLY",primaryCurrency:"GNF"}),env)).status,503);
+  assert.equal(unavailable.calls.writes,null);
+});
+
+test("legacy products without a currency map can only satisfy GNF from their legacy salePrice",async()=>{
+  const legacy=harness({docs:[productDoc({legacy:true})]});
+  assert.equal((await legacy.handler(request({orgId:"org-1",storeId:"store-1",mode:"GNF_ONLY",primaryCurrency:"GNF"}),env)).status,200);
+  const xof=harness({docs:[productDoc({legacy:true})]});
+  assert.equal((await xof.handler(request({orgId:"org-1",storeId:"store-1",mode:"XOF_ONLY",primaryCurrency:"XOF"}),env)).status,409);
 });
 
 test("rejects unsupported, inconsistent, extra-field and malformed configuration",async()=>{
