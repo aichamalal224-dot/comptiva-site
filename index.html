@@ -1144,6 +1144,7 @@ if(useFinancialOutbox){
   window.comptivaFinancialOutboxHold=false;
   if(navigator.onLine){
    const replay=await outbox.flush(krediUser.uid);
+   comptivaApplyFinancialOutboxConfirmations(replay.confirmed);
    if(!replay.blocked&&outbox.count(krediUser.uid)===0){
     krediStatus('Opération financière confirmée par le serveur TEST · registre et stock mis à jour.');
     krediQueueCloudSave();
@@ -1458,11 +1459,28 @@ async function comptivaWorkerRequest(path,{method='GET',body}={}){
  return result;
 }
 
+function comptivaApplyFinancialOutboxConfirmations(confirmations){
+ if(!Array.isArray(confirmations)||!db||typeof db!=='object')return;
+ let changed=false;
+ for(const confirmation of confirmations){
+  if(!confirmation||typeof confirmation.operationId!=='string')continue;
+  const saleReturn=(db.saleReturns||[]).find(item=>item&&item.id===confirmation.operationId);
+  if(saleReturn){
+   if(Number.isSafeInteger(confirmation.amount)&&confirmation.amount>0)saleReturn.amount=confirmation.amount;
+   if(confirmation.stockRestoredAt===null||typeof confirmation.stockRestoredAt==='string')saleReturn.stockRestoredAt=confirmation.stockRestoredAt;
+   changed=true;continue;
+  }
+  const supplierReturn=(db.supplierReturns||[]).find(item=>item&&item.id===confirmation.operationId);
+  if(supplierReturn&&Number.isSafeInteger(confirmation.amount)&&confirmation.amount>0){supplierReturn.amount=confirmation.amount;changed=true}
+ }
+ if(changed){try{localStorage.setItem(STORE,JSON.stringify(db))}catch(error){console.error('[COMPTIVA] Impossible de sauvegarder les confirmations serveur dans le stockage local.',error)}}
+}
 async function comptivaFlushFinancialOutbox(uid){
  if(!uid||!comptivaIsTestPreview()||!window.comptivaFinancialOutboxReady)return {sent:0,remaining:0,blocked:false,reason:null};
  const outbox=await window.comptivaFinancialOutboxReady;
  if(outbox.count(uid)===0)return {sent:0,remaining:0,blocked:false,reason:null};
  const result=await outbox.flush(uid);
+ comptivaApplyFinancialOutboxConfirmations(result.confirmed);
  if(outbox.count(uid)===0){
   if(krediUser&&krediUser.uid===uid)krediQueueCloudSave();
  }else if(krediUser&&krediUser.uid===uid){
