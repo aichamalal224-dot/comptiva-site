@@ -39,7 +39,9 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.match(html, /kind==='sale'&&window\.comptivaOwnerStoreMode/);
     assert.match(html, /window\.comptivaSellerStoreMode\|\|window\.comptivaOwnerStoreMode/);
     assert.match(html, /id="multiStoreOwnerSalesStore"/);
-    assert.match(app, /callComptivaTaskFunction\('recordStoreSale'/);
+    assert.equal((app.match(/callComptivaBusinessEndpoint\('\/api\/sales\/record'/g) || []).length, 2,
+      'les ventes patron et vendeur doivent utiliser le Worker sécurisé');
+    assert.match(app, /currency:'GNF'/, 'aucune vente FCFA ne doit être activée avant le catalogue multi-devise');
     assert.match(app, /callComptivaTaskFunction\('getStoreSaleCatalog'/);
     assert.match(app, /window\.comptivaOwnerStoreMode=!!organization/);
     assert.match(html, /id="multiStoreSupplierOrders"/);
@@ -197,8 +199,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await Promise.all([
       store.collection('sales').doc(payload.saleId).delete(),
       store.collection('debts').doc(first.data.debtId).delete(),
-      store.collection('clients').doc(storedSale.clientId).delete(),
-      store.collection('products').doc('sale-product').delete(),
+      store.collection('clients').doc(storedSale.clientId).delete(),      store.collection('products').doc('sale-product').delete(),
       adminDb.doc('organizations/'+orgId+'/stockMovements/sale_'+payload.saleId).delete(),
       adminDb.doc('organizations/'+orgId+'/saleIdempotency/'+payload.idempotencyKey).delete()
     ]);
@@ -397,8 +398,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       callable('setMerchantMultiStoreEntitlement')({ merchantUid: ownerUid, enabled: true }),
       error => error.code === 'functions/permission-denied'
     );
-    await login(creatorUid);
-    const change = callable('setMerchantMultiStoreEntitlement');
+    await login(creatorUid);    const change = callable('setMerchantMultiStoreEntitlement');
     await assert.rejects(
       change({ merchantUid: ownerUid, enabled: 'true' }),
       error => error.code === 'functions/invalid-argument'
@@ -597,8 +597,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     const org = adminDb.collection('organizations').doc(orgId);
     await org.collection('stores').doc('store-a').collection('products').doc('catalog-product').set({
       organizationId: orgId, storeId: 'store-a', productId: 'catalog-product',
-      name: 'Riz 5 kg', sku: 'RIZ-05', quantity: 12, purchasePrice: 9000, grossProfit: 3000
-    });
+      name: 'Riz 5 kg', sku: 'RIZ-05', quantity: 12, purchasePrice: 9000, grossProfit: 3000    });
     await login(ownerUid);
     const list = callable('getStoreTransferProducts');
     const result = await list({ orgId, storeId: 'store-a' });
@@ -797,8 +796,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await org.collection('stores').doc('store-a').collection('products').doc('seller-cross-store-product').set({
       organizationId: orgId, storeId: 'store-a', productId: 'seller-cross-store-product',
       name: 'Riz', quantity: 6
-    });
-    await login(ownerUid);
+    });    await login(ownerUid);
     await callable('createStockTransfer')({
       orgId, fromStoreId: 'store-a', transferId: 'seller-cross-store-transfer',
       idempotencyKey: 'seller-cross-store-transfer-key',
@@ -997,8 +995,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await login(sellerAUid);
     await assert.rejects(createStore({ orgId, name: 'Magasin vendeur' }),
       error => error.code === 'functions/permission-denied');
-    assert.equal((await stores.where('status', '==', 'active').get()).size, 5);
-  });
+    assert.equal((await stores.where('status', '==', 'active').get()).size, 5);  });
 
   it('blocks task operations when the owner subscription is expired', async () => {
     await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
@@ -1197,8 +1194,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.deepEqual(validPreview.data.blockers, []);
     assert.equal(validPreview.data.writable, false);
     for (const table of ['clients', 'sales', 'debts', 'payments', 'purchases', 'expenses', 'products']) {
-      assert.equal(validPreview.data.tables[table].count, table === 'sales' ? 2 : 1, table);
-      assert.equal(validPreview.data.tables[table].invalidRows, 0, table);
+      assert.equal(validPreview.data.tables[table].count, table === 'sales' ? 2 : 1, table);      assert.equal(validPreview.data.tables[table].invalidRows, 0, table);
       assert.equal(validPreview.data.tables[table].collisions, 0, table);
     }
     assert.equal((await legacyRef.get()).data().db.sales.length, 2);
@@ -1397,8 +1393,7 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     await assert.rejects(
       migrate({ orgId, storeId: 'migration-store' }),
       error => error.code === 'functions/invalid-argument'
-    );
-    const first = await migrate({ orgId, storeId: 'migration-store', confirm: true });
+    );    const first = await migrate({ orgId, storeId: 'migration-store', confirm: true });
     assert.equal(first.data.status, 'in_progress');
     assert.equal(first.data.migrated, 200);
     assert.equal(first.data.remaining, 6);
@@ -1597,7 +1592,6 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     let order = (await adminDb.doc('organizations/'+orgId+'/orders/'+orderPayload.orderId).get()).data();
     assert.equal(order.lines[0].receivedQuantity,2);
     assert.equal(order.status,'partially_received');
-
     // Si la réponse réseau initiale est perdue, rejouer exactement la même
     // réception doit confirmer l'opération existante sans ajouter une seconde fois le stock.
     const replayReceipt = await callable('receiveSupplierOrder')({
