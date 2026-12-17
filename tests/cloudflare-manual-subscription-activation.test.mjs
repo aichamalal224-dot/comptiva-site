@@ -91,6 +91,8 @@ test("Creator manual activation records the selected FCFA tariff from the mercha
   const audit = writes.find(x => x.path === "creatorAuditLog/audit-1");
   assert.equal(audit.fields.paymentAmount.integerValue, "5200");
   assert.equal(audit.fields.paymentCurrency.stringValue, "XOF");
+  const notification = writes.find(x => x.path === "userNotifications/merchant-1/items/subscription_activated_audit-1");
+  assert.match(notification.fields.message.stringValue, /5\s?200 FCFA/);
 });
 
 test("rejects non-Creator identity and incomplete verification note", async () => {
