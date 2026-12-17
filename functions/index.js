@@ -663,18 +663,21 @@ exports.recordSupplierReturn = onCall({ region: REGION }, async function(request
   const purchaseRef = actor.storeRef.collection('purchases').doc(purchaseId);
   const returnRef = actor.storeRef.collection('supplierReturns').doc(returnId);
   const idemRef = actor.orgRef.collection('supplierReturnIdempotency').doc(idempotencyKey);
+  const returnHistoryQuery = actor.storeRef.collection('supplierReturns').where('purchaseId', '==', purchaseId);
   let response = null;
   await db.runTransaction(async tx => {
-    const [purchaseSnap, returnSnap, idemSnap] = await Promise.all([
-      tx.get(purchaseRef), tx.get(returnRef), tx.get(idemRef)
+    const [purchaseSnap, returnSnap, idemSnap, returnHistorySnap] = await Promise.all([
+      tx.get(purchaseRef), tx.get(returnRef), tx.get(idemRef), tx.get(returnHistoryQuery)
     ]);
     if (!purchaseSnap.exists) fail('not-found', 'Pièce d’achat fournisseur introuvable.');
     const purchase = purchaseSnap.data() || {};
     if (purchase.organizationId !== orgId || purchase.storeId !== storeId ||
         purchase.id !== purchaseId || !safeId(purchase.productId) ||
         !nonNegativeQty(purchase.quantity) || purchase.quantity <= 0 ||
-        !positiveInt(purchase.unitPrice) || !positiveInt(purchase.amount)) {
-      fail('failed-precondition', 'Pièce d’achat incohérente : retour refusé.');
+        !positiveInt(purchase.unitPrice) || !positiveInt(purchase.amount) ||
+        purchase.amount !== Math.round(purchase.quantity * purchase.unitPrice) ||
+        (purchase.currency !== undefined && !['GNF', 'XOF'].includes(purchase.currency))) {
+      fail('failed-precondition', 'Pièce d’achat incohérente : quantité, devise ou montant total non concordant.');
     }
     const actualProductRef = actor.storeRef.collection('products').doc(purchase.productId);
     const movementRef = actor.orgRef.collection('stockMovements').doc('supplier_return_' + returnId);
@@ -709,16 +712,39 @@ exports.recordSupplierReturn = onCall({ region: REGION }, async function(request
       fail('failed-precondition', 'Fiche produit ou stock invalide.');
     }
     const alreadyReturned = purchase.returnedQuantity === undefined ? 0 : purchase.returnedQuantity;
+    const recordedReturnedAmount = purchase.returnedAmount === undefined ? 0 : purchase.returnedAmount;
+    let historyQty = 0, historyAmount = 0;
+    const seenReturnIds = new Set();
+    for (const returnDoc of returnHistorySnap.docs) {
+      const row = returnDoc.data() || {};
+      if (row.id !== returnDoc.id || row.organizationId !== orgId || row.storeId !== storeId ||
+          row.purchaseId !== purchaseId || row.productId !== purchase.productId ||
+          !nonNegativeQty(row.quantity) || row.quantity <= 0 || !positiveInt(row.refundAmount) ||
+          row.refundAmount !== Math.round(row.quantity * purchase.unitPrice) ||
+          row.currency !== (purchase.currency || 'GNF') || seenReturnIds.has(row.id)) {
+        fail('failed-precondition', 'Historique des retours fournisseur incohérent : vérification nécessaire.');
+      }
+      seenReturnIds.add(row.id);
+      historyQty += quantity(row.quantity);
+      historyAmount += row.refundAmount;
+      if (!Number.isSafeInteger(historyQty) || !Number.isSafeInteger(historyAmount)) {
+        fail('failed-precondition', 'Cumul des retours fournisseur invalide.');
+      }
+    }
     if (!nonNegativeQty(alreadyReturned) || alreadyReturned > purchase.quantity ||
-        quantity(alreadyReturned) + quantity(returnQty) > quantity(purchase.quantity)) {
-      fail('failed-precondition', 'Le retour dépasse la quantité réellement reçue encore disponible au retour.');
+        !Number.isSafeInteger(recordedReturnedAmount) || recordedReturnedAmount < 0 ||
+        historyQty !== quantity(alreadyReturned) || historyAmount !== recordedReturnedAmount ||
+        historyQty > quantity(purchase.quantity) ||
+        historyAmount > purchase.amount ||
+        historyQty + quantity(returnQty) > quantity(purchase.quantity)) {
+      fail('failed-precondition', 'Le cumul des retours ne correspond pas aux pièces justificatives ou dépasse la quantité reçue.');
     }
     if (quantity(product.quantity) < quantity(returnQty)) {
       fail('failed-precondition', 'Stock insuffisant : les articles retournés ne sont plus disponibles.');
     }
     const refundAmount = Math.round(returnQty * purchase.unitPrice);
-    if (!positiveInt(refundAmount) || refundAmount > purchase.amount) {
-      fail('failed-precondition', 'Montant de remboursement fournisseur invalide.');
+    if (!positiveInt(refundAmount) || historyAmount + refundAmount > purchase.amount) {
+      fail('failed-precondition', 'Le remboursement cumulé dépasserait le montant réellement payé au fournisseur.');
     }
     const nextReturned = fromUnits(quantity(alreadyReturned) + quantity(returnQty));
     tx.update(actualProductRef, { quantity: fromUnits(quantity(product.quantity) - quantity(returnQty)),
