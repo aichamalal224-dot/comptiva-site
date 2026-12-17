@@ -139,6 +139,12 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
           status: "pending_manual_verification", paymentConfirmed: false }, 200);
       }
       transaction = await beginTransaction(env);
+      const dedupeDocument = await getDocument(env, dedupePath, transaction);
+      const dedupe = dedupeDocument && dedupeDocument.fields ? decodeFields(dedupeDocument.fields) : null;
+      if (dedupe && typeof dedupe.requestId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(dedupe.requestId)) {
+        return json({ ok: true, requestId: dedupe.requestId, duplicate: true,
+          status: "pending_manual_verification", paymentConfirmed: false }, 200);
+      }
       const lockDocument = await getDocument(env, billingLockPath, transaction);
       if (lockDocument) return json({ error: "Une demande d'abonnement est déjà en attente de vérification. Le Créateur doit la traiter avant tout changement de devise." }, 409);
       const subscriptionDocument = await getDocument(env, subscriptionPath, transaction);
