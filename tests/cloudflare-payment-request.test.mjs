@@ -237,3 +237,25 @@ test("an existing merchant billing lock blocks a second request transactionally"
   assert.equal(response.status, 409);
   assert.equal(commits, 0);
 });
+
+test("a concurrent retry resolves from the transaction-scoped idempotency record", async () => {
+  let commits = 0;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    readDocument: async () => null,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    getDocument: async (_env, path) => path.includes("/references/")
+      ? { fields: { requestId: { stringValue: "existing-request-2" } } }
+      : null,
+    beginTransaction: async () => "tx-dedupe",
+    commitTransaction: async () => { commits++; },
+    rollbackTransaction: async () => {},
+    sha256: async () => "8".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Boutique", reference: "REF-RACE", method: "Orange Money"
+  }), configuredEnv);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).requestId, "existing-request-2");
+  assert.equal(commits, 0);
+});
