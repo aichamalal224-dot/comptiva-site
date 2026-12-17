@@ -123,3 +123,54 @@ test("rend une annulation déjà validée idempotente sans restaurer le stock un
  assert.deepEqual(await response.json(),{ok:true,operationId,alreadyApplied:true,cancelledAt:"2026-12-17T12:00:00.000Z",stockRestored:true});
  assert.equal(h.writes,null);
 });
+
+
+test("retour client partiel: restaure le stock et crée un avoir client atomiquement",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=1.25;
+ db.sales.push({id:"sale-return-1",product:"Riz",stockProductId:"product-1",quantity:2,unitPrice:7000,total:14000,date:"2026-12-17",saleType:"paid",clientId:"client-1",paidAmount:14000,creditAmount:0});
+ const record={id:"return-client-1",saleId:"sale-return-1",quantity:0.5,date:"2026-12-17",reason:"Produit non conforme",restock:true,settlement:"Avoir client"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"saleReturn",record}),env);
+ assert.equal(response.status,201);
+ const result=await response.json();assert.equal(result.amount,3500);assert.equal(result.stockRestored,true);
+ assert.equal(h.writes.length,2);
+ const updated=h.writes[0].fields.db.mapValue.fields;
+ assert.equal(updated.products.arrayValue.values[0].mapValue.fields.quantity.doubleValue,1.75);
+ assert.equal(updated.saleReturns.arrayValue.values[0].mapValue.fields.amount.integerValue,"3500");
+ assert.equal(updated.customerCredits.arrayValue.values[0].mapValue.fields.amount.integerValue,"3500");
+});
+
+test("retour client refuse une quantité supérieure au solde retournable sans écriture",async()=>{
+ const db=baseDb();
+ db.sales.push({id:"sale-return-2",product:"Riz",stockProductId:"product-1",quantity:1,unitPrice:7000,total:7000,date:"2026-12-17",saleType:"paid",clientId:"client-1",paidAmount:7000,creditAmount:0});
+ const record={id:"return-client-2",saleId:"sale-return-2",quantity:1.5,date:"2026-12-17",reason:"Test",restock:true,settlement:"Espèces"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"saleReturn",record}),env);
+ assert.equal(response.status,409);assert.equal(h.writes,null);
+});
+
+test("retour fournisseur: réduit le stock et conserve le montant calculé",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=5;
+ db.purchases.push({id:"purchase-return-1",item:"Riz",supplier:"Fournisseur",productId:"product-1",quantity:4,amount:20000,date:"2026-12-17"});
+ const record={id:"return-supplier-1",purchaseId:"purchase-return-1",quantity:1.5,date:"2026-12-17",reason:"Sacs endommagés",settlement:"Avoir fournisseur"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"supplierReturn",record}),env);
+ assert.equal(response.status,201);
+ const result=await response.json();assert.equal(result.amount,7500);assert.equal(result.stockReduced,true);
+ assert.equal(h.writes.length,2);
+ const updated=h.writes[0].fields.db.mapValue.fields;
+ assert.equal(updated.products.arrayValue.values[0].mapValue.fields.quantity.integerValue,"350");
+ assert.equal(updated.supplierReturns.arrayValue.values[0].mapValue.fields.amount.integerValue,"7500");
+});
+
+test("retour fournisseur refuse de dépasser le stock disponible",async()=>{
+ const db=baseDb();
+ db.products[0].quantity=0.5;
+ db.purchases.push({id:"purchase-return-2",item:"Riz",supplier:"Fournisseur",productId:"product-1",quantity:4,amount:20000,date:"2026-12-17"});
+ const record={id:"return-supplier-2",purchaseId:"purchase-return-2",quantity:1,date:"2026-12-17",reason:"Défectueux",settlement:"Remboursement fournisseur"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"supplierReturn",record}),env);
+ assert.equal(response.status,409);assert.equal(h.writes,null);
+});
