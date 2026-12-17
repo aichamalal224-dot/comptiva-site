@@ -99,9 +99,10 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
 
       if (decision === "confirm_manual") {
         const merchantUid = current.merchantUid;
-        if (!safeId(merchantUid) || current.amount !== 75000 || current.currency !== "GNF" ||
+        const expectedAmount = current.currency === "XOF" ? 5000 : current.currency === "GNF" ? 75000 : null;
+        if (!safeId(merchantUid) || expectedAmount === null || current.amount !== expectedAmount ||
             !["Orange Money", "MTN MoMo"].includes(current.method)) {
-          return json({ error: "Seuls les paiements Orange Money ou MTN MoMo de 75 000 GNF peuvent être activés." }, 409);
+          return json({ error: "La devise ou le montant de cette demande ne correspond pas au tarif COMPTIVA." }, 409);
         }
         const directoryDocument = await getDocument(env, "merchantDirectory/" + merchantUid, transaction);
         const directory = fields(directoryDocument);
@@ -126,6 +127,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
           lastPaymentReference: stringValue(current.reference || ""),
           lastPaymentAmount: integerValue(current.amount),
           lastPaymentCurrency: stringValue(current.currency),
+          billingCurrency: stringValue(current.currency),
           lastPaymentConfirmedBy: stringValue(principal.uid)
         };
         if (subscriptionDocument) {
@@ -200,7 +202,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
       const merchantUidForNotice = current.merchantUid;
       if (safeId(merchantUidForNotice)) {
         const notice = decision === "confirm_manual"
-          ? { event: "payment_verified", title: "Paiement vérifié", message: "Votre paiement a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours." }
+          ? { event: "payment_verified", title: "Paiement vérifié", message: "Votre paiement de " + current.amount.toLocaleString("fr-FR") + " " + (current.currency === "XOF" ? "FCFA" : "GNF") + " a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours." }
           : decision === "reject"
             ? { event: "payment_rejected", title: "Demande de paiement refusée", message: "Votre demande de paiement a été refusée après vérification. Consultez le motif dans votre espace COMPTIVA." }
             : { event: "payment_review_pending", title: "Vérification complémentaire", message: "Votre demande nécessite une vérification complémentaire. Votre abonnement n’est pas activé pour le moment." };
