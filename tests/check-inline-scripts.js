@@ -240,6 +240,29 @@ debtLedgerContext.db.payments = [
 if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
   throw new Error('Duplicate repayment IDs must invalidate the ledger.');
 }
+ledgerDebt.date = '2026-01-01';
+ledgerDebt.currency = 'GNF';
+debtLedgerContext.db.payments = [
+  { id: 'PAY-XOF', debtId: 'D-LEDGER', amount: 300, date: '2026-01-02', method: 'Espèces', currency: 'XOF' }
+];
+if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
+  throw new Error('A repayment in XOF must not be applied to a GNF debt.');
+}
+ledgerDebt.currency = 'XOF';
+if (!debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
+  throw new Error('A repayment in the same XOF currency as the debt must remain valid.');
+}
+ledgerDebt.currency = 'XAF';
+debtLedgerContext.db.payments[0].currency = 'XAF';
+if (debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
+  throw new Error('Unsupported XAF debt and repayment currencies must fail closed.');
+}
+delete ledgerDebt.currency;
+delete debtLedgerContext.db.payments[0].currency;
+if (!debtLedgerContext.checkDebtLedger(ledgerDebt).valid) {
+  throw new Error('Legacy debt and repayment records without currency must default to GNF.');
+}
+
 
 
 

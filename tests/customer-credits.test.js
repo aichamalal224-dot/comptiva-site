@@ -12,7 +12,8 @@ function section(start, end) {
   assert.notEqual(to, -1, 'Missing end declaration: ' + end);
   return html.slice(from, to);
 }
-const helpers = section('function customerCreditBalance(', 'function openCreditApplicationFor(');
+const currencyHelpers = "function localAmountsByCurrency(records,amountForRecord){if(!Array.isArray(records)||typeof amountForRecord!=='function')return null;const totals=emptyCurrencyTotals();for(const record of records){const currency=localRecordCurrency(record),amount=amountForRecord(record);if(!currency||!Number.isSafeInteger(amount)||amount<0)return null;totals[currency]+=amount;if(!Number.isSafeInteger(totals[currency]))return null}return totals}\nfunction emptyCurrencyTotals(){return{GNF:0,XOF:0}}\nfunction localRecordCurrency(record){if(!record||typeof record!=='object'||Array.isArray(record))return null;const value=record.currency===undefined||record.currency===null||record.currency===''?'GNF':String(record.currency).trim().toUpperCase();return value==='GNF'||value==='XOF'?value:null}";
+const helpers = currencyHelpers + '\n' + section('function customerCreditBalance(', 'function openCreditApplicationFor(');
 describe('COMPTIVA customer credit ledger', function () {
   it('calculates remaining credit after partial and multiple uses', function () {
     const context = vm.createContext({ db: { customerCredits: [
@@ -24,6 +25,16 @@ describe('COMPTIVA customer credit ledger', function () {
     ] } });
     vm.runInContext(helpers + ';globalThis.result={one:customerCreditBalance("credit-1"),total:clientCreditBalance("client-1"),other:clientCreditBalance("client-2")}', context);
     assert.deepEqual(JSON.parse(JSON.stringify(context.result)), { one: 60000, total: 80000, other: 50000 });
+  });
+
+  it('rejects customer credit use records recorded in a different currency', function () {
+    const context = vm.createContext({ db: { customerCredits: [
+      { id: 'credit-gnf', clientId: 'client-1', type: 'issued', amount: 100000, currency: 'GNF' },
+      { id: 'use-xof', clientId: 'client-1', type: 'applied', sourceCreditId: 'credit-gnf', amount: 1000, currency: 'XOF' }
+    ] } });
+    vm.runInContext(helpers + ';globalThis.result={remaining:customerCreditBalance("credit-gnf"),totals:clientCreditTotals("client-1")}', context);
+    assert.equal(Number.isNaN(context.result.remaining), true);
+    assert.equal(context.result.totals, null);
   });
 
   it('records only the debt balance as paid and issues the exact surplus as a client credit', function () {

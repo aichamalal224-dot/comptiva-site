@@ -50,10 +50,24 @@ test("sale catalog returns only valid products belonging to the authorized store
   assert.equal(requestedPath, "organizations/org-1/stores/store-1/products");
   assert.equal(requestedLimit, 100);
   assert.deepEqual(result, {
-    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, salePrice: 5000 }],
+    products: [{ productId: "prod-1", name: "Riz", sku: "RZ", quantity: 12.5, currency: "GNF", salePrice: 5000, salePrices: null }],
     truncated: false,
   nextPageToken: null
   });
+});
+
+test("sale catalog returns explicit multi-currency product prices and filters invalid price entries", async () => {
+  const query = async () => [
+    doc("multi-price", {
+      organizationId: orgId, storeId, name: "Produit mixte", quantity: 4,
+      salePrices: { GNF: 45000, XOF: 2800, XAF: 900, EUR: 4, BAD: 0 }
+    })
+  ];
+  const result = await getStoreSaleCatalogReadOnly(env, { orgId, storeId }, query);
+  assert.deepEqual(result.products, [{
+    productId: "multi-price", name: "Produit mixte", sku: "", quantity: 4,
+    currency: "GNF", salePrice: 45000, salePrices: { GNF: 45000, XOF: 2800 }
+  }]);
 });
 
 test("sale catalog explicitly signals when the 100-document query cap may hide more products", async () => {

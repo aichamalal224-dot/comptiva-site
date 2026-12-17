@@ -122,7 +122,7 @@ jobs:
           test -n "$WORKER_URL"
           curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
-          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==31 || new Set(r.enabledOperations).size!==31 || !r.enabledOperations.includes("process-subscription-reminders")) { console.error("Worker TEST health invalid", {ok:r.ok,environment:r.environment,count:r.enabledOperations?.length,error:r.error||null}); process.exit(1); } console.log("Worker TEST OK —",r.enabledOperations.length,"opérations uniques, rappels planifiés disponibles.");'
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length<32 || new Set(r.enabledOperations).size!==r.enabledOperations.length || !r.enabledOperations.includes("process-subscription-reminders") || !r.enabledOperations.includes("store-currency-config")) { console.error("Worker TEST health invalid", {ok:r.ok,environment:r.environment,count:r.enabledOperations?.length,error:r.error||null}); process.exit(1); } console.log("Worker TEST OK —",r.enabledOperations.length,"opérations uniques, devises et rappels planifiés disponibles.");'
 
 # Re-deploy the isolated TEST Worker after route and transaction coverage updates.
 

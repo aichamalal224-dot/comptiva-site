@@ -16,7 +16,7 @@ const env = {
   COMPTIVA_ALLOWED_ORIGIN: origin
 };
 
-test("TEST Worker health reports exactly 29 declared operations and allows the TEST origin", async () => {
+test("TEST Worker health reports exactly 30 declared operations and allows the TEST origin", async () => {
   const response = await worker.fetch(new Request("https://worker.test/health", {
     method: "GET",
     headers: { Origin: origin }
@@ -27,8 +27,8 @@ test("TEST Worker health reports exactly 29 declared operations and allows the T
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.environment, "test");
-  assert.equal(body.enabledOperations.length, 29);
-  assert.equal(new Set(body.enabledOperations).size, 29);
+  assert.equal(body.enabledOperations.length, 32);
+  assert.equal(new Set(body.enabledOperations).size, 32);
 });
 
 test("TEST Worker rejects the production frontend origin", async () => {

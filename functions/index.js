@@ -7,6 +7,7 @@ const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestor
 const { buildSubscriptionReminderEvents, subscriptionNotificationPath } = require('./subscription-reminders');
 const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
 const { isPaymentProviderConfigured } = require('./payment-provider-config');
+const { STORE_CURRENCY_MODES, normalizeCurrency, normalizeStoreCurrencyConfig, getProductPrice, listProductSalePrices, listProductPurchasePrices } = require('./currency');
 
 initializeApp();
 const db = getFirestore();
@@ -16,6 +17,7 @@ const snapshotVersion = snapshot => snapshot.updateTime.seconds + ':' + snapshot
 const fail = (code, message) => { throw new HttpsError(code, message); };
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+const resolveCurrency = value => value === undefined || value === null || value === '' ? 'GNF' : normalizeCurrency(value);
 
 const crypto = require('crypto');
 
@@ -410,7 +412,7 @@ async function actorFor(orgId, storeId, action) {
   if (!storeSnap.exists || storeSnap.data().status !== 'active') {
     fail('not-found', 'Magasin introuvable ou inactif.');
   }
-  if (uid === org.ownerUid) return { uid, org, orgRef, storeRef, role:'owner' };
+  if (uid === org.ownerUid) return { uid, org, orgRef, storeRef, store:storeSnap.data() || {}, role:'owner' };
   const memberRef = orgRef.collection('members').doc(uid);
   const memberSnap = await memberRef.get();
   if (!memberSnap.exists) fail('permission-denied', 'Adhésion introuvable.');
@@ -424,7 +426,7 @@ async function actorFor(orgId, storeId, action) {
   // une adhésion ancienne/incomplète ne doit jamais recevoir des droits implicites.
   const permissions = Array.isArray(member.permissions) ? member.permissions : [];
   if (!permissions.includes(action)) fail('permission-denied', 'Permission insuffisante.');
-  return { uid, org, orgRef, storeRef, role:'seller', member };
+  return { uid, org, orgRef, storeRef, store:storeSnap.data() || {}, role:'seller', member };
 }
 
 function quantity(value) {
@@ -478,15 +480,77 @@ exports.getStoreTransferProducts = onCall({ region: REGION }, async function(req
   const { orgId, storeId } = request.data || {};
   const actor = await actorFor.call(request, orgId, storeId, 'transfers:create');
   if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut consulter le catalogue pour préparer un transfert.');
+  const currencyConfig = normalizeStoreCurrencyConfig(actor.store);
+  if (!currencyConfig.valid) fail('failed-precondition', 'Configuration des devises du magasin invalide.');
   const snapshot = await actor.storeRef.collection('products').limit(200).get();
   const products = snapshot.docs.map(doc => {
     const p = doc.data();
     if (p.organizationId !== orgId || p.storeId !== storeId ||
         (p.productId && p.productId !== doc.id) || !nonNegativeQty(p.quantity)) return null;
+    const purchasePrices = listProductPurchasePrices(p);
+    const salePrices = listProductSalePrices(p);
     return { productId: doc.id, name: typeof p.name === 'string' ? p.name : doc.id,
-      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity };
+      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity, purchasePrices, salePrices };
   }).filter(Boolean);
-  return { products, truncated: snapshot.size === 200 };
+  return { products, truncated: snapshot.size === 200,
+    currencyMode:currencyConfig.mode,primaryCurrency:currencyConfig.primaryCurrency,
+    acceptedCurrencies:currencyConfig.acceptedCurrencies };
+});
+
+exports.updateStoreProductPrices = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, productId, idempotencyKey, salePrices, purchasePrices } = request.data || {};
+  const normalizePriceMap = value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid-argument','Grille de prix invalide.');
+    const result = {};
+    for (const [code, amount] of Object.entries(value)) {
+      if (!['GNF','XOF'].includes(code) || !Number.isSafeInteger(amount) || amount <= 0)
+        fail('invalid-argument','Chaque prix doit être un entier positif en GNF ou XOF.');
+      result[code] = amount;
+    }
+    return result;
+  };
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(productId) || !safeId(idempotencyKey))
+    fail('invalid-argument','Référence produit invalide.');
+  const normalizedSalePrices = normalizePriceMap(salePrices);
+  const normalizedPurchasePrices = purchasePrices === undefined ? {} : normalizePriceMap(purchasePrices);
+  if (!Object.keys(normalizedSalePrices).length) fail('invalid-argument','Au moins un prix de vente doit être configuré.');
+  const actor = await actorFor.call(request, orgId, storeId, 'products:write');
+  if (actor.role !== 'owner') fail('permission-denied','Seul le patron peut modifier les prix des produits.');
+  const productRef = actor.storeRef.collection('products').doc(productId);
+  const idemRef = actor.orgRef.collection('storeProductPriceIdempotency').doc(idempotencyKey);
+  const auditRef = actor.orgRef.collection('storeProductPriceAudit').doc();
+  const signature = JSON.stringify({orgId,storeId,productId,salePrices:normalizedSalePrices,purchasePrices:normalizedPurchasePrices});
+  let alreadyApplied = false;
+  await db.runTransaction(async tx => {
+    const [productSnap,idemSnap] = await Promise.all([tx.get(productRef),tx.get(idemRef)]);
+    if (!productSnap.exists) fail('not-found','Produit introuvable dans ce magasin.');
+    if (idemSnap.exists) {
+      if (idemSnap.data().signature === signature) { alreadyApplied = true; return; }
+      fail('already-exists','Cette clé de modification a déjà servi pour d’autres prix.');
+    }
+    const product = productSnap.data() || {};
+    if (product.organizationId !== orgId || product.storeId !== storeId ||
+        (product.productId && product.productId !== productId) || !nonNegativeQty(product.quantity))
+      fail('permission-denied','Fiche produit hors de ce magasin.');
+    const previousSalePrices = listProductSalePrices(product);
+    const previousPurchasePrices = listProductPurchasePrices(product);
+    tx.update(productRef,{
+      salePrices:normalizedSalePrices,
+      purchasePrices:normalizedPurchasePrices,
+      salePrice:normalizedSalePrices.GNF || 0,
+      purchasePrice:normalizedPurchasePrices.GNF || 0,
+      updatedAt:FieldValue.serverTimestamp(),
+      priceUpdatedBy:actor.uid
+    });
+    tx.create(idemRef,{signature,productId,storeId,createdBy:actor.uid,createdAt:FieldValue.serverTimestamp()});
+    tx.create(auditRef,{
+      action:'store_product_prices_updated',organizationId:orgId,storeId,productId,
+      previousSalePrices,previousPurchasePrices,
+      newSalePrices:normalizedSalePrices,newPurchasePrices:normalizedPurchasePrices,
+      actorUid:actor.uid,createdAt:FieldValue.serverTimestamp()
+    });
+  });
+  return {ok:true,productId,salePrices:normalizedSalePrices,purchasePrices:normalizedPurchasePrices,alreadyApplied};
 });
 
 
@@ -514,12 +578,13 @@ exports.getStoreIncomingTransfers = onCall({ region: REGION }, async function(re
 // Commandes fournisseurs : documents dédiés, journal append-only et réception transactionnelle.
 // Le fournisseur est externe : seul le patron consigne sa réponse (aucun faux compte fournisseur).
 exports.createSupplierOrder = onCall({ region: REGION }, async function(request) {
-  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines } = request.data || {};
+  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines, currency:requestedCurrency } = request.data || {};
   if (!safeId(orgId) || !safeId(storeId) || !safeId(orderId) || !safeId(idempotencyKey) ||
       typeof supplierName !== 'string' || !supplierName.trim() || supplierName.trim().length > 120 ||
       typeof supplierPhone !== 'string' || supplierPhone.length > 30 ||
       typeof notes !== 'string' || notes.length > 1000 ||
-      !Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
+      !Array.isArray(lines) || lines.length < 1 || lines.length > 50 ||
+      (requestedCurrency !== undefined && !normalizeCurrency(requestedCurrency))) {
     fail('invalid-argument', 'Informations de commande fournisseur invalides.');
   }
   const normalized = [];
@@ -534,6 +599,10 @@ exports.createSupplierOrder = onCall({ region: REGION }, async function(request)
   }
   const actor = await actorFor.call(request, orgId, storeId, 'purchases:create');
   if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut créer une commande fournisseur.');
+  const currencyConfig = normalizeStoreCurrencyConfig(actor.store);
+  if (!currencyConfig.valid) fail('failed-precondition', 'Configuration des devises du magasin invalide.');
+  const currency = requestedCurrency === undefined ? currencyConfig.primaryCurrency : normalizeCurrency(requestedCurrency);
+  if (!currencyConfig.acceptedCurrencies.includes(currency)) fail('failed-precondition', 'Cette devise n’est pas autorisée pour ce magasin.');
   const orderRef = actor.orgRef.collection('orders').doc(orderId);
   const idemRef = actor.orgRef.collection('supplierOrderIdempotency').doc(idempotencyKey);
   const productRefs = normalized.map(line => actor.storeRef.collection('products').doc(line.productId));
@@ -555,11 +624,11 @@ exports.createSupplierOrder = onCall({ region: REGION }, async function(request)
     });
     tx.create(orderRef, {
       id: orderId, workflowType: 'supplier_order', organizationId: orgId, storeId,
-      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(),
+      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(), currency,
       lines: safeLines, status: 'submitted', createdBy: actor.uid,
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
     });
-    tx.create(idemRef, { orderId, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { orderId, currency, createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
     const eventRef = orderRef.collection('transitions').doc('created');
     tx.create(eventRef, { transitionId: 'created', fromStatus: 'draft', toStatus: 'submitted',
       updatedBy: actor.uid, reason: '', createdAt: FieldValue.serverTimestamp() });
@@ -624,6 +693,7 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
   const purchaseRefs = [...incoming.keys()].map(productId =>
     actor.storeRef.collection('purchases').doc('supplier_' + receiptId + '_' + productId));
   let resultingStatus = '';
+  let resultingCurrency = null;
   let alreadyApplied = false;
   await db.runTransaction(async tx => {
     const orderSnap = await tx.get(orderRef);
@@ -632,6 +702,10 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId)))
     ]);
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
+    const order = orderSnap.data() || {};
+    const orderCurrency = resolveCurrency(order.currency);
+    if (!orderCurrency) fail('failed-precondition', 'Devise de la commande fournisseur invalide.');
+    resultingCurrency = orderCurrency;
     if (receiptSnap.exists || idemSnap.exists) {
       const priorReceipt = receiptSnap.exists ? receiptSnap.data() : null;
       const priorIdem = idemSnap.exists ? idemSnap.data() : null;
@@ -647,14 +721,13 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
           line.quantity === requestedLines[index].quantity);
       if (receiptSnap.exists && idemSnap.exists && priorReceipt.organizationId === orgId &&
           priorReceipt.storeId === storeId && priorReceipt.orderId === orderId &&
-          priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
+          resolveCurrency(priorReceipt.currency) === orderCurrency && resolveCurrency(priorIdem.currency) === orderCurrency && priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
         resultingStatus = orderSnap.data().status;
         alreadyApplied = true;
         return;
       }
       fail('already-exists', 'Cette référence ou cette clé de réception a déjà servi pour une autre opération.');
     }
-    const order = orderSnap.data() || {};
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId ||
         !['supplier_accepted','partially_received'].includes(order.status) || !Array.isArray(order.lines)) {
       fail('failed-precondition', 'La commande doit être acceptée avant toute réception.');
@@ -696,7 +769,7 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       tx.create(purchaseRefs[i], { id: purchaseRefs[i].id, organizationId: orgId, storeId,
         item: item.line.productName || item.product.name || item.productId, supplier: order.supplierName,
         productId: item.productId, quantity: item.receivedQty, unitPrice: item.line.unitCost,
-        amount: item.amount, method, date: new Date().toISOString().slice(0,10),
+        amount: item.amount, currency:orderCurrency, method, date: new Date().toISOString().slice(0,10),
         supplierOrderId: orderId, supplierReceiptId: receiptId, createdBy: actor.uid,
         createdAt: FieldValue.serverTimestamp() });
     }
@@ -705,14 +778,14 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       updatedAt: FieldValue.serverTimestamp(), lastReceiptId: receiptId });
     tx.create(receiptRef, { id: receiptId, orderId, organizationId: orgId, storeId,
       receivedLines: [...incoming.entries()].map(([productId, quantity]) => ({ productId, quantity })),
-      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
-    tx.create(idemRef, { receiptId, orderId, createdAt: FieldValue.serverTimestamp() });
+      currency:orderCurrency,createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { receiptId, orderId, currency:orderCurrency, createdAt: FieldValue.serverTimestamp() });
     const eventRef = orderRef.collection('transitions').doc('receipt_' + receiptId);
     tx.create(eventRef, { transitionId: 'receipt_' + receiptId, fromStatus: order.status,
       toStatus: resultingStatus, reason: 'Réception fournisseur enregistrée',
       updatedBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
   });
-  return { ok: true, status: resultingStatus, receiptId, alreadyApplied };
+  return { ok: true, status: resultingStatus, receiptId, currency:resultingCurrency || null, alreadyApplied };
 });
 
 exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
@@ -723,12 +796,15 @@ exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
     const d = doc.data();
     if (d.organizationId !== orgId || d.storeId !== storeId || d.cancelledAt ||
         !safeId(d.clientId) || !positiveInt(d.amount)) return null;
+    const currency = resolveCurrency(d.currency);
+    if (!currency) return null;
     const paid = d.paidAmount === undefined ? 0 : d.paidAmount;
     const remaining = d.remaining === undefined ? d.amount - paid : d.remaining;
     if (!Number.isSafeInteger(paid) || paid < 0 || paid > d.amount ||
         !Number.isSafeInteger(remaining) || remaining !== d.amount - paid || remaining <= 0 ||
         !['unpaid', 'partial', undefined].includes(d.status)) return null;
     return { debtId: doc.id, clientId: d.clientId, amount: d.amount,
+      currency,
       paidAmount: paid, remaining, status: d.status || (paid ? 'partial' : 'unpaid') };
   }).filter(Boolean);
   return { debts, truncated: snapshot.size === 200 };
@@ -738,31 +814,81 @@ exports.getStoreOpenDebts = onCall({ region: REGION }, async function(request) {
 exports.getStoreSaleCatalog = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId } = request.data || {};
   const actor = await actorFor.call(request, orgId, storeId, 'products:read');
+  const currencyConfig = normalizeStoreCurrencyConfig(actor.store);
+  if (!currencyConfig.valid) fail('failed-precondition', 'Configuration des devises du magasin invalide. Vérification du patron nécessaire.');
   const snapshot = await actor.storeRef.collection('products').limit(200).get();
   const products = snapshot.docs.map(doc => {
     const p = doc.data() || {};
     if (p.organizationId !== orgId || p.storeId !== storeId ||
-        (p.productId && p.productId !== doc.id) ||
-        !nonNegativeQty(p.quantity) || !positiveInt(p.salePrice)) return null;
+        (p.productId && p.productId !== doc.id) || !nonNegativeQty(p.quantity)) return null;
+    const allPrices = listProductSalePrices(p);
+    const salePrices = Object.fromEntries(currencyConfig.acceptedCurrencies
+      .filter(code => Number.isSafeInteger(allPrices[code]) && allPrices[code] > 0)
+      .map(code => [code, allPrices[code]]));
+    if (!Object.keys(salePrices).length) return null;
     return { productId: doc.id, name: typeof p.name === 'string' ? p.name : doc.id,
-      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity, salePrice: p.salePrice };
+      sku: typeof p.sku === 'string' ? p.sku : '', quantity: p.quantity,
+      currency: p.currency || 'GNF', salePrice: salePrices.GNF || null, salePrices };
   }).filter(Boolean);
-  return { products, truncated: snapshot.size === 200 };
+  return { products, truncated: snapshot.size === 200,
+    currencyMode: currencyConfig.mode, primaryCurrency: currencyConfig.primaryCurrency,
+    acceptedCurrencies: currencyConfig.acceptedCurrencies };
+});
+
+exports.setStoreCurrencyConfig = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, mode, primaryCurrency } = request.data || {};
+  const acceptedCurrencies = Object.prototype.hasOwnProperty.call(STORE_CURRENCY_MODES, mode) ? STORE_CURRENCY_MODES[mode] : null;
+  if (!safeId(orgId) || !safeId(storeId) || !acceptedCurrencies ||
+      !normalizeCurrency(primaryCurrency) || !acceptedCurrencies.includes(normalizeCurrency(primaryCurrency))) {
+    fail('invalid-argument', 'Configuration de devise invalide.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'store:write');
+  if (actor.role !== 'owner') fail('permission-denied', 'Seul le patron peut modifier la devise du magasin.');
+  const storeCurrencyAuditRef = actor.orgRef.collection('storeCurrencyConfigAudit').doc();
+  await db.runTransaction(async tx => {
+    const storeSnap = await tx.get(actor.storeRef);
+    if (!storeSnap.exists || storeSnap.data().status !== 'active') fail('not-found', 'Magasin introuvable ou inactif.');
+    const current = normalizeStoreCurrencyConfig(storeSnap.data());
+    tx.update(actor.storeRef, {
+      currencyMode: mode,
+      primaryCurrency: normalizeCurrency(primaryCurrency),
+      acceptedCurrencies: [...acceptedCurrencies],
+      currencyConfigUpdatedBy: actor.uid,
+      currencyConfigUpdatedAt: FieldValue.serverTimestamp()
+    });
+    tx.create(storeCurrencyAuditRef, {
+      action: 'store_currency_config_updated',
+      organizationId: orgId, storeId,
+      previousMode: current.valid ? current.mode : 'invalid',
+      previousPrimaryCurrency: current.valid ? current.primaryCurrency : '',
+      previousAcceptedCurrencies: current.valid ? current.acceptedCurrencies : [],
+      newMode: mode, newPrimaryCurrency: normalizeCurrency(primaryCurrency),
+      newAcceptedCurrencies: [...acceptedCurrencies],
+      actorUid: actor.uid, createdAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { ok:true, storeId, mode, primaryCurrency:normalizeCurrency(primaryCurrency),
+    acceptedCurrencies:[...acceptedCurrencies] };
 });
 
 exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
   const { orgId, storeId, saleId, idempotencyKey, productId, quantity: qty,
-    method, cashAmount=0, mobileAmount=0, clientName='', clientPhone='' } = request.data || {};
+    method, cashAmount=0, mobileAmount=0, clientName='', clientPhone='', currency:requestedCurrency } = request.data || {};
   if (!safeId(saleId) || !safeId(idempotencyKey) || !safeId(productId) ||
       !nonNegativeQty(qty) || qty <= 0 ||
       !['Espèces','Orange Money','Mobile Money','Crédit client','Mixte'].includes(method) ||
       !Number.isSafeInteger(cashAmount) || cashAmount < 0 ||
       !Number.isSafeInteger(mobileAmount) || mobileAmount < 0 ||
       typeof clientName !== 'string' || clientName.trim().length > 120 ||
-      typeof clientPhone !== 'string' || clientPhone.trim().length > 30) {
+      typeof clientPhone !== 'string' || clientPhone.trim().length > 30 ||
+      (requestedCurrency !== undefined && !normalizeCurrency(requestedCurrency))) {
     fail('invalid-argument', 'Informations de vente invalides.');
   }
   const actor = await actorFor.call(request, orgId, storeId, 'sales:create');
+  const currencyConfig = normalizeStoreCurrencyConfig(actor.store);
+  if (!currencyConfig.valid) fail('failed-precondition', 'Configuration des devises du magasin invalide.');
+  const currency = requestedCurrency === undefined ? currencyConfig.primaryCurrency : normalizeCurrency(requestedCurrency);
+  if (!currencyConfig.acceptedCurrencies.includes(currency)) fail('failed-precondition', 'Cette devise n’est pas autorisée pour ce magasin.');
   const productRef = actor.storeRef.collection('products').doc(productId);
   const saleRef = actor.storeRef.collection('sales').doc(saleId);
   const debtRef = actor.storeRef.collection('debts').doc('debt_' + saleId);
@@ -776,11 +902,11 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
       tx.get(productRef), tx.get(saleRef), tx.get(debtRef), tx.get(idemRef), tx.get(movementRef)
     ]);
     const signature = JSON.stringify({orgId,storeId,saleId,productId,qtyUnits,method,cashAmount,mobileAmount,
-      clientName:clientName.trim(),clientPhone:clientPhone.trim()});
+      clientName:clientName.trim(),clientPhone:clientPhone.trim(),currency});
     if (idemSnap.exists || saleSnap.exists || movementSnap.exists) {
       const prior = idemSnap.exists ? idemSnap.data() : {};
       if (prior.signature === signature && saleSnap.exists && movementSnap.exists) {
-        response = { ok:true, saleId, total:prior.total, debtId:prior.debtId || null, alreadyApplied:true };
+        response = { ok:true, saleId, total:prior.total, currency, debtId:prior.debtId || null, alreadyApplied:true };
         return;
       }
       fail('already-exists', 'Cette vente ou sa clé d’idempotence est déjà utilisée.');
@@ -789,12 +915,13 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
     const product = productSnap.data() || {};
     if (product.organizationId !== orgId || product.storeId !== storeId ||
         (product.productId && product.productId !== productId) ||
-        !nonNegativeQty(product.quantity) || !positiveInt(product.salePrice)) {
+        !nonNegativeQty(product.quantity) || !Object.keys(listProductSalePrices(product)).length) {
       fail('failed-precondition', 'Fiche produit ou stock invalide.');
     }
     const availableUnits = quantity(product.quantity);
     if (qtyUnits > availableUnits) fail('failed-precondition', 'Stock insuffisant pour cette vente.');
-    const unitPrice = product.salePrice;
+    const unitPrice = getProductPrice(product, currency);
+    if (!positiveInt(unitPrice)) fail('failed-precondition', 'Aucun prix valide n’est configuré pour cet article dans cette devise.');
     const total = Math.round((qtyUnits / 100) * unitPrice);
     if (!positiveInt(total)) fail('failed-precondition', 'Montant total de vente invalide.');
     let paidAmount = 0;
@@ -814,7 +941,7 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
         name:clientName.trim(), phone:clientPhone.trim(), createdBy:actor.uid,
         createdAt:FieldValue.serverTimestamp() });
       tx.create(debtRef, { id:debtRef.id, organizationId:orgId, storeId, saleId,
-        clientId:clientRef.id, clientName:clientName.trim(), amount:creditAmount,
+        clientId:clientRef.id, clientName:clientName.trim(), currency, amount:creditAmount,
         paidAmount:0, remaining:creditAmount, status:'unpaid',
         description:'Crédit lié à la vente '+saleId, createdBy:actor.uid,
         createdAt:FieldValue.serverTimestamp(), updatedAt:FieldValue.serverTimestamp() });
@@ -823,7 +950,7 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
     const recordedCashAmount = method==='Mixte'?cashAmount:(method==='Espèces'?total:0);
     const recordedMobileAmount = method==='Mixte'?mobileAmount:(['Orange Money','Mobile Money'].includes(method)?total:0);
     tx.create(saleRef, { id:saleId, organizationId:orgId, storeId, productId,
-      productName:product.name || productId, quantity:qty, unitPrice, total, method,
+      productName:product.name || productId, quantity:qty, currency, unitPrice, total, method,
       saleType:creditAmount>0?'credit':'paid',
       paidAmount, creditAmount, debtId:creditAmount>0?debtRef.id:null,
       clientId:creditAmount>0?clientRef.id:null, clientName:creditAmount>0?clientName.trim():null,
@@ -836,7 +963,7 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
       createdAt:FieldValue.serverTimestamp() });
     tx.create(idemRef, { saleId, signature, total, debtId:creditAmount>0?debtRef.id:null,
       createdBy:actor.uid, createdAt:FieldValue.serverTimestamp() });
-    response = { ok:true, saleId, total, debtId:creditAmount>0?debtRef.id:null, alreadyApplied:false };
+    response = { ok:true, saleId, total, currency, debtId:creditAmount>0?debtRef.id:null, alreadyApplied:false };
   });
   return response;
 });
@@ -1030,9 +1157,10 @@ exports.receiveStockTransfer = onCall({ region: REGION }, async function(request
 });
 
 exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(request) {
-  const { orgId, storeId, debtStoreId=storeId, debtId, paymentId, idempotencyKey, amount, method } = request.data || {};
+  const { orgId, storeId, debtStoreId=storeId, debtId, paymentId, idempotencyKey, amount, method, currency:requestedCurrency } = request.data || {};
   if(!safeId(debtId)||!safeId(paymentId)||!safeId(idempotencyKey)||!safeId(storeId)||!safeId(debtStoreId)||!positiveInt(amount) ||
-    !['Espèces','Orange Money','Mobile Money','Mixte','Autre'].includes(method)) fail('invalid-argument','Informations de remboursement invalides.');
+    !['Espèces','Orange Money','Mobile Money','Mixte','Autre'].includes(method) ||
+    (requestedCurrency !== undefined && !normalizeCurrency(requestedCurrency))) fail('invalid-argument','Informations de remboursement invalides.');
   // Le remboursement peut être encaissé dans un magasin différent de celui
   // qui porte la dette. Un vendeur doit avoir les droits dans les deux magasins.
   const paymentActor=await actorFor.call(request,orgId,storeId,'payments:create');
@@ -1045,12 +1173,18 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
   const idemRef=paymentActor.orgRef.collection('paymentIdempotency').doc(idempotencyKey);
   const historyQuery=db.collectionGroup('payments')
     .where('organizationId','==',orgId).where('debtId','==',debtId);
+  let resolvedPaymentCurrency = null;
   await db.runTransaction(async tx=>{
     const [debtSnap,paymentSnap,idemSnap,historySnap]=await Promise.all([
       tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef),tx.get(historyQuery)
     ]);
     if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
     const debt=debtSnap.data();
+    const debtCurrency = resolveCurrency(debt.currency);
+    if (!debtCurrency) fail('failed-precondition','Devise de dette invalide. Vérification nécessaire.');
+    const paymentCurrency = requestedCurrency === undefined ? debtCurrency : normalizeCurrency(requestedCurrency);
+    resolvedPaymentCurrency = paymentCurrency;
+    if (paymentCurrency !== debtCurrency) fail('failed-precondition','La devise du remboursement doit être identique à celle de la dette.');
     // Une réponse réseau perdue après validation doit être rejouable sans doubler le paiement.
     if(paymentSnap.exists||idemSnap.exists){
       const prior=paymentSnap.exists?paymentSnap.data():null;
@@ -1059,7 +1193,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
         idem.debtStoreId===debtStoreId&&prior.id===paymentId&&prior.idempotencyKey===idempotencyKey&&
         prior.organizationId===orgId&&prior.storeId===storeId&&prior.debtStoreId===debtStoreId&&
         prior.debtId===debtId&&prior.clientId===debt.clientId&&prior.amount===amount&&
-        prior.method===method&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
+        prior.method===method&&resolveCurrency(prior.currency)===paymentCurrency&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
       if(same)return;
       fail('already-exists','Cette clé ou référence de remboursement a déjà servi pour une autre opération.');
     }
@@ -1076,7 +1210,7 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
          !safeId(prior.storeId)||prior.storeId!==priorStoreId||
          !safeId(prior.id)||seenIds.has(prior.id)||
          !safeId(prior.idempotencyKey)||seenKeys.has(prior.idempotencyKey)||
-         !positiveInt(prior.amount)||!safeId(prior.createdBy)||
+         !positiveInt(prior.amount)||resolveCurrency(prior.currency)!==debtCurrency||!safeId(prior.createdBy)||
          prior.status==='reversed'||prior.reversedAt!==undefined||prior.reversalId!==undefined){
         fail('failed-precondition','Historique des remboursements invalide : vérification nécessaire.');
       }
@@ -1095,13 +1229,13 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
     if(amount>remaining) fail('failed-precondition','Le remboursement dépasse le solde restant.');
     const paidAfter=paid+amount, remainingAfter=debt.amount-paidAfter;
     tx.create(paymentRef,{id:paymentId,idempotencyKey,debtId,clientId:debt.clientId,organizationId:orgId,
-      storeId,debtStoreId,paymentStoreId:storeId,amount,method,createdBy:paymentActor.uid,
+      storeId,debtStoreId,paymentStoreId:storeId,amount,currency:paymentCurrency,method,createdBy:paymentActor.uid,
       createdAt:FieldValue.serverTimestamp(),status:'posted'});
     tx.create(idemRef,{paymentId,debtId,debtStoreId,createdAt:FieldValue.serverTimestamp()});
     tx.update(debtRef,{paidAmount:paidAfter,remaining:remainingAfter,
       status:remainingAfter===0?'paid':'partially_paid',updatedAt:FieldValue.serverTimestamp()});
   });
-  return {ok:true,debtStoreId,paymentStoreId:storeId};
+  return {ok:true,debtStoreId,paymentStoreId:storeId,currency:resolvedPaymentCurrency};
 });
 
 
@@ -1174,7 +1308,7 @@ exports.createOrganizationStore = onCall({ region: REGION }, async function(requ
     }
     if (actualCount < 1 || actualCount >= 5) fail('resource-exhausted', 'Votre organisation peut gérer au maximum cinq magasins.');
     createdStoreCount = actualCount + 1;
-    tx.create(storeRef, { name: name.trim(), status: 'active', createdAt: FieldValue.serverTimestamp() });
+    tx.create(storeRef, { name: name.trim(), status: 'active', currencyMode:'GNF_ONLY', primaryCurrency:'GNF', acceptedCurrencies:['GNF'], createdAt: FieldValue.serverTimestamp() });
     tx.update(orgRef, { storeCount: createdStoreCount });
   });
   return { ok: true, storeId: storeRef.id, storeCount: createdStoreCount };
@@ -1741,17 +1875,37 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
   const activeStoreDocs=storesSnap.docs.filter(doc=>doc.data().status==='active');
   const stores=await Promise.all(activeStoreDocs.map(async doc=>{
     const base=doc.ref;
-    const [sales,debts,payments,products]=await Promise.all([
+    const [sales,debts,payments,products,purchases]=await Promise.all([
       base.collection('sales').limit(1000).get(),base.collection('debts').limit(1000).get(),
-      base.collection('payments').limit(1000).get(),base.collection('products').limit(1000).get()
+      base.collection('payments').limit(1000).get(),base.collection('products').limit(1000).get(),
+      base.collection('purchases').limit(1000).get()
     ]);
     const sum=(rows,key)=>rows.docs.reduce((n,d)=>n+(Number.isSafeInteger(d.data()[key])?d.data()[key]:0),0);
+    const sumByCurrency=(rows,key)=>rows.docs.reduce((totals,d)=>{
+      const data=d.data()||{},code=resolveCurrency(data.currency),amount=Number.isSafeInteger(data[key])?data[key]:0;
+      if(code)totals[code]=(totals[code]||0)+amount;return totals;
+    },{GNF:0,XOF:0});
     const activeDebts=debts.docs.filter(d=>{const debt=d.data()||{};return !debt.cancelledAt&&debt.status!=='cancelled';});
+    const debtRemainingByCurrency=activeDebts.reduce((totals,d)=>{
+      const debt=d.data()||{},code=resolveCurrency(debt.currency),amount=Number.isSafeInteger(debt.remaining)?debt.remaining:0;
+      if(code)totals[code]=(totals[code]||0)+amount;return totals;
+    },{GNF:0,XOF:0});
+    const salesTotalsByCurrency=sumByCurrency(sales,'total');
+    const repaymentsTotalsByCurrency=sumByCurrency(payments,'amount');
+    const purchasesTotalsByCurrency=sumByCurrency(purchases,'amount');
+    const invalidCurrencyCount=[...sales.docs,...activeDebts,...payments.docs,...purchases.docs].filter(d=>!resolveCurrency((d.data()||{}).currency)).length;
     const lowStock=products.docs.filter(d=>{const p=d.data();return nonNegativeQty(p.quantity)&&nonNegativeQty(p.alertAt)&&p.quantity<=p.alertAt;}).length;
-    return {storeId:doc.id,name:doc.data().name||'Magasin',salesCount:sales.size,
-      salesTotal:sum(sales,'total'),debtCount:activeDebts.length,debtRemaining:activeDebts.reduce((n,d)=>n+(Number.isSafeInteger(d.data().remaining)?d.data().remaining:0),0),
-      repaymentsTotal:sum(payments,'amount'),productCount:products.size,lowStockCount:lowStock,
-      metricsTruncated:sales.size===1000||debts.size===1000||payments.size===1000||products.size===1000};
+    const storeData=doc.data()||{};
+    return {storeId:doc.id,name:storeData.name||'Magasin',
+      currencyMode:normalizeStoreCurrencyConfig(storeData).mode,
+      primaryCurrency:normalizeStoreCurrencyConfig(storeData).primaryCurrency,
+      acceptedCurrencies:normalizeStoreCurrencyConfig(storeData).acceptedCurrencies,
+      salesCount:sales.size,salesTotal:salesTotalsByCurrency.GNF,salesTotalsByCurrency,
+      debtCount:activeDebts.length,debtRemaining:debtRemainingByCurrency.GNF,debtRemainingByCurrency,
+      repaymentsTotal:repaymentsTotalsByCurrency.GNF,repaymentsTotalsByCurrency,
+      purchasesTotal:purchasesTotalsByCurrency.GNF,purchasesTotalsByCurrency,invalidCurrencyCount,
+      productCount:products.size,lowStockCount:lowStock,
+      metricsTruncated:sales.size===1000||debts.size===1000||payments.size===1000||products.size===1000||purchases.size===1000};
   }));
   const orders=(await Promise.all(ordersSnap.docs.map(async doc=>{const o=doc.data()||{};const historySnap=await doc.ref.collection('transitions').get();const history=historySnap.docs.map(eventDoc=>{const e=eventDoc.data()||{};return {id:eventDoc.id,fromStatus:e.fromStatus||'',toStatus:e.toStatus||'',reason:e.reason||'',updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'?new Date(e.createdAt.toMillis()).toISOString():null};}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));return {id:doc.id,storeId:o.storeId||'',assignedSellerUid:o.assignedSellerUid||'',title:o.title||'',description:o.description||'',status:o.status||'unknown',createdBy:o.createdBy||'',createdAt:o.createdAt&&typeof o.createdAt.toMillis==='function'?new Date(o.createdAt.toMillis()).toISOString():null,updatedAt:o.updatedAt&&typeof o.updatedAt.toMillis==='function'?new Date(o.updatedAt.toMillis()).toISOString():null,cancellationReason:o.cancellationReason||'',history};}))).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
   const supplierOrders=(await Promise.all(supplierOrdersSnap.docs.map(async doc=>{
@@ -1761,7 +1915,7 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       updatedBy:e.updatedBy||'',createdAt:e.createdAt&&typeof e.createdAt.toMillis==='function'
         ?new Date(e.createdAt.toMillis()).toISOString():null
     };}).sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));
-    return {id:doc.id,storeId:o.storeId||'',supplierName:o.supplierName||'',
+    return {id:doc.id,storeId:o.storeId||'',supplierName:o.supplierName||'',currency:resolveCurrency(o.currency),
       supplierPhone:o.supplierPhone||'',notes:o.notes||'',status:o.status||'unknown',
       lines:Array.isArray(o.lines)?o.lines.map(line=>({productId:line.productId||'',
         productName:line.productName||line.productId||'',quantity:line.quantity||0,
@@ -1781,12 +1935,19 @@ exports.getPatronDashboard = onCall({ region: REGION }, async function(request) 
       legacyDataDetected,message:legacyDataDetected?
         'Des données historiques existent encore dans le compte principal ; elles ne sont pas incluses dans ces totaux tant que la migration contrôlée n’est pas effectuée.':
         'Aucune donnée historique détectée dans le document principal.'},
-    totals:stores.reduce((t,s)=>({
-    salesCount:t.salesCount+s.salesCount,salesTotal:t.salesTotal+s.salesTotal,
-    debtCount:t.debtCount+s.debtCount,debtRemaining:t.debtRemaining+s.debtRemaining,
-    repaymentsTotal:t.repaymentsTotal+s.repaymentsTotal,productCount:t.productCount+s.productCount,
-    lowStockCount:t.lowStockCount+s.lowStockCount
-  }),{salesCount:0,salesTotal:0,debtCount:0,debtRemaining:0,repaymentsTotal:0,productCount:0,lowStockCount:0})};
+    totals:stores.reduce((t,s)=>{
+      for(const code of ['GNF','XOF']){
+        t.salesTotalsByCurrency[code]+=s.salesTotalsByCurrency?.[code]||0;
+        t.debtRemainingByCurrency[code]+=s.debtRemainingByCurrency?.[code]||0;
+        t.repaymentsTotalsByCurrency[code]+=s.repaymentsTotalsByCurrency?.[code]||0;
+        t.purchasesTotalsByCurrency[code]+=s.purchasesTotalsByCurrency?.[code]||0;
+      }
+      t.salesCount+=s.salesCount;t.debtCount+=s.debtCount;t.productCount+=s.productCount;t.lowStockCount+=s.lowStockCount;t.invalidCurrencyCount+=s.invalidCurrencyCount||0;
+      t.salesTotal=t.salesTotalsByCurrency.GNF;t.debtRemaining=t.debtRemainingByCurrency.GNF;
+      t.repaymentsTotal=t.repaymentsTotalsByCurrency.GNF;t.purchasesTotal=t.purchasesTotalsByCurrency.GNF;return t;
+    },{salesCount:0,salesTotal:0,salesTotalsByCurrency:{GNF:0,XOF:0},
+      debtCount:0,debtRemaining:0,debtRemainingByCurrency:{GNF:0,XOF:0},
+      repaymentsTotal:0,repaymentsTotalsByCurrency:{GNF:0,XOF:0},purchasesTotal:0,purchasesTotalsByCurrency:{GNF:0,XOF:0},invalidCurrencyCount:0,productCount:0,lowStockCount:0})};
 });
 
 
