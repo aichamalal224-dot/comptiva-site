@@ -590,6 +590,17 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           <button class="primary" type="button" id="multiStoreOwnerSaleButton" onclick="comptivaRecordPatronSale()">Enregistrer la vente</button>
           <p id="multiStoreOwnerSalesStatus" role="status" aria-live="polite"></p>
         </div>
+         <div class="card" style="margin-top:14px" id="multiStoreProductPriceCard">
+           <h3>Gérer les prix GNF et FCFA</h3>
+           <p class="footer">Choisis un produit du magasin sélectionné dans le formulaire de vente. Les deux prix sont saisis séparément, sans conversion automatique. Une devise ne peut être activée que lorsque tous les produits ont un prix valide.</p>
+           <div class="formgrid">
+             <div class="field"><label for="multiStoreOwnerPriceProduct">Produit</label><select id="multiStoreOwnerPriceProduct"><option value="">Choisir un produit</option></select></div>
+             <div class="field"><label for="multiStoreOwnerPriceCurrency">Devise du prix</label><select id="multiStoreOwnerPriceCurrency"><option value="GNF">GNF</option><option value="XOF">FCFA (XOF)</option></select></div>
+             <div class="field"><label for="multiStoreOwnerPriceAmount">Prix de vente unitaire</label><input id="multiStoreOwnerPriceAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="Montant entier positif"></div>
+           </div>
+           <button class="primary" type="button" id="multiStoreOwnerPriceSaveButton" onclick="comptivaUpdateProductPrice()">Enregistrer le prix</button>
+           <p id="multiStoreOwnerPriceStatus" role="status" aria-live="polite"></p>
+         </div>
         <div class="card" style="margin-top:14px"><h3>Mes magasins</h3><div id="multiStoreList"></div>
           <div class="formgrid" style="margin-top:14px"><div class="field"><label for="multiStoreNewStoreName">Nom du nouveau magasin</label><input id="multiStoreNewStoreName" maxlength="80" placeholder="Ex. Boutique Matam"></div></div>
           <div class="formactions"><button class="primary" type="button" onclick="comptivaCreateStore()">+ Ajouter un magasin</button></div>
