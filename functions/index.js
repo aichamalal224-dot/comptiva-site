@@ -783,15 +783,22 @@ exports.getStoreCustomerReturnableSales = onCall({ region: REGION }, async funct
   const sales = snapshot.docs.map(doc => {
     const sale = doc.data() || {};
     const returned = sale.returnedQuantity === undefined ? 0 : sale.returnedQuantity;
+    const refundedPaid = sale.refundedPaidAmount === undefined ? 0 : sale.refundedPaidAmount;
     if (sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== doc.id ||
         sale.cancelledAt || !safeId(sale.productId) || !nonNegativeQty(sale.quantity) ||
         sale.quantity <= 0 || !positiveInt(sale.unitPrice) || !positiveInt(sale.total) ||
         sale.total !== Math.round(sale.quantity * sale.unitPrice) ||
-        !nonNegativeQty(returned) || returned >= sale.quantity) return null;
+        !nonNegativeQty(returned) || returned >= sale.quantity ||
+        !positiveInt(sale.paidAmount) || sale.paidAmount > sale.total ||
+        !nonNegativeQty(refundedPaid) || refundedPaid >= sale.paidAmount) return null;
+    const remainingQuantity = fromUnits(quantity(sale.quantity) - quantity(returned));
+    const maxReturnQuantity = Math.min(remainingQuantity,
+      Math.floor(((sale.paidAmount - refundedPaid) / sale.unitPrice) * 100) / 100);
+    if (maxReturnQuantity <= 0) return null;
     return { saleId: doc.id, productId: sale.productId,
       productName: typeof sale.productName === 'string' ? sale.productName : sale.productId,
       quantity: sale.quantity, returnedQuantity: returned,
-      remainingQuantity: fromUnits(quantity(sale.quantity) - quantity(returned)),
+      remainingQuantity, maxReturnQuantity,
       unitPrice: sale.unitPrice, total: sale.total, paidAmount: sale.paidAmount,
       currency: sale.currency || 'GNF', clientId: sale.clientId || null,
       clientName: sale.clientName || '' };
