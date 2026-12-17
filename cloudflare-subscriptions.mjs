@@ -47,50 +47,76 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
   const rollback = dependencies.rollbackTransaction || rollbackFirestoreTransaction;
   const now = dependencies.now || (() => Date.now());
   const uuid = dependencies.uuid || (() => crypto.randomUUID());
-  const requireMerchant = dependencies.requireMerchant || (async (principal, env) =>
-    createComptivaAuthorizer(env).requireMerchant(principal, { allowExpired: true }));
 
   async function startTrial(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
     if (!env || env.COMPTIVA_ENVIRONMENT !== "test" || env.FIREBASE_PROJECT_ID !== "comptiva-test") {
       return json({ error: "Service d'abonnement TEST non configuré." }, 503);
     }
-    let principal, merchant;
+    let body;
     try {
-      principal = await authenticate(request, env.FIREBASE_PROJECT_ID);
-      merchant = await requireMerchant(principal, env);
-    } catch (_) { return json({ error: "Compte commerçant non autorisé." }, 403); }
-    if (!merchant || merchant.uid !== principal.uid || !safeId(merchant.uid)) {
+      const raw = await request.text();
+      if (raw.length > 2048) return json({ error: "Demande trop volumineuse." }, 413);
+      body = JSON.parse(raw);
+    } catch (_) { return json({ error: "Format de demande invalide." }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some(key => key !== "displayName")) {
+      return json({ error: "Informations d'inscription invalides." }, 400);
+    }
+    const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+    if (displayName.length > 80) return json({ error: "Nom du commerçant invalide." }, 400);
+
+    let principal;
+    try { principal = await authenticate(request, env.FIREBASE_PROJECT_ID); }
+    catch (_) { return json({ error: "Compte commerçant non autorisé." }, 403); }
+    if (!principal || !safeId(principal.uid) || !principal.claims ||
+        principal.claims.sub !== principal.uid || isCreator(principal)) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
+    const uid = principal.uid;
     let transaction = null, committed = false;
     try {
       transaction = await begin(env);
-      const directoryDocument = await get(env, "merchantDirectory/" + merchant.uid, transaction);
-      const directory = decode(directoryDocument);
-      if (!directory || directory.uid !== merchant.uid) return json({ error: "Compte marchand introuvable." }, 409);
-      const subscriptionDocument = await get(env, "merchantSubscriptions/" + merchant.uid, transaction);
+      const directoryDocument = await get(env, "merchantDirectory/" + uid, transaction);
+      const subscriptionDocument = await get(env, "merchantSubscriptions/" + uid, transaction);
       if (subscriptionDocument) return json({ ok: true, created: false }, 200);
+      // A pre-existing merchant directory proves this is not the first COMPTIVA
+      // registration. A browser marker alone must never grant a second trial.
+      if (directoryDocument) {
+        return json({ error: "Essai gratuit non disponible : ce compte commerçant existe déjà." }, 409);
+      }
       const start = now();
       if (!Number.isFinite(start)) return json({ error: "Horloge serveur indisponible." }, 500);
-      const trialStart = start;
       const trialEnd = start + TRIAL_MS;
-      await commit(env, transaction, [{
-        type: "create",
-        path: "merchantSubscriptions/" + merchant.uid,
-        fields: {
-          uid: s(merchant.uid),
-          status: s("trial"),
-          trialStart: ts(trialStart),
-          trialEnd: ts(trialEnd)
+      const email = typeof principal.claims.email === "string" ? principal.claims.email.trim().toLowerCase() : "";
+      const name = displayName || (typeof principal.claims.name === "string" ? principal.claims.name.trim().slice(0, 80) : "") || "Commerçant";
+      await commit(env, transaction, [
+        {
+          type: "create",
+          path: "merchantDirectory/" + uid,
+          fields: {
+            uid: s(uid), email: s(email), displayName: s(name)
+          },
+          transforms: [
+            { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+            { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+          ]
         },
-        transforms: [
-          { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
-          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
-        ]
-      }]);
+        {
+          type: "create",
+          path: "merchantSubscriptions/" + uid,
+          fields: {
+            uid: s(uid), status: s("trial"),
+            trialStart: ts(start), trialEnd: ts(trialEnd)
+          },
+          transforms: [
+            { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+            { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+          ]
+        }
+      ]);
       committed = true;
-      return json({ ok: true, created: true, uid: merchant.uid, status: "trial" }, 201);
+      return json({ ok: true, created: true, uid, status: "trial" }, 201);
     } catch (_) {
       return json({ error: "Création de l'essai impossible pour le moment." }, 500);
     } finally {
