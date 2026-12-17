@@ -36,6 +36,28 @@ const validDate = (value, today) => {
 const activeSubscription = (subscription, now) =>
   (subscription?.status === "trial" && Number.isFinite(subscription.trialEnd) && subscription.trialEnd > now) ||
   (["active","paid"].includes(subscription?.status) && Number.isFinite(subscription.paidUntil) && subscription.paidUntil > now);
+const qtyOk = value => typeof value === "number" && Number.isFinite(value) && value >= 0 &&
+  Number.isSafeInteger(Math.round(value * 100)) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
+function applyToSnapshot(type, record, current) {
+  if (!current || typeof current !== "object" || Array.isArray(current) ||
+      !Array.isArray(current.products) || !Array.isArray(current.purchases) ||
+      !Array.isArray(current.expenses)) return { error:"snapshot-invalid" };
+  const next = structuredClone(current);
+  const target = type === "purchase" ? next.purchases : next.expenses;
+  if (target.some(item => item && item.id === record.id)) return { error:"snapshot-duplicate" };
+  if (type === "purchase" && record.productId) {
+    const matches = next.products.filter(item => item && item.id === record.productId);
+    if (matches.length !== 1) return { error:"product-missing-or-ambiguous" };
+    const product = matches[0];
+    if (!qtyOk(product.quantity)) return { error:"stock-invalid" };
+    const nextUnits = Math.round(product.quantity * 100) + Math.round(record.quantity * 100);
+    if (!Number.isSafeInteger(nextUnits) || nextUnits > Number.MAX_SAFE_INTEGER)
+      return { error:"stock-overflow" };
+    product.quantity = nextUnits / 100;
+  }
+  target.push(record);
+  return { db:next };
+}
 
 function validateEntry(type, record, today) {
   if (!record || typeof record !== "object" || Array.isArray(record) ||
@@ -47,9 +69,7 @@ function validateEntry(type, record, today) {
     return Object.keys(record).every(key => allowed.includes(key)) &&
       typeof record.item === "string" && record.item.trim().length > 0 && record.item.trim().length <= 160 &&
       typeof (record.supplier ?? "") === "string" && (record.supplier ?? "").length <= 160 &&
-      (record.quantity === 0 || (typeof record.quantity === "number" && Number.isFinite(record.quantity) &&
-        record.quantity > 0 && Number.isSafeInteger(Math.round(record.quantity * 100)) &&
-        Math.abs(record.quantity * 100 - Math.round(record.quantity * 100)) < 1e-8)) &&
+      qtyOk(record.quantity) &&
       ["Espèces","Orange Money","Mobile Money","Crédit fournisseur","Autre"].includes(record.method) &&
       (record.productId === undefined || safeId(record.productId));
   }
@@ -103,27 +123,35 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
 
     const uid = principal.uid;
     const entryPath = "merchantFinancialOperations/" + uid + "/entries/" + body.operationId;
+    const mainPath = "users/" + uid + "/comptivaData/main";
     let tx = null, committed = false;
     try {
       tx = await begin(env);
-      const [directoryDoc, subscriptionDoc, entryDoc] = await Promise.all([
+      const [directoryDoc, subscriptionDoc, entryDoc, mainDoc] = await Promise.all([
         get(env,"merchantDirectory/"+uid,tx),
         get(env,"merchantSubscriptions/"+uid,tx),
-        get(env,entryPath,tx)
+        get(env,entryPath,tx),
+        get(env,mainPath,tx)
       ]);
       const directory = decode(directoryDoc);
       const subscription = decode(subscriptionDoc);
       const existing = decode(entryDoc);
+      const main = decode(mainDoc);
       if (!directory || directory.uid !== uid) return json({error:"Compte commerçant introuvable."},403);
       if (!activeSubscription(subscription, nowMs))
         return json({error:"Abonnement expiré ou inactif. Opération bloquée."},403);
+      if (!main || !main.db) return json({error:"Le registre cloud doit être initialisé avant cette opération."},409);
       const signature = JSON.stringify({type:body.type,record:body.record});
       if (existing) {
-        if (existing.signature === signature) {
+        const list = body.type === "purchase" ? main.db.purchases : main.db.expenses;
+        const present = Array.isArray(list) && list.some(item => item && item.id === body.operationId);
+        if (existing.signature === signature && present)
           return json({ok:true,operationId:body.operationId,alreadyApplied:true},200);
-        }
-        return json({error:"Identifiant déjà utilisé pour une autre écriture."},409);
+        return json({error:"Écriture déjà utilisée ou registre incohérent. Vérification requise."},409);
       }
+      const applied = applyToSnapshot(body.type,body.record,main.db);
+      if (applied.error)
+        return json({error:"Registre ou stock incohérent ("+applied.error+"). Aucune écriture n’a été effectuée."},409);
       const fields = {
         operationId: encode(body.operationId),
         merchantUid: encode(uid),
@@ -132,10 +160,12 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
         signature: encode(signature),
         createdBy: encode(uid)
       };
-      await commit(env,tx,[{
-        type:"create",path:entryPath,fields,
-        transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]
-      }]);
+      await commit(env,tx,[
+        {type:"update",path:mainPath,fields:{db:encode(applied.db)},updateMask:["db"],
+          transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]},
+        {type:"create",path:entryPath,fields,
+          transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
+      ]);
       committed = true;
       return json({ok:true,operationId:body.operationId,alreadyApplied:false},201);
     } catch (_) {
