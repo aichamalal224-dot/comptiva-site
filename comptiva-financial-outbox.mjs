@@ -36,11 +36,12 @@ export function createFinancialOutbox({ storage, send }) {
 
   async function flushQueue(uid, key) {
     let sent = 0;
+    const confirmed = [];
     while (true) {
       // Always re-read: an operation may have been enqueued while the previous
       // request was in flight. Never write back a stale snapshot of the queue.
       const queue = readQueue(storage, key);
-      if (queue.length === 0) return { sent, remaining: 0, blocked: false, reason: null };
+      if (queue.length === 0) return { sent, remaining: 0, blocked: false, reason: null, confirmed };
       const item = queue[0];
       let response;
       try {
@@ -50,16 +51,18 @@ export function createFinancialOutbox({ storage, send }) {
           record: item.record
         });
       } catch (error) {
-        return { sent, remaining: readQueue(storage, key).length, blocked: true, reason: "network", error };
+        return { sent, remaining: readQueue(storage, key).length, blocked: true, reason: "network", error, confirmed };
       }
       const status = Number(response?.status);
       if (!(status === 200 || status === 201)) {
         return {
           sent, remaining: readQueue(storage, key).length, blocked: true,
           reason: status >= 400 && status < 500 ? "rejected" : "server",
-          status
+          status, confirmed
         };
       }
+
+      if (response?.result && typeof response.result === "object") confirmed.push(response.result);
 
       // Remove only the exact acknowledged version. If persistence fails, keep
       // the operation for an idempotent retry rather than reporting it as cleared.
