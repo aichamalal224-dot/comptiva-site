@@ -26,3 +26,29 @@ test("multi-store unpaid-credit cancellation is blocked before ledger mutation",
   assert.ok(guard < ledgerLookup, "guard must run before reading sale for mutation");
   assert.ok(guard < mutation, "guard must run before cancellation mutation");
 });
+
+test("completed legacy migration locks the classic register locally and prevents cloud sync", () => {
+  const saveStart = html.indexOf("function saveDB()");
+  const saveEnd = html.indexOf("function id(", saveStart);
+  assert.ok(saveStart >= 0 && saveEnd > saveStart, "classic save handler must exist");
+  const save = html.slice(saveStart, saveEnd);
+  const localLock = save.indexOf("subscription.legacyMigrationStatus==='completed'");
+  const localWrite = save.indexOf("localStorage.setItem(STORE");
+  assert.ok(localLock >= 0 && localLock < localWrite,
+    "completed migration must block local legacy writes before localStorage is changed");
+  assert.match(save.slice(localLock, localWrite), /return false/);
+
+  const queueStart = html.indexOf("function krediQueueCloudSave()");
+  const queueEnd = html.indexOf("async function krediTestAuthNetwork()", queueStart);
+  assert.ok(queueStart >= 0 && queueEnd > queueStart, "cloud save queue must exist");
+  const queue = html.slice(queueStart, queueEnd);
+  const cloudLock = queue.indexOf("subscription.legacyMigrationStatus==='completed'");
+  const firestoreWrite = queue.indexOf("transaction.set(ref,");
+  assert.ok(cloudLock >= 0 && cloudLock < firestoreWrite,
+    "completed migration must stop the legacy Firestore write queue before transaction.set");
+
+  const multiStore = readFileSync(new URL("../multi-store-app.js", import.meta.url), "utf8");
+  const completion = multiStore.indexOf("result.status==='completed'&&typeof window.krediLoadMerchantSubscription");
+  assert.ok(completion >= 0,
+    "the migration UI must refresh the server subscription marker immediately after the final batch");
+});
