@@ -1812,7 +1812,11 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
   it('records multi-store expenses through a server transaction with currency checks and idempotency', async () => {
     const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
     await store.set({ name: 'Boutique A', status: 'active', currencyMode: 'GNF_AND_XOF' }, { merge: true });
-    await login(ownerUid);
+    await adminDb.collection('organizations').doc(orgId).collection('members').doc(sellerAUid).set({
+      uid: sellerAUid, organizationId: orgId, role: 'seller', status: 'active',
+      storeIds: ['store-a'], permissions: ['expenses:create']
+    });
+    await login(sellerAUid);
     const payload = {
       orgId, storeId: 'store-a', expenseId: 'expense-it-001', idempotencyKey: 'expense-key-it-001',
       category: 'Transport', description: 'Livraison fournisseur', amount: 12500,
