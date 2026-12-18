@@ -1104,8 +1104,17 @@ if(currencyButton){
  currencyButton.setAttribute('aria-label',selected?'Devise du commerce : '+(selected==='XOF'?'FCFA':'GNF')+'. Ouvrir le profil.':'Choisir la devise du commerce');
  currencyButton.title=selected?'Devise du commerce : '+(selected==='XOF'?'FCFA':'GNF'):'Choisir GNF ou FCFA';
 }
+const needsCurrency=!comptivaHasCurrencySelection();
 const currencyNotice=document.getElementById('currencySetupNotice');
-if(currencyNotice)currencyNotice.classList.add('hidden');
+if(currencyNotice){
+ if(needsCurrency){
+  currencyNotice.innerHTML='<strong>Dernière étape avant de commencer : choisis la devise de ton commerce.</strong><p>Choisis GNF ou FCFA (XOF) pour afficher correctement tes montants et tarifs. Ce choix sera verrouillé dès que tu auras enregistré des opérations ou des prix.</p><button class="soft" type="button" onclick="openForm(\'profile\')">Choisir ma devise</button>';
+  currencyNotice.classList.remove('hidden');
+ }else{
+  currencyNotice.classList.add('hidden');
+  currencyNotice.textContent='';
+ }
+}
 let greet=document.getElementById('dashboardGreeting');if(greet&&krediUser){let display=(krediUser.displayName||'').trim()||((krediUser.email||'').split('@')[0]||'Commerçant');greet.textContent='Bonjour, '+display;}
 }
 function renderClients(){let q=(document.getElementById('clientSearch')?.value||'').toLowerCase();let rows=(Array.isArray(db.clients)?db.clients:[]).filter(c=>c&&typeof c==='object'&&typeof c.name==='string'&&c.name.toLowerCase().includes(q)).map(c=>{let clientDebts=(Array.isArray(db.debts)?db.debts:[]).filter(d=>d&&typeof d==='object'&&d.clientId===c.id),invalid=clientDebts.some(d=>!Number.isFinite(balance(d))),total=invalid?NaN:clientDebts.reduce((a,d)=>a+balance(d),0);return '<tr><td>'+esc(c.name)+'</td><td>'+esc(c.phone||'—')+'</td><td>'+esc(c.email||'—')+'</td><td>'+money(total)+'</td><td>'+money(clientCreditBalance(c.id))+'</td><td><button class="soft" onclick=\'viewClientCreditHistory('+jsStringArg(c.id)+')\'>Historique avoir</button> <button class="soft" onclick=\'startReminderForClient('+jsStringArg(c.id)+')\'>Rappel</button></td></tr>'});let el=document.getElementById('clientsTable');if(el)el.innerHTML=table(['Client / code','Téléphone','E-mail','Solde dû','Avoir disponible','Action'],rows)}
