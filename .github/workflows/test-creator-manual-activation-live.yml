@@ -1,0 +1,55 @@
+name: COMPTIVA Creator manual activation live TEST
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'functions/test-creator-manual-activation-live.integration.mjs'
+      - 'cloudflare-manual-subscription-activation.mjs'
+      - 'cloudflare-business-worker-test.mjs'
+      - '.github/workflows/test-creator-manual-activation-live.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  creator-manual-activation-test:
+    timeout-minutes: 5
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/creator-manual-activation-live') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout TEST branch
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Firebase Admin SDK
+        working-directory: functions
+        run: npm install --no-audit --no-fund
+      - name: Verify isolated TEST Worker health
+        env:
+          WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+          TEST_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const r = await fetch(process.env.WORKER_URL + "/health", { headers: { Origin: process.env.TEST_ORIGIN } });
+          const body = await r.json().catch(() => ({}));
+          console.log("Worker TEST health diagnostic:", JSON.stringify({ status: r.status, body }));
+          if (!r.ok || body.ok !== true || body.environment !== "test" ||
+              !Array.isArray(body.enabledOperations) ||
+              !body.enabledOperations.includes("manual-subscription-activation")) {
+            throw new Error("Worker TEST indisponible ou route d'activation manuelle absente.");
+          }
+          console.log("Worker TEST isolé et route d'activation manuelle disponibles.");
+          NODE
+      - name: Verify Creator authorization, manual activation, audit and duplicate reference against TEST
+        working-directory: functions
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+        run: node test-creator-manual-activation-live.integration.mjs

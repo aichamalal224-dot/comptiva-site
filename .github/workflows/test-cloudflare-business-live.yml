@@ -41,13 +41,14 @@ jobs:
           const body = await r.json();
           const operations = body.enabledOperations;
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              !Array.isArray(operations) || operations.length !== 31 ||
-              new Set(operations).size !== 31 || !operations.includes("process-subscription-reminders")) {
+              !Array.isArray(operations) || operations.length !== 32 ||
+              new Set(operations).size !== 32 || !operations.includes("process-subscription-reminders") ||
+              !operations.includes("manual-subscription-activation")) {
             console.error("Worker TEST health invalid:", { status: r.status, ok: body.ok, environment: body.environment,
               operationCount: Array.isArray(operations) ? operations.length : null, error: body.error || null });
             throw new Error("Worker TEST health check failed");
           }
-          console.log("Worker TEST health OK — 31 opérations uniques, rappels planifiés disponibles.");
+          console.log("Worker TEST health OK — 32 opérations uniques, rappels planifiés et activation manuelle Créateur disponibles.");
           NODE
       - name: Test real Firebase identities and disposable business data against Worker TEST
         working-directory: functions
