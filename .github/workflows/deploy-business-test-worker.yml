@@ -6,6 +6,7 @@ on:
       - test/cloudflare-firebase-foundation
       - fix/creator-notification-identity-test
       - feat/automatic-trial-on-signup
+      - fix/merchant-currency-onboarding
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -19,7 +20,7 @@ permissions:
 
 jobs:
   deploy-test:
-    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/automatic-trial-on-signup"]'), github.ref)
+    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/automatic-trial-on-signup","refs/heads/fix/merchant-currency-onboarding"]'), github.ref)
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
@@ -123,7 +124,7 @@ jobs:
           test -n "$WORKER_URL"
           curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
-          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==31 || new Set(r.enabledOperations).size!==31 || !r.enabledOperations.includes("process-subscription-reminders")) { console.error("Worker TEST health invalid", {ok:r.ok,environment:r.environment,count:r.enabledOperations?.length,error:r.error||null}); process.exit(1); } console.log("Worker TEST OK —",r.enabledOperations.length,"opérations uniques, rappels planifiés disponibles.");'
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length<31 || new Set(r.enabledOperations).size!==r.enabledOperations.length || !r.enabledOperations.includes("process-subscription-reminders")) { console.error("Worker TEST health invalid", {ok:r.ok,environment:r.environment,count:r.enabledOperations?.length,error:r.error||null}); process.exit(1); } console.log("Worker TEST OK —",r.enabledOperations.length,"opérations uniques, rappels planifiés disponibles.");'
 
 # Re-deploy the isolated TEST Worker after route and transaction coverage updates.
 

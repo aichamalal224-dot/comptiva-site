@@ -62,7 +62,7 @@ async function runEvent(name, event) {
   const install = { pending: [], waitUntil(p) { this.pending.push(p); } };
   await runEvent('install', install);
   assert.deepEqual(calls.addAll[0].items, [
-    './', './index.html', './multi-store-model.js', './multi-store-app.js',
+    './', './index.html', './multi-store-model.js', './multi-store-app.js', './multi-currency-model.js',
     './manifest.webmanifest', './comptiva-icon.svg',
     './comptiva-icon-180.png', './comptiva-icon-192.png', './comptiva-icon-512.png'
   ]);
@@ -76,15 +76,15 @@ async function runEvent(name, event) {
 
   const oldCache = 'comptiva-shell-v1';
   const previousCache = 'comptiva-shell-v2';
-  const staleCache = 'comptiva-shell-v4';
+  const staleCache = 'comptiva-shell-v5';
   cacheStore.set(oldCache, new Map());
   cacheStore.set(previousCache, new Map());
   cacheStore.set(staleCache, new Map());
-  assert.ok(cacheStore.has('comptiva-shell-v5'), 'new shell cache must be installed');
+  assert.ok(cacheStore.has('comptiva-shell-v6'), 'new shell cache must be installed');
   const activate = { pending: [], waitUntil(p) { this.pending.push(p); } };
   await runEvent('activate', activate);
   assert.deepEqual(calls.deleted.sort(), [oldCache, previousCache, staleCache].sort());
-  assert.ok(cacheStore.has('comptiva-shell-v5'), 'new shell cache must remain active');
+  assert.ok(cacheStore.has('comptiva-shell-v6'), 'new shell cache must remain active');
   assert.equal(calls.claimed, true);
 
   let navigationResponse;
@@ -98,7 +98,7 @@ async function runEvent(name, event) {
 
   let assetResponse;
   const asset = {
-    request: { method: 'GET', mode: 'no-cors', url: 'https://comptiva.example/multi-store-app.js' },
+    request: { method: 'GET', mode: 'no-cors', url: 'https://comptiva.example/multi-currency-model.js' },
     respondWith(p) { this.pending = p; }
   };
   handlers.fetch(asset);

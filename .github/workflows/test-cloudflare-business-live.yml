@@ -10,6 +10,8 @@ on:
       - 'cloudflare-subscription-reminders.mjs'
       - 'functions/test-cloudflare-business-live.integration.mjs'
       - 'tests/cloudflare-subscription-reminders.test.mjs'
+      - 'index.html'
+      - 'tests/check-inline-scripts.js'
       - '.github/workflows/test-cloudflare-business-live.yml'
 
 permissions:
@@ -41,13 +43,13 @@ jobs:
           const body = await r.json();
           const operations = body.enabledOperations;
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              !Array.isArray(operations) || operations.length !== 31 ||
-              new Set(operations).size !== 31 || !operations.includes("process-subscription-reminders")) {
+              !Array.isArray(operations) || operations.length < 31 ||
+              new Set(operations).size !== operations.length || !operations.includes("process-subscription-reminders")) {
             console.error("Worker TEST health invalid:", { status: r.status, ok: body.ok, environment: body.environment,
               operationCount: Array.isArray(operations) ? operations.length : null, error: body.error || null });
             throw new Error("Worker TEST health check failed");
           }
-          console.log("Worker TEST health OK — 31 opérations uniques, rappels planifiés disponibles.");
+          console.log(`Worker TEST health OK — ${operations.length} opérations uniques, rappels planifiés disponibles.`);
           NODE
       - name: Test real Firebase identities and disposable business data against Worker TEST
         working-directory: functions

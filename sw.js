@@ -1,4 +1,4 @@
-const CACHE_NAME = 'comptiva-shell-v5';
+const CACHE_NAME = 'comptiva-shell-v6';
 const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebase/10.14.1/';
 const FIREBASE_SDK_FILES = [
   'firebase-app-compat.js',
@@ -12,6 +12,7 @@ const APP_SHELL = [
   './index.html',
   './multi-store-model.js',
   './multi-store-app.js',
+  './multi-currency-model.js',
   './manifest.webmanifest',
   './comptiva-icon.svg',
   './comptiva-icon-180.png',
@@ -90,6 +91,7 @@ self.addEventListener('fetch', event => {
   const isAppAsset =
     url.pathname.endsWith('/multi-store-model.js') ||
     url.pathname.endsWith('/multi-store-app.js') ||
+    url.pathname.endsWith('/multi-currency-model.js') ||
     url.pathname.endsWith('/manifest.webmanifest') ||
     url.pathname.endsWith('/comptiva-icon.svg') ||
     url.pathname.endsWith('/comptiva-icon-180.png') ||
