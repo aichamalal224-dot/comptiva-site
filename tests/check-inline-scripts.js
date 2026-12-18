@@ -65,6 +65,13 @@ merchantCurrencyContext.db.products = [{ id: 'LEGACY-PRODUCT' }];
 if (merchantCurrencyContext.selectedCurrency() !== 'GNF') {
   throw new Error('Legacy accounts with existing product history must retain the GNF compatibility rule.');
 }
+if (!html.includes('id="currencyTopMenu"') ||
+    !html.includes("chooseMerchantCurrency('GNF')") ||
+    !html.includes("chooseMerchantCurrency('XOF')") ||
+    !html.includes('toggleCurrencyMenu()') ||
+    !html.includes('aria-expanded="false"')) {
+  throw new Error('Currency menu must expose direct GNF and FCFA choices from the top bar');
+}
 if (!html.includes('id="currencyTopButton"') ||
     !html.includes('id="currencyTopButtonLabel"') ||
     !html.includes('Devise : à choisir') ||
