@@ -10,6 +10,8 @@ on:
       - 'cloudflare-subscription-reminders.mjs'
       - 'functions/test-cloudflare-business-live.integration.mjs'
       - 'tests/cloudflare-subscription-reminders.test.mjs'
+      - 'index.html'
+      - 'tests/check-inline-scripts.js'
       - '.github/workflows/test-cloudflare-business-live.yml'
 
 permissions:
