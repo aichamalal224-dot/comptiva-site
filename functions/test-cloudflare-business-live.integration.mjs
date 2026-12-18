@@ -155,7 +155,7 @@ try {
       "Le Worker TEST doit autoriser le domaine de prévisualisation Cloudflare Pages du projet.");
     assert(Array.isArray(data.prices) &&
       data.prices.some(price => price.currency === "GNF" && price.amount === 75000) &&
-      data.prices.some(price => price.currency === "XOF" && price.amount === 5000) &&
+      data.prices.some(price => price.currency === "XOF" && price.amount === 5200) &&
       data.durationDays === 30 &&
       data.manualVerificationRequired === true && data.automaticActivation === false,
       "Les tarifs GNF/XOF ou les règles de vérification manuelle sont incorrects.");
