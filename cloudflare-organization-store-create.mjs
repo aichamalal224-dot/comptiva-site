@@ -12,7 +12,7 @@ import {decodeFields,isComptivaCreatorPrincipal} from "./cloudflare-authorizatio
 const safeId=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const decode=d=>d&&d.fields?decodeFields(d.fields):null;
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
-const str=v=>({stringValue:v}),int=v=>({integerValue:String(v)});
+const str=v=>({stringValue:v}),int=v=>({integerValue:String(v)}),arr=v=>({arrayValue:{values:v.map(str)}});
 export function createComptivaOrganizationStoreHandler(deps={}) {
  const auth=deps.authenticate||authenticateFirebaseRequest;
  const begin=deps.begin||beginFirestoreTransaction;
@@ -52,7 +52,7 @@ export function createComptivaOrganizationStoreHandler(deps={}) {
    if(actualCount<1||actualCount>=5)return json({error:"Votre organisation peut gérer au maximum cinq magasins."},409);
    const nextCount=actualCount+1;
    await commit(env,tx,[
-    {type:"create",path:orgPath+"/stores/"+storeId,fields:{name:str(body.name.trim()),status:str("active")},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+    {type:"create",path:orgPath+"/stores/"+storeId,fields:{name:str(body.name.trim()),status:str("active"),currencyMode:str("GNF_ONLY"),primaryCurrency:str("GNF"),acceptedCurrencies:arr(["GNF"])},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
     {type:"update",path:orgPath,fields:{storeCount:int(nextCount)},updateMask:["storeCount"]}
    ]);
    committed=true;return json({ok:true,storeId,storeCount:nextCount},201);

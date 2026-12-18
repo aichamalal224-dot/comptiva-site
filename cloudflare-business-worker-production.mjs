@@ -31,6 +31,7 @@ import { handleComptivaCreateStockTransfer } from "./cloudflare-stock-transfer-c
 import { handleComptivaDispatchStockTransfer } from "./cloudflare-stock-transfer-dispatch.mjs";
 import { handleComptivaReceiveStockTransfer } from "./cloudflare-stock-transfer-receive.mjs";
 import { handleComptivaRecordSale } from "./cloudflare-sale-record.mjs";
+import { handleComptivaStoreCurrencyConfig } from "./cloudflare-store-currency-config.mjs";
 import { handleComptivaTransitionPatronTask } from "./cloudflare-patron-task-transition.mjs";
 import { handleComptivaGetPatronDashboard } from "./cloudflare-patron-dashboard.mjs";
 import { handleComptivaCreateOrganizationStore } from "./cloudflare-organization-store-create.mjs";
@@ -152,6 +153,7 @@ export default {
       ["/api/transfers/dispatch", handleComptivaDispatchStockTransfer],
       ["/api/transfers/receive", handleComptivaReceiveStockTransfer],
       ["/api/sales/record", handleComptivaRecordSale],
+      ["/api/stores/currency/configure", handleComptivaStoreCurrencyConfig],
       ["/api/orders/patron-task/transition", handleComptivaTransitionPatronTask],
       ["/api/dashboard/patron", handleComptivaGetPatronDashboard],
       ["/api/organizations/store/create", handleComptivaCreateOrganizationStore],
@@ -223,7 +225,7 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "production",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "manual-subscription-activation", "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list", "creator-audit-log", "support-send", "support-tickets", "support-conversation", "notifications-read", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "manual-subscription-activation", "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list", "creator-audit-log", "support-send", "support-tickets", "support-conversation", "notifications-read", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "store-currency-config", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment"]
       }, 200, origin, allowedOrigin);
     }
 
