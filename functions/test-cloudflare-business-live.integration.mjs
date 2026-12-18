@@ -333,6 +333,12 @@ try {
     return { status: result.status, firestoreWrites: 0 };
   });
   await check("sécurité paiement — refus serveur des moyens non configurés même par appel HTTP direct", async () => {
+    // The endpoint correctly returns 503 when the merchant profile cannot be read.
+    // Seed an explicit TEST-only GNF profile so this check reaches the intended
+    // beneficiary-configuration guard and proves the expected HTTP 409 response.
+    await db.doc("users/" + ownerUid + "/comptivaData/main").set({
+      db: { profile: { currency: "GNF" } }
+    });
     for (const method of ["Orange Money", "MTN MoMo"]) {
       const r = await call("/api/payments/request", ownerToken, "POST", {
         business: "COMPTIVA TEST " + runId.slice(0, 8), phone: "+224600000000",
