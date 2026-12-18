@@ -69,12 +69,12 @@
     $('multiStoreSellerPanel')?.classList.add('hidden');
     storeRows();memberRows();
     const transferSource=$('multiStoreTransferFrom');if(transferSource&&!transferSource.dataset.catalogBound){transferSource.addEventListener('change',window.comptivaLoadTransferProducts);transferSource.dataset.catalogBound='1';}const debtStore=$('multiStoreRepaymentDebtStore');if(debtStore&&!debtStore.dataset.debtsBound){debtStore.addEventListener('change',()=>window.comptivaLoadOpenDebts('multiStore'));debtStore.dataset.debtsBound='1';}
-    const patronStore=$('multiStoreOwnerSalesStore');if(patronStore&&!patronStore.dataset.saleBound){patronStore.addEventListener('change',window.comptivaLoadPatronSaleCatalog);patronStore.dataset.saleBound='1';}
+    const patronStore=$('multiStoreOwnerSalesStore');if(patronStore&&!patronStore.dataset.saleBound){patronStore.addEventListener('change',window.comptivaLoadPatronSaleCatalog);patronStore.addEventListener('change',window.comptivaLoadCancellableCreditSales);patronStore.dataset.saleBound='1';}
     ['multiStoreOwnerSalesProduct','multiStoreOwnerSalesQuantity','multiStoreOwnerSalesCurrency'].forEach(id=>{const n=$(id);if(n&&!n.dataset.totalBound){n.addEventListener('change',window.comptivaUpdatePatronSaleTotal);n.addEventListener('input',window.comptivaUpdatePatronSaleTotal);n.dataset.totalBound='1';}});
     ['multiStoreOwnerPriceProduct','multiStoreOwnerPriceCurrency'].forEach(id=>{const n=$(id);if(n&&!n.dataset.priceBound){n.addEventListener('change',window.comptivaUpdateProductPriceEditor);n.dataset.priceBound='1';}});
     if(patronStore&&!patronStore.dataset.currencyBound){patronStore.addEventListener('change',window.comptivaLoadStoreCurrencyConfig);patronStore.dataset.currencyBound='1';}
     const currencyMode=$('multiStoreOwnerCurrencyMode');if(currencyMode&&!currencyMode.dataset.primaryBound){currencyMode.addEventListener('change',window.comptivaSyncPrimaryCurrencyChoices);currencyMode.dataset.primaryBound='1';}
-    if(patronStore&&patronStore.value){window.comptivaLoadStoreCurrencyConfig();await window.comptivaLoadPatronSaleCatalog();}
+    if(patronStore&&patronStore.value){window.comptivaLoadStoreCurrencyConfig();await window.comptivaLoadPatronSaleCatalog();await window.comptivaLoadCancellableCreditSales();}const expenseDate=$('multiStoreOwnerExpenseDate');if(expenseDate&&!expenseDate.value)expenseDate.value=new Date().toISOString().slice(0,10);
     if(organization){status('Organisation chargée depuis Firebase. Les magasins et invitations affichés proviennent du serveur.');
       if(owner()&&window.comptivaLoadPatronDashboard)window.comptivaLoadPatronDashboard();
     }else status('Aucune organisation multi-magasins n’est encore créée pour ce compte.');
@@ -498,6 +498,8 @@
   window.comptivaLoadSupplierProducts=async function(){
     const storeId=$('multiStoreSupplierStore')?.value, node=$('multiStoreSupplierLines');
     if(!node)return;
+    const currencySelect=$('multiStoreSupplierCurrency'),selectedStore=stores.find(item=>item.id===storeId);
+    if(currencySelect){const allowed=selectedStore?.currencyMode==='XOF_ONLY'?['XOF']:selectedStore?.currencyMode==='GNF_AND_XOF'?['GNF','XOF']:['GNF'];const previous=currencySelect.value;currencySelect.innerHTML=allowed.map(code=>'<option value="'+code+'">'+(code==='XOF'?'FCFA (XOF)':'GNF')+'</option>').join('');currencySelect.value=allowed.includes(previous)?previous:allowed[0];}
     supplierProducts=[];
     if(!storeId){node.innerHTML='<div class="empty">Choisissez un magasin pour charger ses produits.</div>';return;}
     node.textContent='Chargement des produits…';
@@ -514,25 +516,29 @@
     if(node.querySelectorAll('[data-supplier-line]').length>=50)return status('Maximum de 50 lignes par commande.',true);
     const row=document.createElement('div');row.dataset.supplierLine='1';row.className='formgrid';
     const options='<option value="">Choisir un produit</option>'+supplierProducts.map(p=>'<option value="'+esc(p.productId)+'">'+esc(p.name)+' · stock '+esc(p.quantity)+'</option>').join('');
-    row.innerHTML='<div class="field"><label>Produit</label><select data-product>'+options+'</select></div><div class="field"><label>Quantité commandée</label><input data-quantity type="number" min="0.01" step="0.01" value="1"></div><div class="field"><label>Coût unitaire (GNF)</label><input data-cost type="number" min="1" step="1"></div><div class="field"><button class="soft" type="button" data-remove>Retirer</button></div>';
+    const currency=$('multiStoreSupplierCurrency')?.value||'GNF';
+    row.innerHTML='<div class="field"><label>Produit</label><select data-product>'+options+'</select></div><div class="field"><label>Quantité commandée</label><input data-quantity type="number" min="0.01" step="0.01" value="1"></div><div class="field"><label>Coût unitaire ('+esc(currency)+')</label><input data-cost type="number" min="1" step="1"></div><div class="field"><button class="soft" type="button" data-remove>Retirer</button></div>';
     row.querySelector('[data-remove]').addEventListener('click',()=>row.remove());
     node.appendChild(row);
   };
   window.comptivaCreateSupplierOrder=async function(){
     if(!ready()||!owner())return status('Seul le patron connecté peut créer une commande fournisseur.',true);
     const storeId=$('multiStoreSupplierStore')?.value,supplierName=$('multiStoreSupplierName')?.value.trim();
+    const currency=$('multiStoreSupplierCurrency')?.value||'GNF';
+    const store=stores.find(item=>item.id===storeId&&item.status==='active');
+    const acceptedCurrencies=store?.currencyMode==='XOF_ONLY'?['XOF']:store?.currencyMode==='GNF_AND_XOF'?['GNF','XOF']:['GNF'];
     const supplierPhone=$('multiStoreSupplierPhone')?.value.trim()||'',notes=$('multiStoreSupplierNotes')?.value.trim()||'';
     const rows=Array.from($('multiStoreSupplierLines')?.querySelectorAll('[data-supplier-line]')||[]);
     const lines=rows.map(row=>({productId:row.querySelector('[data-product]')?.value,
       quantity:Number(row.querySelector('[data-quantity]')?.value),unitCost:Number(row.querySelector('[data-cost]')?.value)}));
-    if(!storeId||!supplierName||!lines.length||lines.some(x=>!x.productId||!Number.isFinite(x.quantity)||x.quantity<=0||Math.round(x.quantity*100)!==x.quantity*100||!Number.isSafeInteger(x.unitCost)||x.unitCost<=0))
+    if(!storeId||!store||!acceptedCurrencies.includes(currency)||!supplierName||!lines.length||lines.some(x=>!x.productId||!Number.isFinite(x.quantity)||x.quantity<=0||Math.round(x.quantity*100)!==x.quantity*100||!Number.isSafeInteger(x.unitCost)||x.unitCost<=0))
       return status('Renseignez le magasin, le fournisseur et chaque produit, quantité et coût unitaire.',true);
     const ids=lines.map(x=>x.productId);if(new Set(ids).size!==ids.length)return status('Chaque produit doit apparaître une seule fois dans la commande.',true);
     const orderId='supplier_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
     const idempotencyKey='supplier_create_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
     const button=$('multiStoreSupplierCreateButton');if(button)button.disabled=true;
     try{
-      await callComptivaTaskFunction('createSupplierOrder',{orgId:organization.id,storeId,orderId,idempotencyKey,supplierName,supplierPhone,notes,lines});
+      await callComptivaTaskFunction('createSupplierOrder',{orgId:organization.id,storeId,orderId,idempotencyKey,supplierName,supplierPhone,notes,currency,lines});
       $('multiStoreSupplierName').value='';$('multiStoreSupplierPhone').value='';$('multiStoreSupplierNotes').value='';
       if($('multiStoreSupplierLines'))$('multiStoreSupplierLines').innerHTML='';
       window.comptivaAddSupplierLine();
@@ -737,6 +743,91 @@
     if(!product||price===null||!Number.isFinite(qty)||qty<=0){node.textContent='Sélectionnez un article, une devise autorisée et une quantité valide.';return;}
     node.textContent='Prix unitaire : '+price.toLocaleString('fr-FR')+' '+saleCurrencyLabel(currency)+' · Total : '+Math.round(qty*price).toLocaleString('fr-FR')+' '+saleCurrencyLabel(currency)+' · Stock : '+Number(product.quantity).toLocaleString('fr-FR');
   };
+  window.comptivaRecordStoreExpense=async function(){
+    const button=$('multiStoreOwnerExpenseButton'),statusNode=$('multiStoreOwnerExpenseStatus');
+    if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
+    const storeId=$('multiStoreOwnerSalesStore')?.value;
+    const store=stores.find(item=>item.id===storeId&&item.status==='active');
+    const category=$('multiStoreOwnerExpenseCategory')?.value?.trim()||'';
+    const description=$('multiStoreOwnerExpenseDescription')?.value?.trim()||'';
+    const amount=Number($('multiStoreOwnerExpenseAmount')?.value);
+    const currency=$('multiStoreOwnerExpenseCurrency')?.value;
+    const date=$('multiStoreOwnerExpenseDate')?.value;
+    const method=$('multiStoreOwnerExpenseMethod')?.value;
+    const note=$('multiStoreOwnerExpenseNote')?.value||'';
+    const allowed=store?.currencyMode==='XOF_ONLY'?['XOF']:store?.currencyMode==='GNF_AND_XOF'?['GNF','XOF']:['GNF'];
+    if(!storeId||!store||!category||category.length>80||!description||description.length>240||
+       !Number.isSafeInteger(amount)||amount<=0||!allowed.includes(currency)||
+       !date||!['Espèces','Orange Money','Mobile Money','Autre'].includes(method)||note.length>500){
+      if(statusNode)statusNode.textContent='Vérifiez le magasin, la catégorie, la description, le montant entier, la devise autorisée, la date et le mode de paiement.';
+      return;
+    }
+    const payload={storeId,category,description,amount,currency,date,method,note};
+    const pending=pendingOperation('multiStoreOwnerExpenseButton','expense',payload);
+    if(pending.error){statusNode.textContent=pending.error;return;}
+    button.disabled=true;
+    statusNode.textContent='Validation serveur et écriture transactionnelle du registre financier…';
+    let success=false;
+    try{
+      const result=await callComptivaTaskFunction('recordStoreExpense',{
+        orgId:organization.id,storeId,expenseId:'expense_'+pending.id,idempotencyKey:pending.id,
+        category,description,amount,currency,date,method,note
+      });
+      statusNode.textContent=result.alreadyApplied?'Cette dépense avait déjà été enregistrée. Aucun doublon créé.':'Dépense enregistrée côté serveur et inscrite au registre financier.';
+      $('multiStoreOwnerExpenseCategory').value='';
+      $('multiStoreOwnerExpenseDescription').value='';
+      $('multiStoreOwnerExpenseAmount').value='';
+      $('multiStoreOwnerExpenseNote').value='';
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+      success=true;
+    }catch(error){
+      statusNode.textContent='Dépense non confirmée : '+(error.message||error)+'. Réessayez avec les mêmes valeurs pour éviter un doublon.';
+    }finally{finishOperation(button,success);}
+  };
+
+  window.comptivaLoadCancellableCreditSales=async function(){
+    const select=$('multiStoreOwnerCancellableSale'),statusNode=$('multiStoreOwnerCancelSaleStatus');
+    const storeId=$('multiStoreOwnerSalesStore')?.value;
+    if(!select)return;
+    select.innerHTML='<option value="">Chargement des ventes éligibles…</option>';
+    if(!ready()||!owner()||!storeId){select.innerHTML='<option value="">Choisir un magasin actif</option>';return;}
+    try{
+      const result=await callComptivaTaskFunction('getStoreCancellableCreditSales',{orgId:organization.id,storeId});
+      const sales=Array.isArray(result.sales)?result.sales:[];
+      select.innerHTML='<option value="">Choisir une vente à crédit impayée</option>'+
+        sales.map(s=>'<option value="'+esc(s.saleId)+'">'+esc(s.productName)+' · '+esc(String(s.quantity))+' unité(s) · '+esc(s.saleId)+'</option>').join('');
+      if(result.truncated&&statusNode)statusNode.textContent='Liste limitée aux 200 premières ventes du magasin.';
+      else if(statusNode)statusNode.textContent=sales.length?'Ventes éligibles chargées depuis le serveur.':'Aucune vente à crédit impayée éligible.';
+    }catch(error){
+      select.innerHTML='<option value="">Chargement impossible</option>';
+      if(statusNode)statusNode.textContent='Liste des ventes indisponible : '+(error.message||error);
+    }
+  };
+
+  window.comptivaCancelStoreCreditSale=async function(){
+    const button=$('multiStoreOwnerCancelSaleButton'),statusNode=$('multiStoreOwnerCancelSaleStatus');
+    if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}
+    const storeId=$('multiStoreOwnerSalesStore')?.value,saleId=$('multiStoreOwnerCancellableSale')?.value;
+    if(!storeId||!saleId){statusNode.textContent='Choisissez une vente à crédit éligible.';return;}
+    if(!window.confirm('Confirmer l’annulation de cette vente ? Le serveur vérifiera qu’aucun remboursement n’existe et restaurera le stock une seule fois.'))return;
+    const pending=pendingOperation('multiStoreOwnerCancelSaleButton','sale_cancel',{storeId,saleId});
+    if(pending.error){statusNode.textContent=pending.error;return;}
+    button.disabled=true;statusNode.textContent='Vérification de la dette, des remboursements et du stock côté serveur…';
+    let success=false;
+    try{
+      const result=await callComptivaTaskFunction('cancelUnpaidStoreCreditSale',{
+        orgId:organization.id,storeId,saleId,idempotencyKey:pending.id
+      });
+      statusNode.textContent=result.alreadyApplied?'Cette annulation avait déjà été appliquée. Aucun second mouvement créé.':'Vente annulée côté serveur ; dette clôturée et stock restauré une seule fois.';
+      await window.comptivaLoadCancellableCreditSales();
+      await window.comptivaLoadPatronSaleCatalog();
+      if(window.comptivaLoadPatronDashboard)await window.comptivaLoadPatronDashboard();
+      success=true;
+    }catch(error){
+      statusNode.textContent='Annulation refusée ou non confirmée : '+(error.message||error);
+    }finally{finishOperation(button,success);}
+  };
+
   window.comptivaRecordPatronSale=async function(){
     const button=$('multiStoreOwnerSaleButton'),statusNode=$('multiStoreOwnerSalesStatus');
     if(!ready()||!owner()||!button){if(statusNode)statusNode.textContent='Accès patron indisponible.';return;}

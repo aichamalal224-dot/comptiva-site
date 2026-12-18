@@ -381,11 +381,11 @@ exports.getStoreIncomingTransfers = onCall({ region: REGION }, async function(re
 // Commandes fournisseurs : documents dédiés, journal append-only et réception transactionnelle.
 // Le fournisseur est externe : seul le patron consigne sa réponse (aucun faux compte fournisseur).
 exports.createSupplierOrder = onCall({ region: REGION }, async function(request) {
-  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines } = request.data || {};
+  const { orgId, storeId, orderId, idempotencyKey, supplierName, supplierPhone='', notes='', lines, currency='GNF' } = request.data || {};
   if (!safeId(orgId) || !safeId(storeId) || !safeId(orderId) || !safeId(idempotencyKey) ||
       typeof supplierName !== 'string' || !supplierName.trim() || supplierName.trim().length > 120 ||
       typeof supplierPhone !== 'string' || supplierPhone.length > 30 ||
-      typeof notes !== 'string' || notes.length > 1000 ||
+      typeof notes !== 'string' || notes.length > 1000 || !['GNF','XOF'].includes(currency) ||
       !Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
     fail('invalid-argument', 'Informations de commande fournisseur invalides.');
   }
@@ -405,10 +405,15 @@ exports.createSupplierOrder = onCall({ region: REGION }, async function(request)
   const idemRef = actor.orgRef.collection('supplierOrderIdempotency').doc(idempotencyKey);
   const productRefs = normalized.map(line => actor.storeRef.collection('products').doc(line.productId));
   await db.runTransaction(async tx => {
-    const [orderSnap, idemSnap, ...productSnaps] = await Promise.all([
-      tx.get(orderRef), tx.get(idemRef), ...productRefs.map(ref => tx.get(ref))
+    const [orderSnap, idemSnap, storeSnap, ...productSnaps] = await Promise.all([
+      tx.get(orderRef), tx.get(idemRef), tx.get(actor.storeRef), ...productRefs.map(ref => tx.get(ref))
     ]);
     if (orderSnap.exists || idemSnap.exists) fail('already-exists', 'Cette commande ou sa clé existe déjà.');
+    const store = storeSnap.data() || {};
+    const acceptedCurrencies = store.currencyMode === 'XOF_ONLY' ? ['XOF'] :
+      store.currencyMode === 'GNF_AND_XOF' ? ['GNF','XOF'] : ['GNF'];
+    if (!storeSnap.exists || store.status !== 'active' || !acceptedCurrencies.includes(currency))
+      fail('failed-precondition', 'Devise non autorisée ou magasin inactif pour cette commande.');
     const safeLines = normalized.map((line, index) => {
       const snap = productSnaps[index];
       if (!snap.exists) fail('not-found', 'Un produit de la commande est introuvable.');
@@ -422,7 +427,7 @@ exports.createSupplierOrder = onCall({ region: REGION }, async function(request)
     });
     tx.create(orderRef, {
       id: orderId, workflowType: 'supplier_order', organizationId: orgId, storeId,
-      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(),
+      supplierName: supplierName.trim(), supplierPhone: supplierPhone.trim(), notes: notes.trim(), currency,
       lines: safeLines, status: 'submitted', createdBy: actor.uid,
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
     });
@@ -490,14 +495,22 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
     actor.orgRef.collection('stockMovements').doc('supplier_receipt_' + receiptId + '_' + productId));
   const purchaseRefs = [...incoming.keys()].map(productId =>
     actor.storeRef.collection('purchases').doc('supplier_' + receiptId + '_' + productId));
+  const ledgerRefs = [...incoming.keys()].map(productId =>
+    actor.orgRef.collection('financialLedger').doc('purchase_' + receiptId + '_' + productId));
   let resultingStatus = '';
   let alreadyApplied = false;
   await db.runTransaction(async tx => {
     const orderSnap = await tx.get(orderRef);
-    const [receiptSnap, idemSnap, ...productSnaps] = await Promise.all([
-      tx.get(receiptRef), tx.get(idemRef),
-      ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId)))
+    const [receiptSnap, idemSnap, storeSnap, ...relatedSnaps] = await Promise.all([
+      tx.get(receiptRef), tx.get(idemRef), tx.get(actor.storeRef),
+      ...[...incoming.keys()].map(productId => tx.get(actor.storeRef.collection('products').doc(productId))),
+      ...purchaseRefs.map(ref => tx.get(ref)), ...ledgerRefs.map(ref => tx.get(ref)), ...movementRefs.map(ref => tx.get(ref))
     ]);
+    const lineCount = incoming.size;
+    const productSnaps = relatedSnaps.slice(0, lineCount);
+    const purchaseSnaps = relatedSnaps.slice(lineCount, lineCount * 2);
+    const ledgerSnaps = relatedSnaps.slice(lineCount * 2, lineCount * 3);
+    const movementSnaps = relatedSnaps.slice(lineCount * 3, lineCount * 4);
     if (!orderSnap.exists) fail('not-found', 'Commande fournisseur introuvable.');
     if (receiptSnap.exists || idemSnap.exists) {
       const priorReceipt = receiptSnap.exists ? receiptSnap.data() : null;
@@ -515,6 +528,22 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       if (receiptSnap.exists && idemSnap.exists && priorReceipt.organizationId === orgId &&
           priorReceipt.storeId === storeId && priorReceipt.orderId === orderId &&
           priorIdem.orderId === orderId && priorIdem.receiptId === receiptId && sameLines) {
+        const completeHistory = purchaseSnaps.every(snap => snap.exists) &&
+          ledgerSnaps.every(snap => snap.exists) && movementSnaps.every(snap => snap.exists);
+        if (!completeHistory) fail('data-loss', 'Réception enregistrée mais registre d’achat, mouvement de stock ou journal financier incomplet. Vérification requise.');
+        for (let i = 0; i < lineCount; i++) {
+          const purchase = purchaseSnaps[i].data() || {}, ledger = ledgerSnaps[i].data() || {}, movement = movementSnaps[i].data() || {};
+          const productId = [...incoming.keys()][i], receivedQty = incoming.get(productId);
+          if (purchase.organizationId !== orgId || purchase.storeId !== storeId || purchase.productId !== productId ||
+              purchase.supplierReceiptId !== receiptId || purchase.supplierOrderId !== orderId ||
+              purchase.quantity !== receivedQty || ledger.operationType !== 'purchase' ||
+              ledger.operationId !== receiptId || ledger.productId !== productId || ledger.direction !== 'outflow' ||
+              ledger.amount !== purchase.amount || ledger.currency !== (purchase.currency || 'GNF') ||
+              movement.movementType !== 'supplier_receipt' || movement.operationId !== receiptId ||
+              movement.productId !== productId || movement.quantityDelta !== receivedQty) {
+            fail('data-loss', 'Historique de réception, achat ou journal financier incohérent. Vérification requise.');
+          }
+        }
         resultingStatus = orderSnap.data().status;
         alreadyApplied = true;
         return;
@@ -522,6 +551,12 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       fail('already-exists', 'Cette référence ou cette clé de réception a déjà servi pour une autre opération.');
     }
     const order = orderSnap.data() || {};
+    const store = storeSnap.data() || {};
+    const orderCurrency = order.currency || 'GNF';
+    const acceptedCurrencies = store.currencyMode === 'XOF_ONLY' ? ['XOF'] :
+      store.currencyMode === 'GNF_AND_XOF' ? ['GNF','XOF'] : ['GNF'];
+    if (!storeSnap.exists || store.status !== 'active' || !acceptedCurrencies.includes(orderCurrency))
+      fail('failed-precondition', 'Devise de commande non autorisée ou magasin inactif.');
     if (order.workflowType !== 'supplier_order' || order.organizationId !== orgId || order.storeId !== storeId ||
         !['supplier_accepted','partially_received'].includes(order.status) || !Array.isArray(order.lines)) {
       fail('failed-precondition', 'La commande doit être acceptée avant toute réception.');
@@ -563,9 +598,14 @@ exports.receiveSupplierOrder = onCall({ region: REGION }, async function(request
       tx.create(purchaseRefs[i], { id: purchaseRefs[i].id, organizationId: orgId, storeId,
         item: item.line.productName || item.product.name || item.productId, supplier: order.supplierName,
         productId: item.productId, quantity: item.receivedQty, unitPrice: item.line.unitCost,
-        amount: item.amount, method, date: new Date().toISOString().slice(0,10),
+        amount: item.amount, currency: orderCurrency, method, date: new Date().toISOString().slice(0,10),
         supplierOrderId: orderId, supplierReceiptId: receiptId, createdBy: actor.uid,
         createdAt: FieldValue.serverTimestamp() });
+      tx.create(ledgerRefs[i], { id: ledgerRefs[i].id, organizationId: orgId, storeId,
+        operationType: 'purchase', operationId: receiptId, productId: item.productId,
+        direction: 'outflow', amount: item.amount, currency: orderCurrency, method,
+        supplierName: order.supplierName, idempotencyKey: 'supplier_receipt_' + idempotencyKey,
+        createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
     }
     resultingStatus = complete ? 'received' : 'partially_received';
     tx.update(orderRef, { lines: nextLines, status: resultingStatus,
@@ -635,18 +675,22 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
   const debtRef = actor.storeRef.collection('debts').doc('debt_' + saleId);
   const idemRef = actor.orgRef.collection('saleIdempotency').doc(idempotencyKey);
   const movementRef = actor.orgRef.collection('stockMovements').doc('sale_' + saleId);
+  const ledgerRef = actor.orgRef.collection('financialLedger').doc('sale_' + saleId);
   const qtyUnits = quantity(qty);
   const clientRef = clientName.trim() ? actor.storeRef.collection('clients').doc() : null;
   let response = null;
   await db.runTransaction(async tx => {
-    const [productSnap, saleSnap, debtSnap, idemSnap, movementSnap] = await Promise.all([
-      tx.get(productRef), tx.get(saleRef), tx.get(debtRef), tx.get(idemRef), tx.get(movementRef)
+    const [productSnap, saleSnap, debtSnap, idemSnap, movementSnap, ledgerSnap] = await Promise.all([
+      tx.get(productRef), tx.get(saleRef), tx.get(debtRef), tx.get(idemRef), tx.get(movementRef), tx.get(ledgerRef)
     ]);
     const signature = JSON.stringify({orgId,storeId,saleId,productId,qtyUnits,method,cashAmount,mobileAmount,
       clientName:clientName.trim(),clientPhone:clientPhone.trim()});
-    if (idemSnap.exists || saleSnap.exists || movementSnap.exists) {
+    if (idemSnap.exists || saleSnap.exists || movementSnap.exists || ledgerSnap.exists) {
       const prior = idemSnap.exists ? idemSnap.data() : {};
-      if (prior.signature === signature && saleSnap.exists && movementSnap.exists) {
+      const priorLedger = ledgerSnap.exists ? ledgerSnap.data() : {};
+      if (prior.signature === signature && saleSnap.exists && movementSnap.exists && ledgerSnap.exists &&
+          priorLedger.operationType === 'sale' && priorLedger.operationId === saleId &&
+          priorLedger.amount === prior.total && priorLedger.currency === 'GNF') {
         response = { ok:true, saleId, total:prior.total, debtId:prior.debtId || null, alreadyApplied:true };
         return;
       }
@@ -701,9 +745,188 @@ exports.recordStoreSale = onCall({ region: REGION }, async function(request) {
       movementType:'sale', operationId:saleId, quantityDelta:-qty,
       idempotencyKey:'sale_'+idempotencyKey, createdBy:actor.uid,
       createdAt:FieldValue.serverTimestamp() });
+    tx.create(ledgerRef, { id:ledgerRef.id, organizationId:orgId, storeId,
+      operationType:'sale', operationId:saleId, direction:'sale', amount:total,
+      grossAmount:total, paidAmount, creditAmount, currency:'GNF', method,
+      cashAmount:recordedCashAmount, mobileAmount:recordedMobileAmount,
+      createdBy:actor.uid, createdAt:FieldValue.serverTimestamp() });
     tx.create(idemRef, { saleId, signature, total, debtId:creditAmount>0?debtRef.id:null,
       createdBy:actor.uid, createdAt:FieldValue.serverTimestamp() });
     response = { ok:true, saleId, total, debtId:creditAmount>0?debtRef.id:null, alreadyApplied:false };
+  });
+  return response;
+});
+
+exports.recordStoreExpense = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, expenseId, idempotencyKey } = request.data || {};
+  const { normalizeStoreExpense } = require('./financial-ledger');
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(expenseId) || !safeId(idempotencyKey)) {
+    fail('invalid-argument', 'Référence de dépense invalide.');
+  }
+  let expense;
+  try {
+    expense = normalizeStoreExpense(request.data || {});
+  } catch (error) {
+    fail('invalid-argument', error.message || 'Données de dépense invalides.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'expenses:create');
+  const expenseRef = actor.storeRef.collection('expenses').doc(expenseId);
+  const idemRef = actor.orgRef.collection('expenseIdempotency').doc(idempotencyKey);
+  const ledgerRef = actor.orgRef.collection('financialLedger').doc('expense_' + expenseId);
+  let response = null;
+  await db.runTransaction(async tx => {
+    const [storeSnap, expenseSnap, idemSnap, ledgerSnap] = await Promise.all([
+      tx.get(actor.storeRef), tx.get(expenseRef), tx.get(idemRef), tx.get(ledgerRef)
+    ]);
+    if (!storeSnap.exists || storeSnap.data().status !== 'active') {
+      fail('failed-precondition', 'Magasin inactif : dépense refusée.');
+    }
+    const store = storeSnap.data() || {};
+    const acceptedCurrencies = store.currencyMode === 'XOF_ONLY' ? ['XOF'] :
+      store.currencyMode === 'GNF_AND_XOF' ? ['GNF', 'XOF'] : ['GNF'];
+    if (!acceptedCurrencies.includes(expense.currency)) {
+      fail('failed-precondition', 'La devise de cette dépense n’est pas autorisée pour ce magasin.');
+    }
+    const signature = JSON.stringify({ orgId, storeId, ...expense });
+    if (expenseSnap.exists || idemSnap.exists || ledgerSnap.exists) {
+      const prior = idemSnap.exists ? idemSnap.data() : {};
+      const priorExpense = expenseSnap.exists ? expenseSnap.data() : {};
+      const priorLedger = ledgerSnap.exists ? ledgerSnap.data() : {};
+      if (prior.signature === signature && expenseSnap.exists && ledgerSnap.exists) {
+        const expenseMatches = priorExpense.organizationId === orgId && priorExpense.storeId === storeId &&
+          priorExpense.id === expenseId && priorExpense.amount === expense.amount &&
+          priorExpense.currency === expense.currency && priorExpense.description === expense.description;
+        const ledgerMatches = priorLedger.organizationId === orgId && priorLedger.storeId === storeId &&
+          priorLedger.operationType === 'expense' && priorLedger.operationId === expenseId &&
+          priorLedger.direction === 'outflow' && priorLedger.amount === expense.amount &&
+          priorLedger.currency === expense.currency && priorLedger.idempotencyKey === idempotencyKey;
+        if (!expenseMatches || !ledgerMatches) fail('data-loss', 'Dépense déjà référencée mais registre financier incohérent. Vérification requise.');
+        response = { ok: true, expenseId, alreadyApplied: true };
+        return;
+      }
+      fail('already-exists', 'Cette dépense ou sa clé d’idempotence est déjà utilisée.');
+    }
+    tx.create(expenseRef, {
+      id: expenseId, organizationId: orgId, storeId, ...expense,
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp()
+    });
+    tx.create(ledgerRef, {
+      id: ledgerRef.id, organizationId: orgId, storeId,
+      operationType: 'expense', operationId: expenseId, direction: 'outflow',
+      amount: expense.amount, currency: expense.currency, category: expense.category,
+      method: expense.method, idempotencyKey, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    tx.create(idemRef, {
+      expenseId, signature, storeId, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    response = { ok: true, expenseId, alreadyApplied: false };
+  });
+  return response;
+});
+
+exports.getStoreCancellableCreditSales = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId } = request.data || {};
+  const actor = await actorFor.call(request, orgId, storeId, 'sales:read');
+  const snapshot = await actor.storeRef.collection('sales').limit(200).get();
+  const sales = snapshot.docs.map(doc => {
+    const sale = doc.data() || {};
+    if (sale.organizationId !== orgId || sale.storeId !== storeId ||
+        sale.saleType !== 'credit' || sale.paidAmount !== 0 || sale.cancelledAt ||
+        !safeId(sale.id) || sale.id !== doc.id || !safeId(sale.debtId) ||
+        !safeId(sale.productId) || !nonNegativeQty(sale.quantity)) return null;
+    return { saleId: doc.id, productName: typeof sale.productName === 'string' ? sale.productName : doc.id,
+      quantity: sale.quantity, total: sale.total, creditAmount: sale.creditAmount, date: sale.date || null };
+  }).filter(Boolean);
+  return { sales, truncated: snapshot.size === 200 };
+});
+
+exports.cancelUnpaidStoreCreditSale = onCall({ region: REGION }, async function(request) {
+  const { orgId, storeId, saleId, idempotencyKey } = request.data || {};
+  if (!safeId(orgId) || !safeId(storeId) || !safeId(saleId) || !safeId(idempotencyKey)) {
+    fail('invalid-argument', 'Référence d’annulation invalide.');
+  }
+  const actor = await actorFor.call(request, orgId, storeId, 'sales:cancel');
+  const saleRef = actor.storeRef.collection('sales').doc(saleId);
+  const initialSaleSnap = await saleRef.get();
+  if (!initialSaleSnap.exists) fail('not-found', 'Vente introuvable.');
+  const initialSale = initialSaleSnap.data() || {};
+  if (!safeId(initialSale.debtId) || !safeId(initialSale.productId)) {
+    fail('failed-precondition', 'Vente non éligible à cette annulation sécurisée.');
+  }
+  const debtRef = actor.storeRef.collection('debts').doc(initialSale.debtId);
+  const productRef = actor.storeRef.collection('products').doc(initialSale.productId);
+  const idemRef = actor.orgRef.collection('saleCancellationIdempotency').doc(idempotencyKey);
+  const movementRef = actor.orgRef.collection('stockMovements').doc('sale_cancel_' + saleId);
+  const ledgerRef = actor.orgRef.collection('financialLedger').doc('sale_cancellation_' + saleId);
+  const paymentHistory = db.collectionGroup('payments')
+    .where('organizationId', '==', orgId).where('debtId', '==', initialSale.debtId);
+  const signature = JSON.stringify({ orgId, storeId, saleId });
+  let response = null;
+  await db.runTransaction(async tx => {
+    const [saleSnap, debtSnap, productSnap, idemSnap, movementSnap, ledgerSnap, paymentsSnap] = await Promise.all([
+      tx.get(saleRef), tx.get(debtRef), tx.get(productRef), tx.get(idemRef),
+      tx.get(movementRef), tx.get(ledgerRef), tx.get(paymentHistory)
+    ]);
+    if (!saleSnap.exists) fail('not-found', 'Vente introuvable.');
+    const sale = saleSnap.data() || {};
+    if (idemSnap.exists || movementSnap.exists || ledgerSnap.exists) {
+      const prior = idemSnap.exists ? idemSnap.data() : {};
+      const priorDebt = debtSnap.exists ? debtSnap.data() : {};
+      const priorMovement = movementSnap.exists ? movementSnap.data() : {};
+      const priorLedger = ledgerSnap.exists ? ledgerSnap.data() : {};
+      if (prior.signature === signature && sale.cancelledAt && debtSnap.exists && movementSnap.exists && ledgerSnap.exists) {
+        const historyMatches = sale.cancellationId === 'sale_cancel_' + saleId &&
+          priorDebt.status === 'cancelled' && priorDebt.cancellationId === 'sale_cancel_' + saleId &&
+          priorMovement.movementType === 'sale_cancellation' && priorMovement.operationId === saleId &&
+          priorMovement.quantityDelta === sale.quantity && priorLedger.operationType === 'sale_cancellation' &&
+          priorLedger.operationId === saleId && priorLedger.direction === 'reversal' &&
+          priorLedger.amount === sale.creditAmount;
+        if (!historyMatches) fail('data-loss', 'Annulation référencée mais historique financier ou stock incohérent. Vérification requise.');
+        response = { ok: true, saleId, alreadyApplied: true };
+        return;
+      }
+      fail('already-exists', 'Cette annulation ou sa clé d’idempotence a déjà servi.');
+    }
+    if (sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== saleId ||
+        sale.saleType !== 'credit' || sale.paidAmount !== 0 || sale.cancelledAt ||
+        sale.debtId !== initialSale.debtId || sale.productId !== initialSale.productId ||
+        !safeId(sale.clientId) || !positiveInt(sale.total) || sale.creditAmount !== sale.total ||
+        !nonNegativeQty(sale.quantity) || sale.quantity <= 0) {
+      fail('failed-precondition', 'Seule une vente à crédit entièrement impayée et non annulée peut être annulée.');
+    }
+    if (!debtSnap.exists || !productSnap.exists) fail('failed-precondition', 'Dette ou produit lié introuvable.');
+    const debt = debtSnap.data() || {}, product = productSnap.data() || {};
+    if (debt.organizationId !== orgId || debt.storeId !== storeId || debt.saleId !== saleId ||
+        debt.amount !== sale.creditAmount || debt.clientId !== sale.clientId || debt.paidAmount !== 0 ||
+        debt.remaining !== debt.amount || debt.status !== 'unpaid' ||
+        product.organizationId !== orgId || product.storeId !== storeId ||
+        (product.productId && product.productId !== sale.productId) ||
+        !nonNegativeQty(product.quantity)) {
+      fail('failed-precondition', 'Dette ou stock incohérent : annulation refusée.');
+    }
+    if (!paymentsSnap.empty) fail('failed-precondition', 'Des remboursements existent pour cette dette : annulation refusée.');
+    const nextUnits = quantity(product.quantity) + quantity(sale.quantity);
+    if (!Number.isSafeInteger(nextUnits) || nextUnits > Number.MAX_SAFE_INTEGER) {
+      fail('failed-precondition', 'Le stock restauré dépasserait la limite représentable.');
+    }
+    tx.update(productRef, { quantity: fromUnits(nextUnits), updatedAt: FieldValue.serverTimestamp() });
+    tx.update(debtRef, { status: 'cancelled', remaining: 0, cancelledAt: FieldValue.serverTimestamp(),
+      cancellationId: 'sale_cancel_' + saleId, updatedAt: FieldValue.serverTimestamp() });
+    tx.update(saleRef, { cancelledAt: FieldValue.serverTimestamp(), cancellationId: 'sale_cancel_' + saleId,
+      cancellationReason: 'unpaid_credit_sale', updatedAt: FieldValue.serverTimestamp() });
+    tx.create(movementRef, { id: movementRef.id, organizationId: orgId, storeId,
+      productId: sale.productId, movementType: 'sale_cancellation', operationId: saleId,
+      quantityDelta: sale.quantity, idempotencyKey: 'sale_cancel_' + idempotencyKey,
+      createdBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(ledgerRef, { id: ledgerRef.id, organizationId: orgId, storeId,
+      operationType: 'sale_cancellation', operationId: saleId, direction: 'reversal',
+      amount: sale.creditAmount, currency: sale.currency || null, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp() });
+    tx.create(idemRef, { saleId, signature, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp() });
+    response = { ok: true, saleId, stockRestored: sale.quantity, alreadyApplied: false };
   });
   return response;
 });
@@ -907,27 +1130,34 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
     await actorFor.call(request,orgId,debtStoreId,'payments:create');
   const debtRef=debtActor.storeRef.collection('debts').doc(debtId);
   const paymentRef=paymentActor.storeRef.collection('payments').doc(paymentId);
+  const ledgerRef=paymentActor.orgRef.collection('financialLedger').doc('payment_'+paymentId);
   // Clé globale à l'organisation : empêche le même encaissement d'être rejoué
   // depuis deux magasins différents avec deux documents de paiement distincts.
   const idemRef=paymentActor.orgRef.collection('paymentIdempotency').doc(idempotencyKey);
   const historyQuery=db.collectionGroup('payments')
     .where('organizationId','==',orgId).where('debtId','==',debtId);
   await db.runTransaction(async tx=>{
-    const [debtSnap,paymentSnap,idemSnap,historySnap]=await Promise.all([
-      tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef),tx.get(historyQuery)
+    const [debtSnap,paymentSnap,idemSnap,historySnap,ledgerSnap]=await Promise.all([
+      tx.get(debtRef),tx.get(paymentRef),tx.get(idemRef),tx.get(historyQuery),tx.get(ledgerRef)
     ]);
     if(!debtSnap.exists) fail('not-found','Dette introuvable dans le magasin d’origine.');
     const debt=debtSnap.data();
     // Une réponse réseau perdue après validation doit être rejouable sans doubler le paiement.
-    if(paymentSnap.exists||idemSnap.exists){
+    if(paymentSnap.exists||idemSnap.exists||ledgerSnap.exists){
       const prior=paymentSnap.exists?paymentSnap.data():null;
       const idem=idemSnap.exists?idemSnap.data():null;
+      const priorLedger=ledgerSnap.exists?ledgerSnap.data():null;
       const same=!!prior&&!!idem&&idem.paymentId===paymentId&&idem.debtId===debtId&&
         idem.debtStoreId===debtStoreId&&prior.id===paymentId&&prior.idempotencyKey===idempotencyKey&&
         prior.organizationId===orgId&&prior.storeId===storeId&&prior.debtStoreId===debtStoreId&&
         prior.debtId===debtId&&prior.clientId===debt.clientId&&prior.amount===amount&&
         prior.method===method&&prior.createdBy===paymentActor.uid&&prior.status==='posted';
-      if(same)return;
+      if(same){
+        if(!priorLedger||priorLedger.operationType!=='debt_payment'||priorLedger.operationId!==paymentId||
+           priorLedger.direction!=='inflow'||priorLedger.amount!==amount||priorLedger.currency!==(debt.currency||'GNF')||
+           priorLedger.debtId!==debtId) fail('data-loss','Remboursement référencé mais journal financier incomplet ou incohérent.');
+        return;
+      }
       fail('already-exists','Cette clé ou référence de remboursement a déjà servi pour une autre opération.');
     }
     if(debt.organizationId!==orgId||debt.storeId!==debtStoreId||
@@ -965,6 +1195,10 @@ exports.recordSharedDebtPayment = onCall({ region: REGION }, async function(requ
       storeId,debtStoreId,paymentStoreId:storeId,amount,method,createdBy:paymentActor.uid,
       createdAt:FieldValue.serverTimestamp(),status:'posted'});
     tx.create(idemRef,{paymentId,debtId,debtStoreId,createdAt:FieldValue.serverTimestamp()});
+    tx.create(ledgerRef,{id:ledgerRef.id,organizationId:orgId,storeId,debtStoreId,
+      operationType:'debt_payment',operationId:paymentId,direction:'inflow',amount,
+      currency:debt.currency||'GNF',method,debtId,clientId:debt.clientId,
+      createdBy:paymentActor.uid,createdAt:FieldValue.serverTimestamp()});
     tx.update(debtRef,{paidAmount:paidAfter,remaining:remainingAfter,
       status:remainingAfter===0?'paid':'partially_paid',updatedAt:FieldValue.serverTimestamp()});
   });

@@ -219,13 +219,16 @@ service cloud.firestore {
           allow read: if isOrganizationOwner(orgId);
           allow write: if canManageOrganization(orgId);
         }
+        // Les écritures d'achats et de dépenses passent par des opérations serveur
+        // transactionnelles. Le SDK navigateur ne peut ni créer, ni modifier, ni effacer
+        // directement le registre financier. Les Cloud Functions Admin SDK restent autorisées.
         match /purchases/{purchaseId} {
           allow read: if isOrganizationOwner(orgId);
-          allow write: if canManageOrganization(orgId);
+          allow write: if false;
         }
         match /expenses/{expenseId} {
           allow read: if isOrganizationOwner(orgId);
-          allow write: if canManageOrganization(orgId);
+          allow write: if false;
         }
       }
     }
