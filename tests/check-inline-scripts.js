@@ -76,7 +76,7 @@ if (!html.includes('id="currencyTopButton"') ||
     !html.includes('id="currencyTopButtonLabel"') ||
     !html.includes('Devise : à choisir') ||
     !html.includes("function chooseMerchantCurrency(code)") ||
-    !html.includes("openForm('profile');const field=document.getElementById('currency')") ||
+    !html.includes("const selected=comptivaSelectedCurrency(),hasHistory=window.comptivaOwnerStoreMode===true||comptivaHasLegacyCurrencyData()") || !html.includes("db.profile={...(previousProfile||{}),currency:code,updatedAt:new Date().toISOString()}") || !html.includes("if(!saveDB()){db.profile=previousProfile;") ||
     !html.includes("label.textContent=selected==='GNF'?'Devise : GNF':selected==='XOF'?'Devise : FCFA':'Devise : à choisir'") ||
     !html.includes("currencyNotice.classList.remove('hidden')") ||
     !html.includes("currencyNotice.classList.add('hidden')")) {
