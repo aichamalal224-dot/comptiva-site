@@ -630,15 +630,23 @@ try {
     assert(sale.exists && sale.data().total === 1000 && sale.data().currency === "GNF" && movement.exists && product.data().quantity === 8, "Vente historique sans devise explicite : GNF par défaut, mouvement ou stock incorrect.");
   });
 
-  await check("configuration réelle du magasin en GNF et XOF — transaction Firestore et double audit", async () => {
+  await check("configuration réelle du magasin en GNF et XOF — refus sans prix XOF, puis transaction et double audit", async () => {
+    const productRef = db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId);
+    const rejected = await call("/api/stores/currency/configure", ownerToken, "POST", {
+      orgId, storeId, mode: "GNF_AND_XOF", primaryCurrency: "GNF"
+    });
+    assert(rejected.status === 409 && rejected.data.reason === "product_price_missing",
+      "La configuration doit refuser le XOF tant que le produit n'a pas de prix explicite (HTTP " + rejected.status + ").");
+    const unchanged = await db.doc("organizations/" + orgId + "/stores/" + storeId).get();
+    assert((unchanged.data().currencyMode || "GNF_ONLY") === "GNF_ONLY",
+      "Le refus XOF ne doit modifier aucune devise du magasin.");
+    await productRef.update({ salePrices: { GNF: 1000, XOF: 700 } });
     const configured = await call("/api/stores/currency/configure", ownerToken, "POST", {
       orgId, storeId, mode: "GNF_AND_XOF", primaryCurrency: "GNF"
     });
     assert(configured.status === 200 && configured.data.ok === true &&
       configured.data.acceptedCurrencies?.join(",") === "GNF,XOF",
-      "Configuration GNF/XOF refusée (HTTP " + configured.status + ").");
-    await db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId)
-      .update({ salePrices: { GNF: 1000, XOF: 700 } });
+      "Configuration GNF/XOF refusée après ajout des deux prix (HTTP " + configured.status + ").");
     const [store, orgAudit, creatorAudit] = await Promise.all([
       db.doc("organizations/" + orgId + "/stores/" + storeId).get(),
       db.doc("organizations/" + orgId + "/auditLogs/" + configured.data.auditId).get(),
