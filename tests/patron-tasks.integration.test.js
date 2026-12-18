@@ -2169,19 +2169,62 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       quantity: 0.5, method: 'Espèces', reason: 'Retour au-delà de la quantité restante'
     }), error => error.code === 'functions/failed-precondition');
     assert.equal((await productRef.get()).data().quantity, 9);
+    // Deux retours distincts arrivent simultanément sur la même vente :
+    // la transaction doit empêcher tout dépassement de quantité ou double remboursement.
+    const concurrentProductRef = store.collection('products').doc('customer-return-concurrent-product');
+    const concurrentSaleRef = store.collection('sales').doc('customer-return-concurrent-sale');
+    await concurrentProductRef.set({ organizationId: orgId, storeId: 'store-a',
+      productId: concurrentProductRef.id, name: 'Produit concurrent', quantity: 5, salePrice: 1000 });
+    await concurrentSaleRef.set({ id: concurrentSaleRef.id, organizationId: orgId, storeId: 'store-a',
+      productId: concurrentProductRef.id, productName: 'Produit concurrent', quantity: 2,
+      unitPrice: 1000, total: 2000, paidAmount: 2000, creditAmount: 0,
+      currency: 'XOF', clientId: 'customer-return-concurrent-client', cancelledAt: null });
+    const concurrentPayloads = [
+      { orgId, storeId: 'store-a', saleId: concurrentSaleRef.id,
+        returnId: 'customer-return-concurrent-a', idempotencyKey: 'customer-return-concurrent-key-a',
+        quantity: 1, method: 'Espèces', reason: 'Retour simultané A' },
+      { orgId, storeId: 'store-a', saleId: concurrentSaleRef.id,
+        returnId: 'customer-return-concurrent-b', idempotencyKey: 'customer-return-concurrent-key-b',
+        quantity: 1, method: 'Mobile Money', reason: 'Retour simultané B' }
+    ];
+    const concurrentResults = await Promise.all(
+      concurrentPayloads.map(item => callable('recordStoreCustomerReturn')(item))
+    );
+    assert.equal(concurrentResults.every(result => result.data.ok === true), true);
+    assert.equal(concurrentResults.reduce((sum, result) => sum + result.data.grossReturnAmount, 0), 2000);
+    assert.equal(concurrentResults.reduce((sum, result) => sum + result.data.refundAmount, 0), 2000);
+    assert.equal(concurrentResults.reduce((sum, result) => sum + result.data.debtReductionAmount, 0), 0);
+    assert.equal((await concurrentSaleRef.get()).data().returnedQuantity, 2);
+    assert.equal((await concurrentSaleRef.get()).data().refundedPaidAmount, 2000);
+    assert.equal((await concurrentProductRef.get()).data().quantity, 7);
+    for (const item of concurrentPayloads) {
+      const ledgerDoc = await adminDb.doc('organizations/'+orgId+'/financialLedger/customer_return_'+item.returnId).get();
+      assert.equal(ledgerDoc.exists, true);
+      assert.equal(ledgerDoc.data().grossReturnAmount, 1000);
+      assert.equal(ledgerDoc.data().refundAmount, 1000);
+    }
+    assert.equal((await callable('recordStoreCustomerReturn')(concurrentPayloads[0])).data.alreadyApplied, true);
+    assert.equal((await concurrentProductRef.get()).data().quantity, 7);
+
     await assert.rejects(callable('recordStoreCustomerReturn')({
       ...payload, returnId: 'customer-return-invalid-method',
       idempotencyKey: 'customer-return-invalid-method-key', method: 'Crédit fournisseur'
     }), error => error.code === 'functions/invalid-argument');
 
     await Promise.all([
-      saleRef.delete(), mobileSaleRef.delete(), partialSaleRef.delete(), inconsistentSaleRef.delete(), productRef.delete(), creditRef.delete(), debtRef.delete(), partialDebtRef.delete(),
+      saleRef.delete(), mobileSaleRef.delete(), partialSaleRef.delete(), inconsistentSaleRef.delete(), concurrentSaleRef.delete(), concurrentProductRef.delete(), productRef.delete(), creditRef.delete(), debtRef.delete(), partialDebtRef.delete(),
       store.collection('payments').doc(creditApplication.paymentId).delete(), appliedCreditRef.delete(),
       adminDb.doc('organizations/'+orgId+'/customerCreditApplicationIdempotency/'+creditApplication.idempotencyKey).delete(),
       creditApplicationLedger.delete(),
       store.collection('payments').doc(partialPayment.paymentId).delete(),
       adminDb.doc('organizations/'+orgId+'/financialLedger/payment_'+partialPayment.paymentId).delete(),
       adminDb.doc('organizations/'+orgId+'/paymentIdempotency/'+partialPayment.idempotencyKey).delete(),
+      ...concurrentPayloads.flatMap(item => [
+        store.collection('customerReturns').doc(item.returnId).delete(),
+        adminDb.doc('organizations/'+orgId+'/stockMovements/customer_return_'+item.returnId).delete(),
+        adminDb.doc('organizations/'+orgId+'/financialLedger/customer_return_'+item.returnId).delete(),
+        adminDb.doc('organizations/'+orgId+'/customerReturnIdempotency/'+item.idempotencyKey).delete()
+      ]),
       ...['customer-return-credit-first','customer-return-credit-second'].flatMap(id => [
         store.collection('customerReturns').doc(id).delete(),
         adminDb.doc('organizations/'+orgId+'/stockMovements/customer_return_'+id).delete(),
