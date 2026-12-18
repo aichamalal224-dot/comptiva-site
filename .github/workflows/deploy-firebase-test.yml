@@ -12,16 +12,18 @@ concurrency:
 
 jobs:
   deploy-test:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
     runs-on: ubuntu-latest
     steps:
-      - name: Récupérer le code
+      - name: Récupérer le code de la branche TEST
         uses: actions/checkout@v4
+        with:
+          ref: test/cloudflare-firebase-foundation
 
-      - name: Installer Node.js 20
+      - name: Installer Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Installer les dépendances Cloud Functions
         working-directory: functions
