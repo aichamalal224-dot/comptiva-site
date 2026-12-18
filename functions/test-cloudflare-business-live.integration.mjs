@@ -132,7 +132,7 @@ async function cleanup() {
   }
 }
 try {
-  await check("configuration publique des moyens Orange Money et MTN MoMo — TEST sans numéro réel", async () => {
+  await check("configuration publique Orange Money et MTN MoMo — tarifs GNF/XOF et vérification manuelle", async () => {
     const allowedOrigin = process.env.COMPTIVA_ALLOWED_ORIGIN;
     assert(typeof allowedOrigin === "string" && allowedOrigin.startsWith("https://"),
       "L'origine HTTPS de l'interface COMPTIVA TEST n'est pas configurée.");
@@ -153,13 +153,34 @@ try {
     assert(previewResponse.status === 200 &&
       previewResponse.headers.get("access-control-allow-origin") === previewOrigin,
       "Le Worker TEST doit autoriser le domaine de prévisualisation Cloudflare Pages du projet.");
-    assert(data.amount === 75000 && data.durationDays === 30 &&
+    assert(Array.isArray(data.prices) &&
+      data.prices.some(price => price.currency === "GNF" && price.amount === 75000) &&
+      data.prices.some(price => price.currency === "XOF" && price.amount === 5200) &&
+      data.durationDays === 30 &&
       data.manualVerificationRequired === true && data.automaticActivation === false,
-      "Les règles de paiement manuel ne sont pas correctement déclarées.");
-    assert(Array.isArray(data.providers) && data.providers.length === 2 &&
-      data.providers.every(provider => provider.configured === false && provider.number === null),
-      "Un numéro réel ou fictif ne doit pas être publié sans configuration.");
-    return { configuredProviders: 0 };
+      "Les tarifs GNF/XOF ou les règles de vérification manuelle sont incorrects.");
+    assert(Array.isArray(data.providers) && data.providers.length === 2,
+      "Les deux fournisseurs Mobile Money ne sont pas déclarés.");
+    for (const provider of data.providers) {
+      assert(typeof provider.id === "string" && typeof provider.method === "string" &&
+        provider.accounts && ["GNF", "XOF"].every(currency => {
+          const account = provider.accounts[currency];
+          return account && typeof account.configured === "boolean" &&
+            (account.configured
+              ? typeof account.number === "string" && account.number.length >= 6 &&
+                typeof account.beneficiaryName === "string" && account.beneficiaryName.length > 0
+              : account.number === null && account.beneficiaryName === null);
+        }), "Configuration bénéficiaire incomplète pour " + provider.id + ".");
+      assert(provider.configured === provider.accounts.GNF.configured &&
+        provider.number === provider.accounts.GNF.number &&
+        provider.beneficiaryName === provider.accounts.GNF.beneficiaryName,
+        "Les alias GNF historiques ne correspondent pas au compte GNF.");
+    }
+    return {
+      providerCount: data.providers.length,
+      configuredAccounts: data.providers.reduce((total, provider) =>
+        total + ["GNF", "XOF"].filter(currency => provider.accounts[currency].configured).length, 0)
+    };
   });
   const owner = await createIdentity("owner");
   const seller = await createIdentity("seller");
