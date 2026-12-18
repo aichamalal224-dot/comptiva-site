@@ -4,6 +4,7 @@ const path = require('node:path');
 const { initializeApp: initializeClientApp, deleteApp } = require('firebase/app');
 const { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signOut } = require('firebase/auth');
 const { getFunctions, connectFunctionsEmulator, httpsCallable } = require('firebase/functions');
+const { getFirestore: getClientFirestore, connectFirestoreEmulator, doc, setDoc } = require('firebase/firestore');
 const { createRequire } = require('node:module');
 const functionsRequire = createRequire(require.resolve('../functions/package.json'));
 const { initializeApp: initializeAdminApp, deleteApp: deleteAdminApp } = functionsRequire('firebase-admin/app');
@@ -20,7 +21,7 @@ const unregisteredUid = 'it-unregistered-merchant';
 const otherOwnerUid = 'it-other-owner';
 const creatorUid = 'it-creator-email';
 const orgId = 'it-org';
-let adminApp, adminDb, adminAuth, clientApp, clientAuth, functions;
+let adminApp, adminDb, adminAuth, clientApp, clientAuth, clientDb, functions;
 
 async function login(uid) {
   const email = uid === creatorUid ? 'mamadoumalald214@gmail.com' : uid + '@comptiva.test';
@@ -93,6 +94,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       'comptiva-integration-client');
     clientAuth = getAuth(clientApp);
     connectAuthEmulator(clientAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    clientDb = getClientFirestore(clientApp);
+    connectFirestoreEmulator(clientDb, '127.0.0.1', 8080);
     functions = getFunctions(clientApp, region);
     connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 
@@ -1472,6 +1475,15 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(migratedProfile.exists, true);
     assert.equal(migratedProfile.data().name, 'Boutique historique');
     assert.equal(migratedProfile.data().phone, '+224620000000');
+    assert.equal((await legacyRef.get()).data().db.clients.length, 205);
+
+    // Après la bascule atomique, le navigateur ne peut plus réécrire le snapshot legacy.
+    await assert.rejects(
+      setDoc(doc(clientDb, 'users', ownerUid, 'comptivaData', 'main'), {
+        db: { clients: [{ id: 'legacy-client-overwrite', name: 'Écriture interdite' }] }
+      }),
+      error => error.code === 'permission-denied'
+    );
     assert.equal((await legacyRef.get()).data().db.clients.length, 205);
 
     const replay = await migrate({ orgId, storeId: 'migration-store', confirm: true });
