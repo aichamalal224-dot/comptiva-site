@@ -68,7 +68,7 @@ export function createComptivaPaymentConfigHandler() {
       environment: env.COMPTIVA_ENVIRONMENT,
       prices: [
         { currency: "GNF", amount: 75000 },
-        { currency: "XOF", amount: 5000 }
+        { currency: "XOF", amount: 5200 }
       ],
       durationDays: 30,
       manualVerificationRequired: true,
