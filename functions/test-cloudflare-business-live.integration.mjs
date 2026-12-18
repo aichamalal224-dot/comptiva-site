@@ -181,6 +181,15 @@ try {
     assert(previewResponse.status === 200 &&
       previewResponse.headers.get("access-control-allow-origin") === previewOrigin,
       "Le Worker TEST doit autoriser le domaine de prévisualisation Cloudflare Pages du projet.");
+    console.log("Diagnostic configuration paiement TEST (valeurs publiques uniquement) :", JSON.stringify({
+      amount: data.amount ?? null,
+      durationDays: data.durationDays ?? null,
+      manualVerificationRequired: data.manualVerificationRequired ?? null,
+      automaticActivation: data.automaticActivation ?? null,
+      currency: data.currency ?? null,
+      prices: data.prices ?? null,
+      supportedCurrencies: data.supportedCurrencies ?? null
+    }));
     assert(data.amount === 75000 && data.durationDays === 30 &&
       data.manualVerificationRequired === true && data.automaticActivation === false,
       "Les règles de paiement manuel ne sont pas correctement déclarées.");
