@@ -75,10 +75,12 @@ if (!html.includes('id="currencyTopMenu"') ||
 if (!html.includes('id="currencyTopButton"') ||
     !html.includes('id="currencyTopButtonLabel"') ||
     !html.includes('Devise : à choisir') ||
-    !html.includes('openForm(&quot;profile&quot;)') ||
+    !html.includes("function chooseMerchantCurrency(code)") ||
+    !html.includes("openForm('profile');const field=document.getElementById('currency')") ||
     !html.includes("label.textContent=selected==='GNF'?'Devise : GNF':selected==='XOF'?'Devise : FCFA':'Devise : à choisir'") ||
-    !html.includes("if(currencyNotice)currencyNotice.classList.add('hidden')")) {
-  throw new Error('The persistent top-bar currency button must open the profile and display the saved GNF/XOF selection.');
+    !html.includes("currencyNotice.classList.remove('hidden')") ||
+    !html.includes("currencyNotice.classList.add('hidden')")) {
+  throw new Error('The top-bar currency menu must open the profile, display the saved GNF/XOF selection, and show or hide the dashboard prompt correctly.');
 }
 if (!html.includes("Object.keys(db.profile).some(key=>!['name','phone','address','currency','updatedAt'].includes(key))")) {
   throw new Error('The saved currency field must be accepted by local profile integrity validation.');
