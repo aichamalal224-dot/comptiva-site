@@ -295,47 +295,40 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     }
   });
 
-  it('creates a single 14-day merchant trial using server timestamps and never restarts it', async () => {
+  it('keeps the retired trial callable disabled and never creates or restarts a trial', async () => {
     await login(trialUid);
-    const start = callable('startMerchantTrial');
-    const first = await start({ uid: ownerUid }); // A forged target UID must be ignored.
-    assert.equal(first.data.created, true);
-    assert.equal(first.data.uid, trialUid);
-    assert.equal(first.data.status, 'trial');
-    const stored = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
-    assert.equal(stored.exists, true);
-    const data = stored.data();
-    assert.equal(data.uid, trialUid);
-    assert.equal(data.status, 'trial');
-    assert.ok(data.trialStart instanceof Timestamp);
-    assert.ok(data.trialEnd instanceof Timestamp);
-    const duration = data.trialEnd.toMillis() - data.trialStart.toMillis();
-    assert.ok(Math.abs(duration - 14 * 24 * 60 * 60 * 1000) < 5000);
-    const originalEnd = data.trialEnd.toMillis();
-    const second = await start({});
-    assert.equal(second.data.created, false);
-    const after = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
-    assert.equal(after.data().trialEnd.toMillis(), originalEnd);
+    const legacyTrial = callable('startMerchantTrial');
+    await assert.rejects(
+      legacyTrial({ uid: ownerUid }),
+      error => error.code === 'functions/failed-precondition'
+    );
+    const [directory, subscription] = await Promise.all([
+      adminDb.collection('merchantDirectory').doc(trialUid).get(),
+      adminDb.collection('merchantSubscriptions').doc(trialUid).get()
+    ]);
+    assert.equal(directory.exists, false);
+    assert.equal(subscription.exists, false);
 
     await login(ownerUid);
     const paidBefore = (await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data();
-    const paidAttempt = await callable('startMerchantTrial')({});
-    assert.equal(paidAttempt.data.created, false);
+    await assert.rejects(
+      callable('startMerchantTrial')({}),
+      error => error.code === 'functions/failed-precondition'
+    );
     assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().status, paidBefore.status);
   });
 
-  it('rejects unauthenticated, Creator, and unregistered accounts from starting a merchant trial', async () => {
+  it('rejects unauthenticated calls and keeps Creator and unregistered accounts off the retired trial callable', async () => {
     await signOut(clientAuth).catch(() => {});
     await assert.rejects(
       callable('startMerchantTrial')({}),
       error => error.code === 'functions/unauthenticated'
     );
 
-    // Le compte de test utilise l'adresse Créateur déjà vérifiée par Firebase.
     await login(creatorUid);
     await assert.rejects(
       callable('startMerchantTrial')({}),
-      error => error.code === 'functions/permission-denied'
+      error => error.code === 'functions/failed-precondition'
     );
 
     await login(unregisteredUid);
