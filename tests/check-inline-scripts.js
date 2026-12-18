@@ -502,7 +502,7 @@ void (async () => {
 
 // Currency onboarding: new Guinea merchants start with GNF, but may choose XOF
 // before recording any operation. Invalid saved values must never look like zero money.
-const currencyStart = html.indexOf('function comptivaSelectedCurrency(){');
+const currencyStart = html.indexOf('function comptivaHasLegacyCurrencyData(){');
 const currencyEnd = html.indexOf('\nfunction subscriptionTariff(){', currencyStart);
 if (currencyStart < 0 || currencyEnd < 0) throw new Error('Merchant currency selection helpers are missing.');
 const currencyContext = { db: { profile: {}, sales: [], debts: [], payments: [], purchases: [], expenses: [], saleReturns: [], supplierReturns: [], customerCredits: [], financialOperations: [], products: [] }, window: {} };
