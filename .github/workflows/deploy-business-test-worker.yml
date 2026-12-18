@@ -5,6 +5,7 @@ on:
     branches:
       - test/cloudflare-firebase-foundation
       - fix/creator-notification-identity-test
+      - feat/automatic-trial-on-signup
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -18,7 +19,7 @@ permissions:
 
 jobs:
   deploy-test:
-    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test"]'), github.ref)
+    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/automatic-trial-on-signup"]'), github.ref)
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
