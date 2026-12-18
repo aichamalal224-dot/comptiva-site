@@ -306,7 +306,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
       adminDb.collection('merchantDirectory').doc(trialUid).get(),
       adminDb.collection('merchantSubscriptions').doc(trialUid).get()
     ]);
-    assert.equal(directory.exists, false);
+    assert.equal(directory.exists, true);
+    assert.equal(directory.data().uid, trialUid);
     assert.equal(subscription.exists, false);
 
     await login(ownerUid);
