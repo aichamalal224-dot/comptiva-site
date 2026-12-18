@@ -88,7 +88,7 @@ body{background:#f4f7fd;color:var(--text)}
 
 .topbar h1,.topbar small{color:#fff}.topbar small{opacity:.82}
 .welcome-title{gap:14px}.kg-mark{width:54px;height:54px;flex:0 0 54px;border-radius:50%;background:#fff;color:#082f68;display:grid;place-items:center;font-size:20px;font-weight:900;letter-spacing:-1px}
-.welcome-copy{font-size:clamp(20px,2.3vw,28px);font-weight:850;color:#fff}.welcome-copy .guinea-name{color:#fff}.welcome-tagline{color:#dce8ff;font-size:14px}.top-actions .primary{background:#fff;color:#082f68}
+.welcome-copy{font-size:clamp(20px,2.3vw,28px);font-weight:850;color:#fff}.welcome-copy .guinea-name{color:#fff}.welcome-tagline{color:#dce8ff;font-size:14px}.top-actions .primary{background:#fff;color:#082f68}.top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.top-actions #currencyTopButton{background:#fff;color:#082f68;border:1px solid #ffffff80;white-space:nowrap}.top-actions #currencyTopButton:hover{background:#eaf2fc}@media(max-width:680px){.top-actions{gap:5px}.top-actions #currencyTopButton{font-size:11px;padding:8px 9px}}
 .content{max-width:1500px;padding:24px 26px}
 #page-dashboard .pagehead{background:linear-gradient(110deg,#e7efff,#f6f9ff);border:1px solid #e1eaff;border-radius:20px;padding:20px 22px;box-shadow:none;color:#10264b}
 #page-dashboard .pagehead h2,#page-dashboard .pagehead p{color:#10264b}
@@ -365,7 +365,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
       <div class="kg-mark" aria-label="COMPTIVA">C</div>
       <div><div class="welcome-copy">Bonjour, bienvenue sur <span class="guinea-name">Comptiva</span></div><div class="welcome-tagline">Votre commerce, toujours sous contrôle.</div><small id="topTitle">Tableau de bord</small><small id="cloudSyncStatus" role="status">Connexion en cours…</small></div>
     </div>
-    <div class="top-actions"><label class="language-control" for="appLanguage" style="display:flex;align-items:center;gap:6px;color:inherit;font-size:12px;font-weight:700"><span>🌐</span><select id="appLanguage" aria-label="Application language" onchange="setAppLanguage(this.value)" style="border:1px solid #ffffff55;border-radius:9px;padding:8px;background:#ffffff;color:#12345a;font-weight:700"><option value="fr">Français</option><option value="en">English</option></select></label><button class="soft hidden" id="creatorTopButton" onclick="comptivaOpenCreator()">🛡️ Espace Créateur</button><button class="soft hidden" id="notificationCenterButton" type="button" aria-expanded="false" onclick="comptivaToggleNotificationCenter()">🔔 Notifications <span id="notificationUnreadCount" class="notification-count">0</span></button><button class="primary" onclick="openForm('debt')">+ Nouvelle dette</button><button class="logout-btn" onclick="krediSignOut()">Déconnexion</button></div>
+    <div class="top-actions"><label class="language-control" for="appLanguage" style="display:flex;align-items:center;gap:6px;color:inherit;font-size:12px;font-weight:700"><span>🌐</span><select id="appLanguage" aria-label="Application language" onchange="setAppLanguage(this.value)" style="border:1px solid #ffffff55;border-radius:9px;padding:8px;background:#ffffff;color:#12345a;font-weight:700"><option value="fr">Français</option><option value="en">English</option></select></label><button class="soft" id="currencyTopButton" type="button" onclick="openForm(&quot;profile&quot;)" aria-label="Choisir la devise du commerce">💱 <span id="currencyTopButtonLabel">Devise : à choisir</span></button><button class="soft hidden" id="creatorTopButton" onclick="comptivaOpenCreator()">🛡️ Espace Créateur</button><button class="soft hidden" id="notificationCenterButton" type="button" aria-expanded="false" onclick="comptivaToggleNotificationCenter()">🔔 Notifications <span id="notificationUnreadCount" class="notification-count">0</span></button><button class="primary" onclick="openForm('debt')">+ Nouvelle dette</button><button class="logout-btn" onclick="krediSignOut()">Déconnexion</button></div>
   </header>
   <div class="content">
     <div class="notice sync-note"><b>Connexion et utilisation :</b> Comptiva peut fonctionner hors connexion sur cet appareil. Pour synchroniser les ventes, dettes et achats entre téléphone, tablette et ordinateur, une connexion Internet est nécessaire et la synchronisation Firebase doit être configurée. <b>La synchronisation entre appareils est disponible uniquement après connexion Firebase et validation des règles Firestore.</b> Sauvegarde régulièrement tes données.</div>
@@ -1096,14 +1096,16 @@ let recentClients=clientRows.filter(c=>c&&typeof c==='object'&&!Array.isArray(c)
 document.getElementById('dashboardRecentClients').innerHTML=recentClients.length?recentClients.join(''):'<div class="empty">Aucun client pour le moment.</div>';
 let upcoming=debtRows.filter(d=>d&&typeof d==='object'&&!Array.isArray(d)&&balance(d)>0).slice().sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')).slice(0,4).map(d=>'<div class="dashboard-debt-row"><span>'+esc(clientName(d.clientId))+'</span><strong>'+money(balance(d))+'</strong>'+status(d)+'</div>');
 document.getElementById('dashboardUpcomingDebts').innerHTML=upcoming.length?upcoming.join(''):'<div class="empty">Aucune échéance à afficher.</div>';
-const currencyNotice=document.getElementById('currencySetupNotice');
-if(currencyNotice){
- const needsCurrency=!comptivaHasCurrencySelection();
- currencyNotice.classList.toggle('hidden',!needsCurrency);
- currencyNotice.innerHTML=needsCurrency
-  ?'<b>Dernière étape avant de commencer : choisis la devise de ton commerce.</b><p>Choisis GNF (franc guinéen) ou FCFA (XOF). Ce choix est nécessaire pour afficher correctement les montants, les tarifs et enregistrer tes premières opérations. Il sera verrouillé dès que des opérations ou des prix seront enregistrés.</p><button class="primary" type="button" onclick="openForm(\'profile\')">Choisir ma devise</button>'
-  :'';
+const currencyButton=document.getElementById('currencyTopButton');
+if(currencyButton){
+ const selected=comptivaSelectedCurrency();
+ const label=document.getElementById('currencyTopButtonLabel');
+ if(label)label.textContent=selected==='GNF'?'Devise : GNF':selected==='XOF'?'Devise : FCFA':'Devise : à choisir';
+ currencyButton.setAttribute('aria-label',selected?'Devise du commerce : '+(selected==='XOF'?'FCFA':'GNF')+'. Ouvrir le profil.':'Choisir la devise du commerce');
+ currencyButton.title=selected?'Devise du commerce : '+(selected==='XOF'?'FCFA':'GNF'):'Choisir GNF ou FCFA';
 }
+const currencyNotice=document.getElementById('currencySetupNotice');
+if(currencyNotice)currencyNotice.classList.add('hidden');
 let greet=document.getElementById('dashboardGreeting');if(greet&&krediUser){let display=(krediUser.displayName||'').trim()||((krediUser.email||'').split('@')[0]||'Commerçant');greet.textContent='Bonjour, '+display;}
 }
 function renderClients(){let q=(document.getElementById('clientSearch')?.value||'').toLowerCase();let rows=(Array.isArray(db.clients)?db.clients:[]).filter(c=>c&&typeof c==='object'&&typeof c.name==='string'&&c.name.toLowerCase().includes(q)).map(c=>{let clientDebts=(Array.isArray(db.debts)?db.debts:[]).filter(d=>d&&typeof d==='object'&&d.clientId===c.id),invalid=clientDebts.some(d=>!Number.isFinite(balance(d))),total=invalid?NaN:clientDebts.reduce((a,d)=>a+balance(d),0);return '<tr><td>'+esc(c.name)+'</td><td>'+esc(c.phone||'—')+'</td><td>'+esc(c.email||'—')+'</td><td>'+money(total)+'</td><td>'+money(clientCreditBalance(c.id))+'</td><td><button class="soft" onclick=\'viewClientCreditHistory('+jsStringArg(c.id)+')\'>Historique avoir</button> <button class="soft" onclick=\'startReminderForClient('+jsStringArg(c.id)+')\'>Rappel</button></td></tr>'});let el=document.getElementById('clientsTable');if(el)el.innerHTML=table(['Client / code','Téléphone','E-mail','Solde dû','Avoir disponible','Action'],rows)}
