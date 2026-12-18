@@ -28,6 +28,79 @@ const reminderRuntime = vm.runInNewContext([
   ';({ krediSubscriptionReminderMessage })'
 ].join('\n'));
 
+
+function createRestoreHarness(options = {}) {
+  const storage = new Map();
+  const alerts = [];
+  let queued = 0;
+  let rendered = 0;
+  const originalDB = {
+    clients: [{ id: 'existing-client', name: 'Existing' }],
+    debts: [], payments: [], customerCredits: [], sales: [],
+    purchases: [], expenses: [], products: []
+  };
+  const localStorage = {
+    getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+    setItem(key, value) {
+      if (options.failArchiveWrite) throw new Error('quota-exceeded');
+      storage.set(key, String(value));
+    },
+    removeItem(key) { storage.delete(key); }
+  };
+  class MockFileReader {
+    readAsText(file) {
+      this.result = file.content;
+      this.onload();
+    }
+  }
+  const context = {
+    STORE: 'comptiva_user_v1_guest',
+    SUB_STORE: 'comptiva_subscription_v1_guest',
+    krediUser: null,
+    db: originalDB,
+    localStorage,
+    FileReader: MockFileReader,
+    alert(message) { alerts.push(message); },
+    confirm() { return true; },
+    clearTimeout() {},
+    saveDB() { return options.saveDBResult !== false; },
+    renderAll() { rendered++; },
+    krediQueueCloudSave() { queued++; },
+    flash() {},
+    krediRemoteDBIsStructurallyValid() { return true; },
+    krediRemoteDBIsFinanciallyValid() { return true; },
+    restoreSaleTypeValid() { return true; },
+    saleAmountsValid() { return true; },
+    isValidDateKey() { return true; },
+    dayKey() { return '2026-12-17'; },
+    restoreLedgerAmountValid() { return true; },
+    restorePurchaseQuantityValid() { return true; },
+    comptivaValidStockQuantity() { return true; },
+    krediSaveInFlight: false,
+    krediRestoreInProgress: false,
+    krediRecoveryBlocked: false,
+    krediSaveTimer: null,
+    console
+  };
+  const restoreSource = section('function restoreData(event)', 'function exportCSV(');
+  const restoreData = vm.runInNewContext(restoreSource + '\nrestoreData;', context);
+  const backup = JSON.stringify({
+    uid: '',
+    data: { clients: [], sales: [], debts: [] }
+  });
+  restoreData({
+    target: {
+      files: [{ size: Buffer.byteLength(backup), content: backup }],
+      value: 'selected-backup.json'
+    }
+  });
+  return {
+    context, storage, alerts, originalDB,
+    queued: () => queued,
+    rendered: () => rendered
+  };
+}
+
 describe('COMPTIVA backup, restore and multi-device merge protections', function () {
   it('merges independent additions from two devices without losing either', function () {
     const base = runtime.krediEmptyDB();
@@ -116,4 +189,35 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.ok(restore.indexOf('if(!saveDB())') < restore.indexOf('krediQueueCloudSave()'));
     assert.match(restore, /krediRestoreInProgress=false;krediQueueCloudSave\(\)/);
   });
+
+  it('creates a pre-restore recovery archive before replacing the current register', function () {
+    const harness = createRestoreHarness();
+    assert.deepEqual(plain(harness.context.db.clients), []);
+    assert.equal(harness.queued(), 1);
+    assert.equal(harness.storage.size, 1);
+    const archive = JSON.parse(Array.from(harness.storage.values())[0]);
+    assert.equal(archive.app, 'COMPTIVA');
+    assert.equal(archive.type, 'pre-cleanup-recovery');
+    assert.equal(archive.raw, JSON.stringify(harness.originalDB));
+  });
+
+  it('keeps the existing register untouched when the recovery archive cannot be written', function () {
+    const harness = createRestoreHarness({ failArchiveWrite: true });
+    assert.equal(harness.context.db.clients[0].id, 'existing-client');
+    assert.equal(harness.queued(), 0);
+    assert.equal(harness.storage.size, 0);
+    assert.equal(harness.context.krediRestoreInProgress, false);
+    assert.equal(harness.alerts.length, 1);
+  });
+
+  it('rolls back the in-memory register and removes the temporary archive when saving restored data fails', function () {
+    const harness = createRestoreHarness({ saveDBResult: false });
+    assert.equal(harness.context.db.clients[0].id, 'existing-client');
+    assert.equal(harness.queued(), 0);
+    assert.equal(harness.storage.size, 0);
+    assert.equal(harness.context.krediRestoreInProgress, false);
+    assert.equal(harness.rendered(), 1);
+    assert.equal(harness.alerts.length, 1);
+  });
+
 });
