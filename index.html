@@ -798,7 +798,7 @@ window.comptivaHasCurrencySelection=comptivaHasCurrencySelection;
 function subscriptionTariff(){
  const code=comptivaSelectedCurrency();
  if(!code)return{currency:null,amount:null,label:'Devise à choisir'};
- return code==='XOF'?{currency:'XOF',amount:5200,label:'FCFA'}:{currency:'GNF',amount:75000,label:'GNF'};
+ return code==='XOF'?{currency:'XOF',amount:5000,label:'FCFA'}:{currency:'GNF',amount:75000,label:'GNF'};
 }
 function updateSubscriptionTariffLabels(){
  const tariff=subscriptionTariff(),formatted=tariff.amount===null?'Choisis la devise dans ton profil':tariff.amount.toLocaleString('fr-FR')+' '+tariff.label;
@@ -1448,7 +1448,7 @@ async function loadPaymentConfig(){
    method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'}
   });
   const data=await response.json().catch(()=>null);
-  if(!response.ok||!data||data.ok!==true||data.environment!==service.environment||!Array.isArray(data.prices)||data.prices.length!==2||!data.prices.some(x=>x&&x.currency==='GNF'&&x.amount===75000)||!data.prices.some(x=>x&&x.currency==='XOF'&&x.amount===5200)||data.durationDays!==30||data.manualVerificationRequired!==true||data.automaticActivation!==false||!Array.isArray(data.providers)||data.providers.length!==2)throw new Error('Configuration Mobile Money ou tarifs '+service.environment.toUpperCase()+' invalides (HTTP '+response.status+').');
+  if(!response.ok||!data||data.ok!==true||data.environment!==service.environment||!Array.isArray(data.prices)||data.prices.length!==2||!data.prices.some(x=>x&&x.currency==='GNF'&&x.amount===75000)||!data.prices.some(x=>x&&x.currency==='XOF'&&x.amount===5000)||data.durationDays!==30||data.manualVerificationRequired!==true||data.automaticActivation!==false||!Array.isArray(data.providers)||data.providers.length!==2)throw new Error('Configuration Mobile Money ou tarifs '+service.environment.toUpperCase()+' invalides (HTTP '+response.status+').');
   const expected=['orange_money','mtn_momo'];
   if(expected.some(id=>!data.providers.some(p=>p&&p.id===id&&p.accounts&&['GNF','XOF'].every(currency=>p.accounts[currency]&&typeof p.accounts[currency].configured==='boolean'))))throw new Error('Liste des moyens de paiement par devise incomplète.');
   comptivaPaymentConfig=data;renderPaymentConfig();
