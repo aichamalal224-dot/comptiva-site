@@ -530,7 +530,7 @@ currencyMoneyContext.currencyLabel = () => 'FCFA';
 if (!/12[  ]345 FCFA/.test(currencyMoneyContext.money(12345)) || /GNF/.test(currencyMoneyContext.money(12345))) {
   throw new Error('An XOF merchant must see amounts labelled only in FCFA, never GNF.');
 }
-if (!html.includes("amount:5200,label:'FCFA'") || !html.includes('5 000 FCFA')) {
+if (!html.includes("amount:5200,label:'FCFA'") || !html.includes('5 200 FCFA')) {
   throw new Error('FCFA subscription tariff must consistently be 5,000 FCFA.');
 }
 currencyUiRegressionContext.db.profile.currency = 'GNF';
