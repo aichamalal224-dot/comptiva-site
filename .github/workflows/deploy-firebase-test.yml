@@ -1,4 +1,4 @@
-name: Déployer COMPTIVA sur Firebase TEST uniquement
+name: Déployer Cloud Functions COMPTIVA sur Firebase TEST uniquement
 
 on:
   workflow_dispatch:
@@ -80,10 +80,10 @@ jobs:
             exit 1
           fi
 
-      - name: Déployer les règles, index Firestore et Cloud Functions sur TEST
+      - name: Déployer uniquement les Cloud Functions sur TEST (règles et index déjà déployés)
         run: |
           npx --yes firebase-tools deploy \
-            --only firestore:rules,firestore:indexes,functions \
+            --only functions \
             --project comptiva-test \
             --non-interactive
 
