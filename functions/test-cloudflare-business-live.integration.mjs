@@ -293,7 +293,6 @@ try {
   const future = Timestamp.fromMillis(Date.now() + 30 * 86400000);
   await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: owner.email, displayName: "COMPTIVA TEST " + runId });
   await db.doc("merchantSubscriptions/" + ownerUid).set({ uid: ownerUid, status: "paid", paidUntil: future, multiStoreEnabled: true });
-  await db.doc("merchantDirectory/" + trialUid).set({ uid: trialUid, email: trial.email, displayName: "COMPTIVA TRIAL TEST " + runId });
   await db.doc("organizations/" + orgId).set({ ownerUid, status: "active", storeCount: 2, testRunId: runId });
   for (const [id, name] of [[storeId, "Magasin TEST principal"], [secondStoreId, "Magasin TEST secondaire"]]) {
     await db.doc("organizations/" + orgId + "/stores/" + id).set({ name, status: "active", createdForTestRun: runId });
@@ -486,11 +485,26 @@ try {
     assert(conversation.status === 200 && conversation.data.messages?.some(m => m.body.includes(runId)), "Conversation absente.");
   });
 
-  await check("essai 14 jours — création côté serveur", async () => {
-    const r = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
-    assert(r.status === 201 && r.data.created === true && r.data.status === "trial", "Essai non créé (HTTP " + r.status + ").");
-    const sub = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
-    assert(sub.status === "trial" && sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000, "Dates d'essai incorrectes dans Firestore.");
+  await check("essai 14 jours — création automatique et idempotence côté serveur", async () => {
+    const first = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
+    assert((first.status === 201 && first.data.created === true) ||
+      (first.status === 200 && first.data.created === false),
+      "Essai non créé ou compte déjà initialisé (HTTP " + first.status + ").");
+    const subscriptionRef = db.doc("merchantSubscriptions/" + trialUid);
+    const directoryRef = db.doc("merchantDirectory/" + trialUid);
+    const [directory, initialSnapshot] = await Promise.all([directoryRef.get(), subscriptionRef.get()]);
+    const initial = initialSnapshot.data();
+    assert(directory.exists && initial?.status === "trial" &&
+      initial.trialEnd.toMillis() - initial.trialStart.toMillis() === 14 * 86400000,
+      "Dossier commerçant ou dates d'essai de 14 jours incorrects dans Firestore.");
+    const second = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
+    assert(second.status === 200 && second.data.created === false,
+      "La seconde demande n'est pas reconnue comme déjà initialisée (HTTP " + second.status + ").");
+    const finalSnapshot = await subscriptionRef.get();
+    const final = finalSnapshot.data();
+    assert(final.trialStart.toMillis() === initial.trialStart.toMillis() &&
+      final.trialEnd.toMillis() === initial.trialEnd.toMillis(),
+      "La seconde demande a redémarré ou prolongé l'essai.");
   });
   let patronTaskId = "";
   await check("tâche patron-vendeur — création atomique par le patron", async () => {
