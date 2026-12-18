@@ -331,7 +331,7 @@ body.auth-ready #authScreen{display:none!important;visibility:hidden!important}
   <section class="public-landing" aria-label="Présentation publique de COMPTIVA">
     <div class="public-hero"><span class="public-kicker">LA GESTION DE VOTRE COMMERCE, SIMPLIFIÉE</span><h2>Votre commerce, toujours sous contrôle.</h2><p>COMPTIVA vous aide à suivre vos clients, vos ventes, les crédits, les remboursements et votre stock depuis un seul espace.</p><a class="public-cta" href="#authForm">Créer mon compte ou me connecter</a> <a class="public-cta" href="pub.html" target="_blank" rel="noopener">Découvrir COMPTIVA PUB</a></div>
     <div class="public-features"><article><b>👥 Clients et dettes</b><p>Retrouvez les soldes de vos clients et l’historique des paiements.</p></article><article><b>🛒 Ventes et stock</b><p>Suivez vos ventes, vos marchandises et les niveaux de stock.</p></article><article><b>✉ Rappels clients</b><p>Préparez des rappels à partager par WhatsApp ou SMS.</p></article><article><b>📊 Suivi du commerce</b><p>Consultez vos chiffres et gardez vos opérations organisées.</p></article></div>
-    <div class="public-price"><div><b>Commencez gratuitement</b><p>14 jours d’essai gratuit, puis 75 000 GNF ou 5 200 FCFA pour 30 jours, selon la devise choisie par le commerçant.</p><small>Le paiement Mobile Money automatique n’est pas encore connecté.</small></div><a class="public-cta" href="#authForm">Découvrir COMPTIVA</a></div>
+    <div class="public-price"><div><b>Commencez gratuitement</b><p>14 jours d’essai gratuit, puis 75 000 GNF ou 5 000 FCFA pour 30 jours, selon la devise choisie par le commerçant.</p><small>Le paiement Mobile Money automatique n’est pas encore connecté.</small></div><a class="public-cta" href="#authForm">Découvrir COMPTIVA</a></div>
     <p class="public-foot">COMPTIVA · Votre espace commercial reste privé et accessible après connexion. Les données d’un commerçant ne sont pas affichées sur cette page publique.</p>
   </section>
 </section>
@@ -796,7 +796,7 @@ window.comptivaHasCurrencySelection=comptivaHasCurrencySelection;
 function subscriptionTariff(){
  const code=comptivaSelectedCurrency();
  if(!code)return{currency:null,amount:null,label:'Devise à choisir'};
- return code==='XOF'?{currency:'XOF',amount:5200,label:'FCFA'}:{currency:'GNF',amount:75000,label:'GNF'};
+ return code==='XOF'?{currency:'XOF',amount:5000,label:'FCFA'}:{currency:'GNF',amount:75000,label:'GNF'};
 }
 function updateSubscriptionTariffLabels(){
  const tariff=subscriptionTariff(),formatted=tariff.amount===null?'Choisis la devise dans ton profil':tariff.amount.toLocaleString('fr-FR')+' '+tariff.label;
@@ -1457,7 +1457,7 @@ async function loadPaymentConfig(){
    method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'}
   });
   const data=await response.json().catch(()=>null);
-  if(!response.ok||!data||data.ok!==true||data.environment!==service.environment||!Array.isArray(data.prices)||data.prices.length!==2||!data.prices.some(x=>x&&x.currency==='GNF'&&x.amount===75000)||!data.prices.some(x=>x&&x.currency==='XOF'&&x.amount===5200)||data.durationDays!==30||data.manualVerificationRequired!==true||data.automaticActivation!==false||!Array.isArray(data.providers)||data.providers.length!==2)throw new Error('Configuration Mobile Money ou tarifs '+service.environment.toUpperCase()+' invalides (HTTP '+response.status+').');
+  if(!response.ok||!data||data.ok!==true||data.environment!==service.environment||!Array.isArray(data.prices)||data.prices.length!==2||!data.prices.some(x=>x&&x.currency==='GNF'&&x.amount===75000)||!data.prices.some(x=>x&&x.currency==='XOF'&&x.amount===5000)||data.durationDays!==30||data.manualVerificationRequired!==true||data.automaticActivation!==false||!Array.isArray(data.providers)||data.providers.length!==2)throw new Error('Configuration Mobile Money ou tarifs '+service.environment.toUpperCase()+' invalides (HTTP '+response.status+').');
   const expected=['orange_money','mtn_momo'];
   if(expected.some(id=>!data.providers.some(p=>p&&p.id===id&&p.accounts&&['GNF','XOF'].every(currency=>p.accounts[currency]&&typeof p.accounts[currency].configured==='boolean'))))throw new Error('Liste des moyens de paiement par devise incomplète.');
   comptivaPaymentConfig=data;renderPaymentConfig();
@@ -1876,12 +1876,12 @@ async function creatorChangeSubscriptionStatus(merchantUid,action){
 async function creatorActivateMerchantSubscription(merchantUid){
  if(!krediIsCreator()||!krediUser){alert('Accès réservé au compte Créateur.');return}
  if(!/^[A-Za-z0-9_-]{1,128}$/.test(String(merchantUid||''))){alert('Commerçant invalide.');return}
- if(!confirm('Confirmez-vous avoir réellement reçu et vérifié le tarif correspondant à la devise choisie par ce commerçant (75 000 GNF ou 5 200 FCFA) sur le compte bénéficiaire Orange Money ou MTN MoMo ? Aucun paiement ne sera effectué par COMPTIVA.'))return;
+ if(!confirm('Confirmez-vous avoir réellement reçu et vérifié le tarif correspondant à la devise choisie par ce commerçant (75 000 GNF ou 5 000 FCFA) sur le compte bénéficiaire Orange Money ou MTN MoMo ? Aucun paiement ne sera effectué par COMPTIVA.'))return;
  const method=prompt('Moyen de paiement vérifié : saisissez exactement Orange Money ou MTN MoMo.','Orange Money');
  if(!['Orange Money','MTN MoMo'].includes(String(method||'').trim())){alert('Activation annulée : moyen de paiement non valide.');return}
  const reference=prompt('Référence de transaction consultée sur le compte bénéficiaire :');
  if(!reference||!reference.trim()||reference.trim().length>80){alert('Activation annulée : référence obligatoire (80 caractères maximum).');return}
- const note=prompt('Note d’audit obligatoire : indiquez où et comment vous avez vérifié la réception réelle du tarif correspondant à la devise du commerçant (75 000 GNF ou 5 200 FCFA).');
+ const note=prompt('Note d’audit obligatoire : indiquez où et comment vous avez vérifié la réception réelle du tarif correspondant à la devise du commerçant (75 000 GNF ou 5 000 FCFA).');
  if(!note||!note.trim()||note.trim().length>500){alert('Activation annulée : note de vérification obligatoire (500 caractères maximum).');return}
  try{
   const service=comptivaPaymentService();
