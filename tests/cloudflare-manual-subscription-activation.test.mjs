@@ -17,9 +17,14 @@ function req(body) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
   });
 }
-function fixture({ subscription = null, duplicate = false, principal = creator } = {}) {
+function fixture({ subscription = null, duplicate = false, principal = creator, currency = "GNF" } = {}) {
   const docs = {
     "merchantDirectory/merchant-1": encoded({ uid: "merchant-1" }),
+    "users/merchant-1/comptivaData/main": { fields: {
+      db: { mapValue: { fields: {
+        profile: { mapValue: { fields: currency === null ? {} : { currency: { stringValue: currency } } } }
+      } } }
+    } },
     ...(subscription ? { "merchantSubscriptions/merchant-1": encoded(subscription) } : {}),
     ...(duplicate ? { "creatorManualPaymentRefs/unused": encoded({ reference: "REF-1" }) } : {})
   };
@@ -35,6 +40,17 @@ function fixture({ subscription = null, duplicate = false, principal = creator }
   });
   return { handler, getCommitted: () => committed };
 }
+
+test("Creator cannot activate a new merchant subscription before the merchant chooses a currency", async () => {
+  const { handler, getCommitted } = fixture({ currency: null });
+  const response = await handler(req({
+    merchantUid: "merchant-1", method: "Orange Money", reference: "REF-NO-CURRENCY",
+    note: "Paiement présenté mais devise du commerce non sélectionnée."
+  }), env);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /doit choisir GNF ou FCFA/);
+  assert.equal(getCommitted(), undefined);
+});
 
 test("Creator manually activates merchant subscription and connection atomically with audit", async () => {
   const { handler, getCommitted } = fixture({ subscription: { uid: "merchant-1", status: "trial", trialEnd: 1 } });
@@ -53,6 +69,30 @@ test("Creator manually activates merchant subscription and connection atomically
   assert.equal(notification.fields.event.stringValue, "subscription_activated");
   assert.equal(notification.fields.status.stringValue, "unread");
   assert.match(notification.fields.message.stringValue, /vérifié manuellement/);
+});
+
+test("Creator manual activation records the selected FCFA tariff from the merchant profile", async () => {
+  const { handler, getCommitted } = fixture({
+    currency: "XOF",
+    subscription: { uid: "merchant-1", status: "trial", trialEnd: 1 }
+  });
+  const response = await handler(req({
+    merchantUid: "merchant-1", method: "Orange Money", reference: "REF-XOF",
+    note: "Réception des 5 200 FCFA vérifiée sur le compte bénéficiaire."
+  }), env);
+  assert.equal(response.status, 200);
+  const writes = getCommitted().writes;
+  const subscription = writes.find(x => x.path === "merchantSubscriptions/merchant-1");
+  assert.equal(subscription.fields.lastPaymentAmount.integerValue, "5200");
+  assert.equal(subscription.fields.lastPaymentCurrency.stringValue, "XOF");
+  const reference = writes.find(x => x.path.startsWith("creatorManualPaymentRefs/"));
+  assert.equal(reference.fields.paymentAmount.integerValue, "5200");
+  assert.equal(reference.fields.paymentCurrency.stringValue, "XOF");
+  const audit = writes.find(x => x.path === "creatorAuditLog/audit-1");
+  assert.equal(audit.fields.paymentAmount.integerValue, "5200");
+  assert.equal(audit.fields.paymentCurrency.stringValue, "XOF");
+  const notification = writes.find(x => x.path === "userNotifications/merchant-1/items/subscription_activated_audit-1");
+  assert.match(notification.fields.message.stringValue, /5\s?200 FCFA/);
 });
 
 test("rejects non-Creator identity and incomplete verification note", async () => {

@@ -101,9 +101,12 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
 
       if (decision === "confirm_manual") {
         const merchantUid = current.merchantUid;
-        if (!safeId(merchantUid) || current.amount !== 75000 || current.currency !== "GNF" ||
+        const validSubscriptionPrice =
+          (current.currency === "GNF" && current.amount === 75000) ||
+          (current.currency === "XOF" && current.amount === 5200);
+        if (!safeId(merchantUid) || !validSubscriptionPrice ||
             !["Orange Money", "MTN MoMo"].includes(current.method)) {
-          return json({ error: "Seuls les paiements Orange Money ou MTN MoMo de 75 000 GNF peuvent être activés." }, 409);
+          return json({ error: "Le montant ou la devise de cette demande d'abonnement est invalide." }, 409);
         }
         const directoryDocument = await getDocument(env, "merchantDirectory/" + merchantUid, transaction);
         const directory = fields(directoryDocument);
@@ -182,6 +185,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         updateMask: requestMask,
         transforms: requestTransforms
       });
+      // Keep the exact verified amount and currency in the immutable Creator audit entry.
       writes.push({
         type: "create",
         path: "creatorAuditLog/" + auditId,
@@ -194,6 +198,8 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
           decision: stringValue(decision),
           resultingStatus: stringValue(resultingStatus),
           actorUid: stringValue(principal.uid),
+          paymentAmount: integerValue(current.amount),
+          paymentCurrency: stringValue(current.currency),
           reviewNote: stringValue(note)
         },
         transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
@@ -205,7 +211,9 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         ? "Paiement confirmé — abonnement activé"
         : decision === "reject" ? "Demande de paiement refusée" : "Vérification complémentaire en cours";
       const notificationMessage = decision === "confirm_manual"
-        ? "Votre paiement de 75 000 GNF a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours."
+        ? "Votre paiement de " + Number(current.amount).toLocaleString("fr-FR") + " " +
+          (current.currency === "XOF" ? "FCFA" : "GNF") +
+          " a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours."
         : decision === "reject"
           ? ("Votre demande de paiement a été refusée." + (note ? " Motif : " + note : ""))
           : "Votre demande a été transmise pour vérification complémentaire. Aucun paiement n'est encore confirmé.";

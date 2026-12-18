@@ -57,18 +57,26 @@ for (let i = 0; i < scripts.length; i++) {
 }
 if (!checked) throw new Error('No inline JavaScript blocks were checked.');
 
-const trialStart = html.indexOf('async function startTrial(){');
-const trialEnd = html.indexOf('\nfunction copyMerchantMessage()', trialStart);
-if (trialStart < 0 || trialEnd < 0) throw new Error('Secure merchant trial UI handler is missing.');
-const trialUi = html.slice(trialStart, trialEnd);
-if (!trialUi.includes("payload.uid!==requestedUid") || !trialUi.includes("payload.status!=='trial'")) {
-  throw new Error('Trial UI must validate the server callable response fields uid and status.');
+const signupStart = html.indexOf('async function krediSignUp(){');
+const signupEnd = html.indexOf('\nasync function krediForgotPassword()', signupStart);
+if (signupStart < 0 || signupEnd < 0) throw new Error('Automatic merchant signup handler is missing.');
+const signupUi = html.slice(signupStart, signupEnd);
+if (!signupUi.includes('window.comptivaSignupPending=true') ||
+    !signupUi.includes('createUserWithEmailAndPassword') ||
+    !signupUi.includes('window.comptivaSignupPendingUid=credential.user.uid')) {
+  throw new Error('New merchant signup must wait for the automatic Auth-created trial workflow.');
 }
-if (trialUi.includes('payload.subscription.uid')) {
-  throw new Error('Trial UI must not expect a subscription object absent from the callable response.');
+if (!html.includes('Essai gratuit automatique') ||
+    !html.includes('Les 14 jours commencent automatiquement dès la création de ton compte COMPTIVA') ||
+    !html.includes('trialAutoStatus') ||
+    html.includes('startTrialButton') ||
+    !signupUi.includes("comptivaWorkerRequest('/api/subscriptions/start-trial'")) {
+  throw new Error('Merchant UI must start the 14-day trial automatically through the authenticated Worker after signup, without a manual start button.');
 }
-if (!trialUi.includes("'/api/subscriptions/start-trial'") || !trialUi.includes("get({source:'server'})")) {
-  throw new Error('Trial UI must call the authenticated Worker route and confirm the record from Firebase server.');
+if (!html.includes('window.comptivaSignupPending') ||
+    !html.includes("merchantSubscriptions').doc(requestedUid).get({source:'server'})") ||
+    !html.includes('trialStart') || !html.includes('trialEnd')) {
+  throw new Error('New signup must wait for and verify the server-created trial record.');
 }
 
 
@@ -114,10 +122,11 @@ if (!html.includes("data.manualVerificationRequired!==true") || !html.includes("
   throw new Error('Mobile Money must remain manually verified and must never auto-activate subscriptions.');
 }
 if (!html.includes("option.disabled=!provider") ||
-    !html.includes("provider.configured?provider.number:'Numéro non configuré'") ||
+    !html.includes("account&&account.configured?account.number:'Numéro non configuré pour cette devise'") ||
     !html.includes("const configuredProviders=data.providers.filter") ||
-    !html.includes("submitButton.disabled=!configuredProviders.length")) {
-  throw new Error('Unavailable Mobile Money providers must remain disabled and must never display invented numbers.');
+    !html.includes("submitButton.disabled=!currency||!configuredProviders.length") ||
+    !html.includes("provider.accounts[currency]")) {
+  throw new Error('Unavailable currency-specific Mobile Money providers must remain disabled and must never display invented numbers.');
 }
 if (!html.includes("Authorization:'Bearer '+token") ||
     !html.includes("result.error||('Réponse serveur invalide (HTTP '+response.status+').')")) {

@@ -6,8 +6,16 @@
 import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const PROVIDERS = Object.freeze([
-  { id: "orange_money", method: "Orange Money", numberKey: "COMPTIVA_ORANGE_MONEY_NUMBER", nameKey: "COMPTIVA_ORANGE_MONEY_NAME" },
-  { id: "mtn_momo", method: "MTN MoMo", numberKey: "COMPTIVA_MTN_MONEY_NUMBER", nameKey: "COMPTIVA_MTN_MONEY_NAME" }
+  {
+    id: "orange_money", method: "Orange Money",
+    GNF: { numberKey: "COMPTIVA_ORANGE_MONEY_NUMBER", nameKey: "COMPTIVA_ORANGE_MONEY_NAME" },
+    XOF: { numberKey: "COMPTIVA_ORANGE_MONEY_XOF_NUMBER", nameKey: "COMPTIVA_ORANGE_MONEY_XOF_NAME" }
+  },
+  {
+    id: "mtn_momo", method: "MTN MoMo",
+    GNF: { numberKey: "COMPTIVA_MTN_MONEY_NUMBER", nameKey: "COMPTIVA_MTN_MONEY_NAME" },
+    XOF: { numberKey: "COMPTIVA_MTN_MONEY_XOF_NUMBER", nameKey: "COMPTIVA_MTN_MONEY_XOF_NAME" }
+  }
 ]);
 
 function clean(value, max) {
@@ -33,22 +41,35 @@ export function createComptivaPaymentConfigHandler() {
       });
     }
     const providers = PROVIDERS.map(provider => {
-      const number = clean(env[provider.numberKey], 30);
-      const name = clean(env[provider.nameKey], 80);
-      const configured = Boolean(number && name && validPhone(number));
+      const accounts = {};
+      for (const currency of ["GNF", "XOF"]) {
+        const keys = provider[currency];
+        const number = clean(env[keys.numberKey], 30);
+        const name = clean(env[keys.nameKey], 80);
+        const configured = Boolean(number && name && validPhone(number));
+        accounts[currency] = {
+          configured,
+          number: configured ? number : null,
+          beneficiaryName: configured ? name : null
+        };
+      }
+      // Keep the legacy top-level fields as GNF aliases for existing Creator tools.
       return {
         id: provider.id,
         method: provider.method,
-        configured,
-        number: configured ? number : null,
-        beneficiaryName: configured ? name : null
+        configured: accounts.GNF.configured,
+        number: accounts.GNF.number,
+        beneficiaryName: accounts.GNF.beneficiaryName,
+        accounts
       };
     });
     return new Response(JSON.stringify({
       ok: true,
       environment: env.COMPTIVA_ENVIRONMENT,
-      currency: "GNF",
-      amount: 75000,
+      prices: [
+        { currency: "GNF", amount: 75000 },
+        { currency: "XOF", amount: 5200 }
+      ],
       durationDays: 30,
       manualVerificationRequired: true,
       automaticActivation: false,

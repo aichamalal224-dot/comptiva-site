@@ -9,7 +9,7 @@ import {
   commitFirestoreTransaction,
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
-import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
+import { decodeFields } from "./cloudflare-authorization.mjs";
 import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
@@ -48,50 +48,78 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
   const rollback = dependencies.rollbackTransaction || rollbackFirestoreTransaction;
   const now = dependencies.now || (() => Date.now());
   const uuid = dependencies.uuid || (() => crypto.randomUUID());
-  const requireMerchant = dependencies.requireMerchant || (async (principal, env) =>
-    createComptivaAuthorizer(env).requireMerchant(principal, { allowExpired: true }));
 
   async function startTrial(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
     if (!isSupportedComptivaEnvironment(env)) {
       return json({ error: "Service d'abonnement indisponible pour cet environnement." }, 503);
     }
-    let principal, merchant;
-    try {
-      principal = await authenticate(request, env.FIREBASE_PROJECT_ID);
-      merchant = await requireMerchant(principal, env);
-    } catch (_) { return json({ error: "Compte commerçant non autorisé." }, 403); }
-    if (!merchant || merchant.uid !== principal.uid || !safeId(merchant.uid)) {
+    let principal;
+    try { principal = await authenticate(request, env.FIREBASE_PROJECT_ID); }
+    catch (_) { return json({ error: "Authentification requise." }, 401); }
+    if (!principal || !safeId(principal.uid) || !principal.claims ||
+        principal.claims.sub !== principal.uid || isCreator(principal)) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
+    const uid = principal.uid;
+    const email = typeof principal.claims.email === "string"
+      ? principal.claims.email.trim().toLowerCase().slice(0, 254) : "";
+    const displayName = typeof principal.claims.name === "string" && principal.claims.name.trim()
+      ? principal.claims.name.trim().slice(0, 120)
+      : (email ? email.split("@")[0].slice(0, 120) : "Commerçant");
     let transaction = null, committed = false;
     try {
       transaction = await begin(env);
-      const directoryDocument = await get(env, "merchantDirectory/" + merchant.uid, transaction);
+      const directoryDocument = await get(env, "merchantDirectory/" + uid, transaction);
       const directory = decode(directoryDocument);
-      if (!directory || directory.uid !== merchant.uid) return json({ error: "Compte marchand introuvable." }, 409);
-      const subscriptionDocument = await get(env, "merchantSubscriptions/" + merchant.uid, transaction);
-      if (subscriptionDocument) return json({ created: false }, 200);
+      if (directory && directory.uid !== uid) {
+        return json({ error: "Identité du compte commerçant incohérente." }, 409);
+      }
+      const subscriptionDocument = await get(env, "merchantSubscriptions/" + uid, transaction);
+      const existingSubscription = decode(subscriptionDocument);
+      if (existingSubscription) {
+        // Never restart, extend or replace an existing trial/subscription.
+        return directory
+          ? json({ created: false, uid, status: existingSubscription.status || "existing" }, 200)
+          : json({ error: "Dossier d'abonnement incohérent. Assistance COMPTIVA requise." }, 409);
+      }
+      // A pre-existing merchant directory without a subscription is not a new signup.
+      // Refuse to grant a late trial to an old account.
+      if (directory) return json({ error: "Ce compte commerçant est déjà initialisé ; aucun nouvel essai ne peut être accordé." }, 409);
       const start = now();
       if (!Number.isFinite(start)) return json({ error: "Horloge serveur indisponible." }, 500);
-      const trialStart = start;
       const trialEnd = start + TRIAL_MS;
-      await commit(env, transaction, [{
+      const writes = [];
+      if (!directory) writes.push({
         type: "create",
-        path: "merchantSubscriptions/" + merchant.uid,
+        path: "merchantDirectory/" + uid,
+        fields: { uid: s(uid), email: s(email), displayName: s(displayName) },
+        transforms: [
+          { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+        ]
+      });
+      writes.push({
+        type: "create",
+        path: "merchantSubscriptions/" + uid,
         fields: {
-          uid: s(merchant.uid),
+          uid: s(uid),
           status: s("trial"),
-          trialStart: ts(trialStart),
+          trialStart: ts(start),
           trialEnd: ts(trialEnd)
         },
         transforms: [
           { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
           { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
         ]
-      }]);
+      });
+      await commit(env, transaction, writes);
       committed = true;
-      return json({ created: true, uid: merchant.uid, status: "trial" }, 201);
+      return json({
+        created: true, uid, status: "trial",
+        trialStart: new Date(start).toISOString(),
+        trialEnd: new Date(trialEnd).toISOString()
+      }, 201);
     } catch (_) {
       return json({ error: "Création de l'essai impossible pour le moment." }, 500);
     } finally {

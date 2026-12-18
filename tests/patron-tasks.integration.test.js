@@ -270,28 +270,64 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     }
   });
 
-  it('creates a single 14-day merchant trial using server timestamps and never restarts it', async () => {
+  it('blocks merchant operations and the patron dashboard after the 14-day trial expires', async () => {
+    const store = adminDb.collection('organizations').doc(orgId).collection('stores').doc('store-a');
+    const productRef = store.collection('products').doc('expired-trial-product');
+    await productRef.set({
+      organizationId: orgId, storeId: 'store-a', productId: 'expired-trial-product',
+      name: 'Produit essai expiré', quantity: 4, salePrice: 1200, purchasePrice: 900
+    });
+    const now = Date.now();
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'trial',
+      trialStart: Timestamp.fromMillis(now - 15 * 24 * 60 * 60 * 1000),
+      trialEnd: Timestamp.fromMillis(now - 1)
+    });
+    await login(ownerUid);
+    await assert.rejects(callable('recordStoreSale')({
+      orgId, storeId: 'store-a', saleId: 'expired-trial-sale',
+      idempotencyKey: 'expired-trial-sale-key', productId: 'expired-trial-product',
+      quantity: 1, method: 'Espèces', cashAmount: 1200, mobileAmount: 0, clientName: ''
+    }), error => error.code === 'functions/permission-denied');
+    await assert.rejects(callable('getPatronDashboard')({ orgId }),
+      error => error.code === 'functions/permission-denied');
+    assert.equal((await productRef.get()).data().quantity, 4,
+      'aucun stock ne doit être modifié après expiration');
+    await adminDb.collection('merchantSubscriptions').doc(ownerUid).set({
+      uid: ownerUid, status: 'paid',
+      paidUntil: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    await productRef.delete();
+  });
+
+  it('creates the 14-day merchant trial automatically from Firebase Auth creation and never restarts it', async () => {
     await login(trialUid);
-    const start = callable('startMerchantTrial');
-    const first = await start({ uid: ownerUid }); // A forged target UID must be ignored.
-    assert.equal(first.data.created, true);
-    assert.equal(first.data.uid, trialUid);
-    assert.equal(first.data.status, 'trial');
-    const stored = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
-    assert.equal(stored.exists, true);
+    const authUser = await adminAuth.getUser(trialUid);
+    const expectedStart = Date.parse(authUser.metadata.creationTime);
+    assert.ok(Number.isFinite(expectedStart));
+    const subscriptionRef = adminDb.collection('merchantSubscriptions').doc(trialUid);
+    let stored = await subscriptionRef.get();
+    for (let attempt = 0; !stored.exists && attempt < 20; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      stored = await subscriptionRef.get();
+    }
+    assert.equal(stored.exists, true, 'le déclencheur Auth doit créer l’essai sans clic manuel');
     const data = stored.data();
     assert.equal(data.uid, trialUid);
     assert.equal(data.status, 'trial');
     assert.ok(data.trialStart instanceof Timestamp);
     assert.ok(data.trialEnd instanceof Timestamp);
-    const duration = data.trialEnd.toMillis() - data.trialStart.toMillis();
-    assert.ok(Math.abs(duration - 14 * 24 * 60 * 60 * 1000) < 5000);
+    assert.ok(Math.abs(data.trialStart.toMillis() - expectedStart) < 1000,
+      'la date Auth est conservée à la précision fournie par Firebase');
+    assert.equal(data.trialEnd.toMillis() - data.trialStart.toMillis(), 14 * 24 * 60 * 60 * 1000);
     const originalEnd = data.trialEnd.toMillis();
+    const start = callable('startMerchantTrial');
+    const first = await start({ uid: ownerUid });
+    assert.equal(first.data.created, false);
     const second = await start({});
     assert.equal(second.data.created, false);
-    const after = await adminDb.collection('merchantSubscriptions').doc(trialUid).get();
+    const after = await subscriptionRef.get();
     assert.equal(after.data().trialEnd.toMillis(), originalEnd);
-
     await login(ownerUid);
     const paidBefore = (await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data();
     const paidAttempt = await callable('startMerchantTrial')({});
@@ -299,32 +335,23 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal((await adminDb.collection('merchantSubscriptions').doc(ownerUid).get()).data().status, paidBefore.status);
   });
 
-  it('rejects unauthenticated and Creator accounts, and bootstraps a newly registered merchant trial', async () => {
+  it('rejects unauthenticated and Creator accounts while Auth signup automatically bootstraps a merchant trial', async () => {
     await signOut(clientAuth).catch(() => {});
-    await assert.rejects(
-      callable('startMerchantTrial')({}),
-      error => error.code === 'functions/unauthenticated'
-    );
-
-    // Le compte de test utilise l'adresse Créateur déjà vérifiée par Firebase.
+    await assert.rejects(callable('startMerchantTrial')({}), error => error.code === 'functions/unauthenticated');
     await login(creatorUid);
-    await assert.rejects(
-      callable('startMerchantTrial')({}),
-      error => error.code === 'functions/permission-denied'
-    );
-
-    // Un compte Firebase nouvellement créé peut cliquer immédiatement :
-    // le backend crée son répertoire et son essai de façon atomique.
+    await assert.rejects(callable('startMerchantTrial')({}), error => error.code === 'functions/permission-denied');
     await login(unregisteredUid);
-    const started = await callable('startMerchantTrial')({});
-    assert.equal(started.data.created, true);
-    assert.equal(started.data.status, 'trial');
+    const authUser = await adminAuth.getUser(unregisteredUid);
+    const expectedStart = Date.parse(authUser.metadata.creationTime);
     const directory = await adminDb.collection('merchantDirectory').doc(unregisteredUid).get();
-    assert.equal(directory.exists, true);
-    assert.equal(directory.data().uid, unregisteredUid);
     const subscription = await adminDb.collection('merchantSubscriptions').doc(unregisteredUid).get();
-    assert.equal(subscription.exists, true);
+    assert.equal(directory.exists, true, 'le répertoire est créé par le déclencheur Auth');
+    assert.equal(directory.data().uid, unregisteredUid);
+    assert.equal(subscription.exists, true, 'l’essai est créé automatiquement à l’inscription');
     assert.equal(subscription.data().status, 'trial');
+    assert.ok(Math.abs(subscription.data().trialStart.toMillis() - expectedStart) < 1000);
+    assert.equal(subscription.data().trialEnd.toMillis() - subscription.data().trialStart.toMillis(), 14 * 24 * 60 * 60 * 1000);
+    assert.equal((await callable('startMerchantTrial')({})).data.created, false);
   });
 
   it('keeps merchant support conversations private and lets the verified Creator reply', async () => {
@@ -1490,10 +1517,6 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
         mtn_momo: { enabled: true, number: '+224660000000', beneficiaryName: 'COMPTIVA TEST' }
       }
     });
-    await adminDb.collection('merchantSubscriptions').doc(trialUid).set({
-      uid: trialUid, status: 'trial', trialStart: Timestamp.fromMillis(Date.now()),
-      trialEnd: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000)
-    });
     await login(trialUid);
     const first = await submit(payload);
     assert.equal(first.data.ok, true);
@@ -1529,10 +1552,8 @@ describe('COMPTIVA patron/seller task Firebase integration', function () {
     assert.equal(ownList.data.requests[0].paymentConfirmed, false);
 
     await login(sellerAUid);
-    await assert.rejects(
-      callable('getMerchantPaymentRequests')({}),
-      error => error.code === 'functions/failed-precondition'
-    );
+    const sellerRequests = await callable('getMerchantPaymentRequests')({});
+    assert.deepEqual(sellerRequests.data.requests, []);
     await assert.rejects(
       callable('reviewMerchantPaymentRequest')({
         requestId: first.data.requestId, decision: 'verify_with_provider', note: ''

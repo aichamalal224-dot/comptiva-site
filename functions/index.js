@@ -2,10 +2,13 @@
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
+const functionsV1 = require('firebase-functions/v1');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
 const { buildSubscriptionReminderEvents, subscriptionNotificationPath } = require('./subscription-reminders');
 const { isCreatorAuth, LEGACY_CREATOR_UID } = require('./creator-auth');
+const { createMerchantTrialProvisioner } = require('./merchant-trial');
 const { isPaymentProviderConfigured } = require('./payment-provider-config');
 
 initializeApp();
@@ -345,6 +348,22 @@ exports.getCreatorAuditLog = onCall({ region: REGION }, async function(request) 
   return { ok: true, entries };
 });
 
+
+exports.initializeMerchantTrialOnSignup = functionsV1.region(REGION).auth.user().onCreate(
+  createMerchantTrialProvisioner({
+    db,
+    Timestamp,
+    FieldValue,
+    isCreator: user => isCreatorAuth({
+      uid: user.uid,
+      token: {
+        email: user.email || '',
+        email_verified: user.emailVerified === true
+      }
+    })
+  })
+);
+
 exports.startMerchantTrial = onCall({ region: REGION }, async function(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) fail('unauthenticated', 'Connexion requise.');
@@ -376,7 +395,9 @@ exports.startMerchantTrial = onCall({ region: REGION }, async function(request) 
         updatedAt: FieldValue.serverTimestamp()
       });
     }
-    const startedAt = Date.now();
+    const authUser = await getAuth().getUser(uid);
+    const startedAt = Date.parse(authUser.metadata.creationTime);
+    if (!Number.isFinite(startedAt)) fail('failed-precondition', 'Date de création du compte Firebase invalide.');
     const trialStart = Timestamp.fromMillis(startedAt);
     const trialEnd = Timestamp.fromMillis(startedAt + 14 * 24 * 60 * 60 * 1000);
     const subscription = {

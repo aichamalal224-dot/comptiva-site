@@ -4,6 +4,7 @@ import { createComptivaPaymentRequestHandler } from "../cloudflare-payment-reque
 
 const env = { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" };
 const configuredEnv = { ...env, COMPTIVA_ORANGE_MONEY_NUMBER: "+224620000000", COMPTIVA_ORANGE_MONEY_NAME: "COMPTIVA TEST", COMPTIVA_MTN_MONEY_NUMBER: "+224660000000", COMPTIVA_MTN_MONEY_NAME: "COMPTIVA TEST" };
+const configuredXofEnv = { ...configuredEnv, COMPTIVA_ORANGE_MONEY_XOF_NUMBER: "+221770000000", COMPTIVA_ORANGE_MONEY_XOF_NAME: "COMPTIVA XOF" };
 const principal = { uid: "merchant-1", claims: { sub: "merchant-1", email: "merchant@example.test" } };
 function request(body) {
   return new Request("https://worker.test/api/payments/request", {
@@ -16,6 +17,7 @@ test("payment request creates a pending manual-verification record atomically", 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: { profile: { currency: "GNF" } } }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async (_env, tx, operations) => { committed = { tx, operations }; },
     sha256: async value => value === "ref-123" ? "a".repeat(64) : "b".repeat(64)
@@ -41,6 +43,64 @@ test("payment request creates a pending manual-verification record atomically", 
   assert.match(committed.operations[2].fields.message.stringValue, /pas une confirmation de paiement/);
 });
 
+test("new merchants must select a currency before submitting an XOF/GNF subscription payment", async () => {
+  let commits = 0;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: {} }),
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async () => { commits++; },
+    sha256: async () => "g".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Nouvelle boutique", reference: "NO-CURRENCY", method: "Orange Money"
+  }), configuredEnv);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /Choisis d'abord la devise/);
+  assert.equal(commits, 0);
+});
+
+test("subscription payment amount and currency are derived from the merchant's saved XOF profile", async () => {
+  let committed;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async (_env, path) => {
+      assert.equal(path, "users/merchant-1/comptivaData/main");
+      return { db: { profile: { currency: "XOF" } } };
+    },
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async (_env, _tx, operations) => { committed = operations; },
+    sha256: async () => "f".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Commerce zone FCFA", reference: "XOF-REF", method: "Orange Money"
+  }), configuredXofEnv);
+  assert.equal(response.status, 201);
+  assert.equal(committed[0].fields.amount.integerValue, "5200");
+  assert.equal(committed[0].fields.currency.stringValue, "XOF");
+  assert.match(committed[2].fields.message.stringValue, /5\s?200 FCFA/);
+});
+
+test("XOF payment request is refused when only a GNF beneficiary is configured", async () => {
+  let commits = 0;
+  const handler = createComptivaPaymentRequestHandler({
+    authenticate: async () => principal,
+    requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: { profile: { currency: "XOF" } } }),
+    beginTransaction: async () => "tx-test",
+    commitTransaction: async () => { commits++; },
+    sha256: async () => "h".repeat(64)
+  });
+  const response = await handler(request({
+    business: "Commerce FCFA", reference: "XOF-NO-ACCOUNT", method: "Orange Money"
+  }), configuredEnv);
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /non configuré pour la devise FCFA/);
+  assert.equal(commits, 0);
+});
+
 test("repeated payment reference returns the existing request without a second create", async () => {
   let commits = 0;
   const handler = createComptivaPaymentRequestHandler({
@@ -48,7 +108,9 @@ test("repeated payment reference returns the existing request without a second c
     requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { commits++; throw new Error("already exists"); },
-    readDocument: async () => ({ requestId: "existing-request-1" }),
+    readDocument: async (_env, path) => path.endsWith("/comptivaData/main")
+      ? { db: { profile: { currency: "GNF" } } }
+      : { requestId: "existing-request-1" },
     sha256: async () => "c".repeat(64)
   });
   const response = await handler(request({
@@ -84,6 +146,7 @@ test("expired subscription is not required to submit a payment request", async (
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async (_principal, _env) => { allowExpired = true; return { uid: "merchant-1" }; },
+    readDocument: async () => ({ db: { profile: { currency: "GNF" } } }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {},
     sha256: async () => "e".repeat(64)
@@ -113,13 +176,14 @@ test("direct submission is refused server-side when both providers are unconfigu
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: { profile: { currency: "GNF" } } }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => { writes++; }
   });
   for (const method of ["Orange Money", "MTN MoMo"]) {
     const response = await handler(request({ business: "Boutique", reference: "REF-" + method, method }), env);
     assert.equal(response.status, 409);
-    assert.match((await response.json()).error, /non configuré côté serveur/);
+    assert.match((await response.json()).error, /non configuré pour la devise GNF/);
   }
   assert.equal(writes, 0);
 });
@@ -128,6 +192,7 @@ test("direct submission rejects invalid server configuration and legacy payment 
   const handler = createComptivaPaymentRequestHandler({
     authenticate: async () => principal,
     requireMerchant: async () => ({ uid: "merchant-1" }),
+    readDocument: async () => ({ db: { profile: { currency: "GNF" } } }),
     beginTransaction: async () => "tx-test",
     commitTransaction: async () => {}
   });

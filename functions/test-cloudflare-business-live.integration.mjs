@@ -132,7 +132,7 @@ async function cleanup() {
   }
 }
 try {
-  await check("configuration publique des moyens Orange Money et MTN MoMo — TEST sans numéro réel", async () => {
+  await check("configuration publique Orange Money et MTN MoMo — tarifs GNF/XOF et vérification manuelle", async () => {
     const allowedOrigin = process.env.COMPTIVA_ALLOWED_ORIGIN;
     assert(typeof allowedOrigin === "string" && allowedOrigin.startsWith("https://"),
       "L'origine HTTPS de l'interface COMPTIVA TEST n'est pas configurée.");
@@ -153,13 +153,34 @@ try {
     assert(previewResponse.status === 200 &&
       previewResponse.headers.get("access-control-allow-origin") === previewOrigin,
       "Le Worker TEST doit autoriser le domaine de prévisualisation Cloudflare Pages du projet.");
-    assert(data.amount === 75000 && data.durationDays === 30 &&
+    assert(Array.isArray(data.prices) &&
+      data.prices.some(price => price.currency === "GNF" && price.amount === 75000) &&
+      data.prices.some(price => price.currency === "XOF" && price.amount === 5200) &&
+      data.durationDays === 30 &&
       data.manualVerificationRequired === true && data.automaticActivation === false,
-      "Les règles de paiement manuel ne sont pas correctement déclarées.");
-    assert(Array.isArray(data.providers) && data.providers.length === 2 &&
-      data.providers.every(provider => provider.configured === false && provider.number === null),
-      "Un numéro réel ou fictif ne doit pas être publié sans configuration.");
-    return { configuredProviders: 0 };
+      "Les tarifs GNF/XOF ou les règles de vérification manuelle sont incorrects.");
+    assert(Array.isArray(data.providers) && data.providers.length === 2,
+      "Les deux fournisseurs Mobile Money ne sont pas déclarés.");
+    for (const provider of data.providers) {
+      assert(typeof provider.id === "string" && typeof provider.method === "string" &&
+        provider.accounts && ["GNF", "XOF"].every(currency => {
+          const account = provider.accounts[currency];
+          return account && typeof account.configured === "boolean" &&
+            (account.configured
+              ? typeof account.number === "string" && account.number.length >= 6 &&
+                typeof account.beneficiaryName === "string" && account.beneficiaryName.length > 0
+              : account.number === null && account.beneficiaryName === null);
+        }), "Configuration bénéficiaire incomplète pour " + provider.id + ".");
+      assert(provider.configured === provider.accounts.GNF.configured &&
+        provider.number === provider.accounts.GNF.number &&
+        provider.beneficiaryName === provider.accounts.GNF.beneficiaryName,
+        "Les alias GNF historiques ne correspondent pas au compte GNF.");
+    }
+    return {
+      providerCount: data.providers.length,
+      configuredAccounts: data.providers.reduce((total, provider) =>
+        total + ["GNF", "XOF"].filter(currency => provider.accounts[currency].configured).length, 0)
+    };
   });
   const owner = await createIdentity("owner");
   const seller = await createIdentity("seller");
@@ -236,7 +257,6 @@ try {
   const future = Timestamp.fromMillis(Date.now() + 30 * 86400000);
   await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: owner.email, displayName: "COMPTIVA TEST " + runId });
   await db.doc("merchantSubscriptions/" + ownerUid).set({ uid: ownerUid, status: "paid", paidUntil: future, multiStoreEnabled: true });
-  await db.doc("merchantDirectory/" + trialUid).set({ uid: trialUid, email: trial.email, displayName: "COMPTIVA TRIAL TEST " + runId });
   await db.doc("organizations/" + orgId).set({ ownerUid, status: "active", storeCount: 2, testRunId: runId });
   for (const [id, name] of [[storeId, "Magasin TEST principal"], [secondStoreId, "Magasin TEST secondaire"]]) {
     await db.doc("organizations/" + orgId + "/stores/" + id).set({ name, status: "active", createdForTestRun: runId });
@@ -312,6 +332,12 @@ try {
     return { status: result.status, firestoreWrites: 0 };
   });
   await check("sécurité paiement — refus serveur des moyens non configurés même par appel HTTP direct", async () => {
+    // The endpoint correctly returns 503 when the merchant profile cannot be read.
+    // Seed an explicit TEST-only GNF profile so this check reaches the intended
+    // beneficiary-configuration guard and proves the expected HTTP 409 response.
+    await db.doc("users/" + ownerUid + "/comptivaData/main").set({
+      db: { profile: { currency: "GNF" } }
+    });
     for (const method of ["Orange Money", "MTN MoMo"]) {
       const r = await call("/api/payments/request", ownerToken, "POST", {
         business: "COMPTIVA TEST " + runId.slice(0, 8), phone: "+224600000000",
@@ -358,11 +384,30 @@ try {
     assert(conversation.status === 200 && conversation.data.messages?.some(m => m.body.includes(runId)), "Conversation absente.");
   });
 
-  await check("essai 14 jours — création côté serveur", async () => {
-    const r = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
-    assert(r.status === 201 && r.data.created === true && r.data.status === "trial", "Essai non créé (HTTP " + r.status + ").");
-    const sub = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
-    assert(sub.status === "trial" && sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000, "Dates d'essai incorrectes dans Firestore.");
+  await check("essai 14 jours — création automatique et idempotence côté serveur", async () => {
+    const directoryRef = db.doc("merchantDirectory/" + trialUid);
+    const subscriptionRef = db.doc("merchantSubscriptions/" + trialUid);
+    const first = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
+    assert((first.status === 201 && first.data.created === true) ||
+      (first.status === 200 && first.data.created === false),
+      "Essai non initialisé ou état existant incohérent (HTTP " + first.status + ", " + JSON.stringify(first.data) + ").");
+    const [directory, subscription] = await Promise.all([directoryRef.get(), subscriptionRef.get()]);
+    assert(directory.exists && directory.data().uid === trialUid,
+      "Le répertoire commerçant n'a pas été créé pour cette nouvelle identité.");
+    assert(subscription.exists && subscription.data().status === "trial",
+      "La fiche d'essai n'a pas été créée pour cette nouvelle identité.");
+    const originalStart = subscription.data().trialStart.toMillis();
+    const originalEnd = subscription.data().trialEnd.toMillis();
+    assert(originalEnd - originalStart === 14 * 86400000,
+      "La durée de l'essai n'est pas exactement de 14 jours.");
+    const second = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
+    assert(second.status === 200 && second.data.created === false,
+      "Une seconde demande ne doit jamais recréer ni prolonger l'essai (HTTP " + second.status + ").");
+    const unchanged = (await subscriptionRef.get()).data();
+    assert(unchanged.trialStart.toMillis() === originalStart &&
+      unchanged.trialEnd.toMillis() === originalEnd,
+      "La seconde demande a modifié les dates de l'essai existant.");
+    return { firstStatus: first.status, secondStatus: second.status, durationDays: 14, unchanged: true };
   });
 
   await check("synchronisation Firestore réelle — écriture, relecture sur une seconde session et isolation", async () => {

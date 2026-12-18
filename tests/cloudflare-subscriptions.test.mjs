@@ -13,43 +13,76 @@ function req(body = {}) {
   });
 }
 
-test("merchant trial is created atomically for 14 days", async () => {
-  let committed;
+test("authenticated signup provisions the directory and an exact 14-day server trial atomically", async () => {
+  const writes = [];
   const handlers = createComptivaSubscriptionHandlers({
-    authenticate: async () => merchant,
-    requireMerchant: async () => ({ uid: "merchant-1" }),
+    authenticate: async () => ({ ...merchant, claims: { ...merchant.claims, email: "merchant@example.com" } }),
     beginTransaction: async () => "tx",
-    getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
-      ? { fields: { uid: { stringValue: "merchant-1" } } } : null,
-    commitTransaction: async (_env, tx, writes) => { committed = { tx, writes }; },
-    now: () => Date.parse("2026-12-07T10:00:00.000Z")
+    getDocument: async (_env, path) => null,
+    commitTransaction: async (_env, tx, operations) => { writes.push(...operations); },
+    now: () => Date.parse("2026-12-17T12:00:00.000Z")
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 201);
-  assert.deepEqual(await response.json(), { created: true, uid: "merchant-1", status: "trial" });
-  const write = committed.writes[0];
-  assert.equal(write.path, "merchantSubscriptions/merchant-1");
-  assert.equal(write.fields.status.stringValue, "trial");
-  assert.equal(write.fields.trialStart.timestampValue, "2026-12-07T10:00:00.000Z");
-  assert.equal(write.fields.trialEnd.timestampValue, "2026-12-21T10:00:00.000Z");
+  const result = await response.json();
+  assert.equal(result.status, "trial");
+  assert.equal(result.trialStart, "2026-12-17T12:00:00.000Z");
+  assert.equal(result.trialEnd, "2026-12-31T12:00:00.000Z");
+  assert.deepEqual(writes.map(item => item.path), [
+    "merchantDirectory/merchant-1",
+    "merchantSubscriptions/merchant-1"
+  ]);
+  assert.equal(writes[1].fields.status.stringValue, "trial");
+  assert.equal(writes[1].fields.trialStart.timestampValue, result.trialStart);
+  assert.equal(writes[1].fields.trialEnd.timestampValue, result.trialEnd);
 });
 
-test("existing subscription prevents a second trial", async () => {
-  let commits = 0, rollbacks = 0;
+test("an existing subscription is never restarted or extended", async () => {
+  let writes = [];
   const handlers = createComptivaSubscriptionHandlers({
     authenticate: async () => merchant,
-    requireMerchant: async () => ({ uid: "merchant-1" }),
     beginTransaction: async () => "tx",
-    getDocument: async (_env, path) => path.endsWith("merchantDirectory/merchant-1")
-      ? { fields: { uid: { stringValue: "merchant-1" } } } : { fields: { status: { stringValue: "paid" } } },
-    commitTransaction: async () => { commits++; },
-    rollbackTransaction: async () => { rollbacks++; }
+    getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
+      ? { fields: { uid: { stringValue: "merchant-1" } } }
+      : { fields: {
+          uid: { stringValue: "merchant-1" },
+          status: { stringValue: "expired" },
+          trialEnd: { timestampValue: "2026-12-01T00:00:00.000Z" }
+        } },
+    commitTransaction: async (_env, tx, operations) => { writes = operations; }
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { created: false });
+  assert.deepEqual(await response.json(), {
+    created: false, uid: "merchant-1", status: "expired"
+  });
+  assert.equal(writes.length, 0);
+});
+
+test("an existing merchant directory without a subscription cannot receive a late trial", async () => {
+  let commits = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => merchant,
+    beginTransaction: async () => "tx",
+    getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
+      ? { fields: { uid: { stringValue: "merchant-1" } } }
+      : null,
+    commitTransaction: async () => { commits++; }
+  });
+  const response = await handlers.startTrial(req(), env);
+  assert.equal(response.status, 409);
   assert.equal(commits, 0);
-  assert.equal(rollbacks, 1);
+});
+
+test("Creator identity is rejected before any trial write", async () => {
+  let transactions = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => creator,
+    beginTransaction: async () => { transactions++; return "tx"; }
+  });
+  const response = await handlers.startTrial(req(), env);
+  assert.equal(response.status, 403);
+  assert.equal(transactions, 0);
 });
 
 test("Creator can change multi-store entitlement atomically with an audit record", async () => {
