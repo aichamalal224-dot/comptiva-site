@@ -498,3 +498,35 @@ void (async () => {
   console.error(error);
   process.exitCode = 1;
 });
+
+
+// Currency onboarding: new Guinea merchants start with GNF, but may choose XOF
+// before recording any operation. Invalid saved values must never look like zero money.
+const currencyStart = html.indexOf('function comptivaSelectedCurrency(){');
+const currencyEnd = html.indexOf('\nfunction subscriptionTariff(){', currencyStart);
+if (currencyStart < 0 || currencyEnd < 0) throw new Error('Merchant currency selection helpers are missing.');
+const currencyContext = { db: { profile: {}, sales: [], debts: [], payments: [], purchases: [], expenses: [], saleReturns: [], supplierReturns: [], customerCredits: [], financialOperations: [], products: [] }, window: {} };
+vm.runInNewContext(html.slice(currencyStart, currencyEnd) + '\nthis.selectedCurrency=comptivaSelectedCurrency; this.hasCurrency=comptivaHasCurrencySelection; this.currencyLabel=currencyLabel;', currencyContext);
+if (currencyContext.selectedCurrency() !== 'GNF' || !currencyContext.hasCurrency() || currencyContext.currencyLabel() !== 'GNF') {
+  throw new Error('A new Guinea merchant must see GNF by default instead of “Devise à choisir”.');
+}
+currencyContext.db.profile.currency = 'XOF';
+if (currencyContext.selectedCurrency() !== 'XOF' || currencyContext.currencyLabel() !== 'FCFA') {
+  throw new Error('A merchant must be able to choose FCFA (XOF) before the first operation.');
+}
+currencyContext.db.profile.currency = 'EUR';
+if (currencyContext.selectedCurrency() !== '' || currencyContext.hasCurrency()) {
+  throw new Error('An unsupported saved currency must remain blocked and require correction.');
+}
+const moneyContext = { comptivaHasCurrencySelection: () => false, currencyLabel: () => 'Devise à choisir' };
+vm.runInNewContext(html.slice(html.indexOf('function money(n){'), html.indexOf('\nfunction dateFmt(', html.indexOf('function money(n){'))) + '\nthis.money=money;', moneyContext);
+if (moneyContext.money(0) !== 'Choisir GNF ou FCFA') {
+  throw new Error('Dashboard must never display “0 Devise à choisir” when currency is missing or invalid.');
+}
+if (!html.includes("value:p.currency==='XOF'?'XOF':p.currency==='GNF'?'GNF':'GNF'")) {
+  throw new Error('Merchant profile currency selector must preselect GNF while preserving the explicit XOF choice.');
+}
+if (!html.includes('const needsCurrency=!comptivaHasCurrencySelection();')) {
+  throw new Error('Dashboard must show currency setup whenever the saved currency is invalid or absent.');
+}
+console.log('PASS: GNF default, explicit XOF selection, invalid currency blocking and dashboard placeholder regression checks.');
