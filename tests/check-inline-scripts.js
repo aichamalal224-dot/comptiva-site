@@ -51,18 +51,18 @@ const currencyHelpersStart = html.indexOf('function comptivaHasLegacyCurrencyDat
 const currencyHelpersEnd = html.indexOf('window.comptivaCurrencyCode=currencyCode;', currencyHelpersStart);
 if (currencyHelpersStart < 0 || currencyHelpersEnd < 0) throw new Error('Merchant currency helpers are missing.');
 const currencyHelpers = html.slice(currencyHelpersStart, currencyHelpersEnd);
-const currencyContext = { db: { products: [], sales: [], debts: [], payments: [], purchases: [], expenses: [] } };
-vm.runInNewContext(currencyHelpers + '; this.selectedCurrency=comptivaSelectedCurrency; this.hasCurrency=comptivaHasCurrencySelection;', currencyContext);
-if (currencyContext.selectedCurrency() !== '' || currencyContext.hasCurrency()) {
+const merchantCurrencyContext = { db: { products: [], sales: [], debts: [], payments: [], purchases: [], expenses: [] } };
+vm.runInNewContext(currencyHelpers + '; this.selectedCurrency=comptivaSelectedCurrency; this.hasCurrency=comptivaHasCurrencySelection;', merchantCurrencyContext);
+if (merchantCurrencyContext.selectedCurrency() !== '' || merchantCurrencyContext.hasCurrency()) {
   throw new Error('A new merchant without financial history must be prompted to choose GNF or XOF; no silent GNF default is allowed.');
 }
-currencyContext.db.profile = { currency: 'XOF' };
-if (currencyContext.selectedCurrency() !== 'XOF' || !currencyContext.hasCurrency()) {
+merchantCurrencyContext.db.profile = { currency: 'XOF' };
+if (merchantCurrencyContext.selectedCurrency() !== 'XOF' || !merchantCurrencyContext.hasCurrency()) {
   throw new Error('A saved XOF selection must be recognized after profile reload.');
 }
-currencyContext.db.profile = {};
-currencyContext.db.products = [{ id: 'LEGACY-PRODUCT' }];
-if (currencyContext.selectedCurrency() !== 'GNF') {
+merchantCurrencyContext.db.profile = {};
+merchantCurrencyContext.db.products = [{ id: 'LEGACY-PRODUCT' }];
+if (merchantCurrencyContext.selectedCurrency() !== 'GNF') {
   throw new Error('Legacy accounts with existing product history must retain the GNF compatibility rule.');
 }
 if (!html.includes('id="currencySetupNotice"') ||
@@ -505,17 +505,17 @@ void (async () => {
 const currencyStart = html.indexOf('function comptivaHasLegacyCurrencyData(){');
 const currencyEnd = html.indexOf('\nfunction subscriptionTariff(){', currencyStart);
 if (currencyStart < 0 || currencyEnd < 0) throw new Error('Merchant currency selection helpers are missing.');
-const currencyContext = { db: { profile: {}, sales: [], debts: [], payments: [], purchases: [], expenses: [], saleReturns: [], supplierReturns: [], customerCredits: [], financialOperations: [], products: [] }, window: {} };
-vm.runInNewContext(html.slice(currencyStart, currencyEnd) + '\nthis.selectedCurrency=comptivaSelectedCurrency; this.hasCurrency=comptivaHasCurrencySelection; this.currencyLabel=currencyLabel;', currencyContext);
-if (currencyContext.selectedCurrency() !== 'GNF' || !currencyContext.hasCurrency() || currencyContext.currencyLabel() !== 'GNF') {
+const merchantCurrencyContext = { db: { profile: {}, sales: [], debts: [], payments: [], purchases: [], expenses: [], saleReturns: [], supplierReturns: [], customerCredits: [], financialOperations: [], products: [] }, window: {} };
+vm.runInNewContext(html.slice(currencyStart, currencyEnd) + '\nthis.selectedCurrency=comptivaSelectedCurrency; this.hasCurrency=comptivaHasCurrencySelection; this.currencyLabel=currencyLabel;', merchantCurrencyContext);
+if (merchantCurrencyContext.selectedCurrency() !== 'GNF' || !merchantCurrencyContext.hasCurrency() || merchantCurrencyContext.currencyLabel() !== 'GNF') {
   throw new Error('A new Guinea merchant must see GNF by default instead of “Devise à choisir”.');
 }
-currencyContext.db.profile.currency = 'XOF';
-if (currencyContext.selectedCurrency() !== 'XOF' || currencyContext.currencyLabel() !== 'FCFA') {
+merchantCurrencyContext.db.profile.currency = 'XOF';
+if (merchantCurrencyContext.selectedCurrency() !== 'XOF' || merchantCurrencyContext.currencyLabel() !== 'FCFA') {
   throw new Error('A merchant must be able to choose FCFA (XOF) before the first operation.');
 }
-currencyContext.db.profile.currency = 'EUR';
-if (currencyContext.selectedCurrency() !== '' || currencyContext.hasCurrency()) {
+merchantCurrencyContext.db.profile.currency = 'EUR';
+if (merchantCurrencyContext.selectedCurrency() !== '' || merchantCurrencyContext.hasCurrency()) {
   throw new Error('An unsupported saved currency must remain blocked and require correction.');
 }
 const moneyContext = { comptivaHasCurrencySelection: () => false, currencyLabel: () => 'Devise à choisir' };
