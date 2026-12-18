@@ -194,6 +194,26 @@ try {
   const trial = await createIdentity("trial");
   ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
+
+  // The trial route deliberately rejects unverified addresses. Mark only this
+  // disposable TEST identity as verified with Firebase Admin, then exchange a
+  // fresh custom token so the Worker receives email_verified=true in its ID token.
+  await getAuth(app).updateUser(trialUid, { emailVerified: true });
+  const verifiedTrialCustomToken = await getAuth(app).createCustomToken(trialUid);
+  const verifiedTrialSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: verifiedTrialCustomToken, returnSecureToken: true }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const verifiedTrialAuth = await verifiedTrialSignIn.json().catch(() => ({}));
+  assert(verifiedTrialSignIn.ok && typeof verifiedTrialAuth.idToken === "string",
+    "Impossible d'obtenir un jeton pour l'identité TEST vérifiée (HTTP " + verifiedTrialSignIn.status + ").");
+  const verifiedTrialClaims = JSON.parse(Buffer.from(verifiedTrialAuth.idToken.split(".")[1], "base64url").toString("utf8"));
+  assert(verifiedTrialClaims.email_verified === true && verifiedTrialClaims.sub === trialUid,
+    "Le jeton de l'identité d'essai ne confirme pas email_verified=true.");
+  trialToken = verifiedTrialAuth.idToken;
+  console.log("PASS — identité temporaire d'essai vérifiée par Firebase Admin et nouveau jeton confirmé.");
+
   // Use the explicitly configured Creator UID in Firebase TEST. Avoid accounts:lookup:
   // the deploy service account may mint custom tokens without Firebase Auth user-read access.
   // Never handcraft a Firebase custom-token JWT.
