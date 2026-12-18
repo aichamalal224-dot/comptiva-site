@@ -95,36 +95,39 @@ try {
   });
 
   const firstReturn = "return_a_" + runId.slice(0, 12);
-  await check("premier retour réduit d'abord la dette, sans remboursement indu", async () => {
-    const r = await callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
-      returnId: firstReturn, idempotencyKey: "return_key_a_" + runId.slice(0, 12),
-      quantity: 1, method: "Espèces", reason: "Retour TEST — réduction de dette" });
-    assert(r.status === 200 && r.payload?.grossReturnAmount === 1000 &&
-      r.payload?.debtReductionAmount === 1000 && r.payload?.refundAmount === 0,
-      "Premier retour incorrect : " + JSON.stringify(r.payload));
-    const debt = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + debtId).get()).data();
-    assert(debt.amount === 500 && debt.paidAmount === 200 && debt.remaining === 300,
-      "Dette après premier retour incorrecte.");
-  });
-
-  const secondReturn = "return_b_" + runId.slice(0, 12);
-  await check("second retour inclut les paiements postérieurs et rembourse uniquement le net encaissé", async () => {
-    const r = await callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
-      returnId: secondReturn, idempotencyKey: "return_key_b_" + runId.slice(0, 12),
-      quantity: 1, method: "Mobile Money", reason: "Retour TEST — remboursement net" });
-    assert(r.status === 200 && r.payload?.grossReturnAmount === 1000 &&
-      r.payload?.debtReductionAmount === 300 && r.payload?.refundAmount === 700,
-      "Second retour incorrect : " + JSON.stringify(r.payload));
+  await check("deux retours clients concurrents respectent atomiquement dette, remboursement, stock et journal", async () => {
+    const [first, second] = await Promise.all([
+      callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
+        returnId: firstReturn, idempotencyKey: "return_key_a_" + runId.slice(0, 12),
+        quantity: 1, method: "Espèces", reason: "Retour TEST — réduction de dette" }),
+      callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
+        returnId: secondReturn, idempotencyKey: "return_key_b_" + runId.slice(0, 12),
+        quantity: 1, method: "Mobile Money", reason: "Retour TEST — remboursement net" })
+    ]);
+    assert(first.status === 200 && first.payload?.ok === true &&
+      second.status === 200 && second.payload?.ok === true,
+      "Un retour concurrent a échoué : " + JSON.stringify({ first: first.payload, second: second.payload }));
+    const outcomes = [first.payload, second.payload];
+    assert(outcomes.every(x => x.grossReturnAmount === 1000) &&
+      outcomes.reduce((sum, x) => sum + x.debtReductionAmount, 0) === 1300 &&
+      outcomes.reduce((sum, x) => sum + x.refundAmount, 0) === 700 &&
+      outcomes.map(x => x.debtReductionAmount).sort((a, b) => a - b).join(",") === "300,1000" &&
+      outcomes.map(x => x.refundAmount).sort((a, b) => a - b).join(",") === "0,700",
+      "Ventilation concurrente brute/dette/remboursement incorrecte : " + JSON.stringify(outcomes));
     const debt = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + debtId).get()).data();
     const sale = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + saleId).get()).data();
     const stock = (await productRef.get()).data().quantity;
     assert(debt.amount === 200 && debt.paidAmount === 200 && debt.remaining === 0 &&
       sale.returnedQuantity === 2 && sale.refundedPaidAmount === 700 && stock === 10,
-      "Rapprochement dette/vente/stock après retours incorrect.");
-    const ledger = await db.doc("organizations/" + orgId + "/financialLedger/customer_return_" + secondReturn).get();
-    assert(ledger.exists && ledger.data().grossReturnAmount === 1000 &&
-      ledger.data().debtReductionAmount === 300 && ledger.data().refundAmount === 700,
-      "Écriture du registre financier incomplète.");
+      "Rapprochement dette/vente/stock après retours concurrents incorrect.");
+    for (const returnId of [firstReturn, secondReturn]) {
+      const ledger = await db.doc("organizations/" + orgId + "/financialLedger/customer_return_" + returnId).get();
+      assert(ledger.exists && ledger.data().grossReturnAmount === 1000 &&
+        Number.isSafeInteger(ledger.data().debtReductionAmount) &&
+        Number.isSafeInteger(ledger.data().refundAmount) &&
+        ledger.data().debtReductionAmount + ledger.data().refundAmount === 1000,
+        "Écriture du registre financier incomplète pour " + returnId);
+    }
   });
 
   await check("rejeu idempotent du retour sans double mouvement de stock", async () => {
