@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/cloudflare-firebase-foundation
+      - fix/server-customer-returns-transactional
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
   deploy-test:
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
