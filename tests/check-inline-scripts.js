@@ -45,6 +45,108 @@ if (!html.includes('id="mobilePrintButton"') || !html.includes('<b>🖨</b>Impri
 if (!html.includes("krediFirebaseConfig.projectId!==expectedFirebaseProject")) {
   throw new Error('Firebase initialization must fail closed unless the exact environment project is configured.');
 }
+
+/* Merchant currency onboarding: no silent currency assumption for new accounts. */
+const currencyHelpersStart = html.indexOf('function comptivaHasLegacyCurrencyData(){');
+const currencyHelpersEnd = html.indexOf('window.comptivaCurrencyCode=currencyCode;', currencyHelpersStart);
+if (currencyHelpersStart < 0 || currencyHelpersEnd < 0) throw new Error('Merchant currency helpers are missing.');
+const currencyHelpers = html.slice(currencyHelpersStart, currencyHelpersEnd);
+const currencyContext = { db: { products: [], sales: [], debts: [], payments: [], purchases: [], expenses: [] } };
+vm.runInNewContext(currencyHelpers + '; this.selectedCurrency=comptivaSelectedCurrency; this.hasCurrency=comptivaHasCurrencySelection;', currencyContext);
+if (currencyContext.selectedCurrency() !== '' || currencyContext.hasCurrency()) {
+  throw new Error('A new merchant without financial history must be prompted to choose GNF or XOF; no silent GNF default is allowed.');
+}
+currencyContext.db.profile = { currency: 'XOF' };
+if (currencyContext.selectedCurrency() !== 'XOF' || !currencyContext.hasCurrency()) {
+  throw new Error('A saved XOF selection must be recognized after profile reload.');
+}
+currencyContext.db.profile = {};
+currencyContext.db.products = [{ id: 'LEGACY-PRODUCT' }];
+if (currencyContext.selectedCurrency() !== 'GNF') {
+  throw new Error('Legacy accounts with existing product history must retain the GNF compatibility rule.');
+}
+if (!html.includes('id="currencySetupNotice"') ||
+    !html.includes('Choisir ma devise') ||
+    !html.includes("currencyNotice.classList.toggle('hidden',!needsCurrency)") ||
+    !html.includes("openForm(\\'profile\\')")) {
+  throw new Error('Dashboard must display a direct profile action when a new merchant has not chosen a currency.');
+}
+if (!html.includes("Object.keys(db.profile).some(key=>!['name','phone','address','currency','updatedAt'].includes(key))")) {
+  throw new Error('The saved currency field must be accepted by local profile integrity validation.');
+}
+if (!html.includes("(Array.isArray(db.products)&&db.products.length>0)")) {
+  throw new Error('Any existing product history must lock the legacy currency consistently with the GNF compatibility rule.');
+}
+const profileFormStart = html.indexOf("if(kind==='profile'){");
+const profileFormEnd = html.indexOf("\nif(kind===", profileFormStart);
+if (profileFormStart < 0 || profileFormEnd < 0 ||
+    !html.slice(profileFormStart, profileFormEnd).includes("field('currency','Devise choisie par le commerçant'")) {
+  throw new Error('Merchant profile must expose the GNF/XOF currency selector.');
+}
+
+
+/* Payment destination visibility: never hide the currency context when none is selected. */
+const paymentRenderStart = html.indexOf('function renderPaymentConfig(){');
+const paymentRenderEnd = html.indexOf('\nasync function loadPaymentConfig(){', paymentRenderStart);
+if (paymentRenderStart < 0 || paymentRenderEnd < 0) throw new Error('Payment configuration renderer is missing.');
+const paymentRenderSource = html.slice(paymentRenderStart, paymentRenderEnd);
+if (!paymentRenderSource.includes("currency?[currency]:['GNF','XOF']") ||
+    !paymentRenderSource.includes("provider.method+' · '+currencyName") ||
+    !paymentRenderSource.includes("account.number") ||
+    !paymentRenderSource.includes("account.beneficiaryName") ||
+    !paymentRenderSource.includes("'Numéro non configuré'")) {
+  throw new Error('Payment screen must show the Orange Money/MTN beneficiary state separately for GNF and XOF.');
+}
+/* Functional profile-currency checks: GNF/XOF save path and legacy lock. */
+const profileSaveStart = html.indexOf("if(currentForm==='profile'){");
+const profileSaveEnd = html.indexOf("\nif(currentForm==='client')", profileSaveStart);
+if (profileSaveStart < 0 || profileSaveEnd < 0) throw new Error('Merchant profile save handler is missing.');
+const profileSaveBlock = html.slice(profileSaveStart, profileSaveEnd);
+function exerciseProfileCurrency(currency, products = []) {
+  const alerts = [];
+  const context = {
+    currentForm: 'profile',
+    db: { profile: {}, products, sales: [], debts: [], payments: [], purchases: [], expenses: [], saleReturns: [], supplierReturns: [], customerCredits: [], financialOperations: [] },
+    v: { businessName: 'Commerce TEST', businessPhone: '', businessAddress: '', currency },
+    window: { comptivaOwnerStoreMode: false },
+    alert: message => alerts.push(String(message)),
+    Date
+  };
+  vm.runInNewContext('function saveProfile(){' + profileSaveBlock + '} this.saveProfile=saveProfile;', context);
+  context.saveProfile();
+  return { profile: context.db.profile, alerts };
+}
+for (const currency of ['GNF', 'XOF']) {
+  const result = exerciseProfileCurrency(currency);
+  if (result.profile.currency !== currency || result.alerts.length) {
+    throw new Error('A new merchant must be able to save the selected ' + currency + ' currency without a validation error.');
+  }
+}
+const legacyCurrencyAttempt = exerciseProfileCurrency('XOF', [{ id: 'LEGACY-PRODUCT', name: 'Produit historique' }]);
+if (legacyCurrencyAttempt.profile.currency || !legacyCurrencyAttempt.alerts.some(message => message.includes('devise est verrouillée'))) {
+  throw new Error('A legacy merchant with an existing product must be prevented from changing its historical currency.');
+}
+if (!html.includes("const payload=JSON.stringify(db)") ||
+    !html.includes("krediStore.runTransaction(async transaction=>") ||
+    !html.includes("transaction.set(ref,{db:merged") ||
+    !html.includes("Object.keys(data.profile).some(key=>!['name','phone','address','updatedAt','currency'].includes(key))")) {
+  throw new Error('The saved profile currency must remain part of the Firestore transaction payload and accepted profile schema.');
+}
+const currencyMergeStart = html.indexOf('function krediThreeWayMergeDatabases(');
+const currencyMergeEnd = html.indexOf('\nfunction krediMergeDatabases(', currencyMergeStart);
+if (currencyMergeStart < 0 || currencyMergeEnd < 0 ||
+    !html.slice(currencyMergeStart, currencyMergeEnd).includes('merged.profile=localChanged?l:r')) {
+  throw new Error('Three-way Firestore synchronization must preserve the selected merchant profile currency.');
+}
+const currencySaveFormStart = html.indexOf('function saveForm(e)');
+const currencySaveFormEnd = html.indexOf('\nfunction openPaymentFor(', currencySaveFormStart);
+const currencySaveDbStart = html.indexOf('function saveDB(){');
+const currencySaveDbEnd = html.indexOf('\nfunction id(', currencySaveDbStart);
+if (currencySaveFormStart < 0 || currencySaveFormEnd < 0 || !html.slice(currencySaveFormStart, currencySaveFormEnd).includes('if(!saveDB())') ||
+    currencySaveDbStart < 0 || currencySaveDbEnd < 0 || !html.slice(currencySaveDbStart, currencySaveDbEnd).includes('krediQueueCloudSave()')) {
+  throw new Error('Saving a merchant profile must pass through saveDB and queue the Firestore synchronization.');
+}
+
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 let checked = 0;
 for (let i = 0; i < scripts.length; i++) {
@@ -122,11 +224,11 @@ if (!html.includes("data.manualVerificationRequired!==true") || !html.includes("
   throw new Error('Mobile Money must remain manually verified and must never auto-activate subscriptions.');
 }
 if (!html.includes("option.disabled=!provider") ||
-    !html.includes("account&&account.configured?account.number:'Numéro non configuré pour cette devise'") ||
-    !html.includes("const configuredProviders=data.providers.filter") ||
+    !html.includes("const configuredProviders=data.providers.filter(provider=>") ||
+    !html.includes("return !!account&&account.configured===true") ||
     !html.includes("submitButton.disabled=!currency||!configuredProviders.length") ||
     !html.includes("provider.accounts[currency]")) {
-  throw new Error('Unavailable currency-specific Mobile Money providers must remain disabled and must never display invented numbers.');
+  throw new Error('Unavailable currency-specific Mobile Money providers must remain disabled and payment submission must require a real configured beneficiary.');
 }
 if (!html.includes("Authorization:'Bearer '+token") ||
     !html.includes("result.error||('Réponse serveur invalide (HTTP '+response.status+').')")) {
