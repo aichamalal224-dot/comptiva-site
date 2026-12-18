@@ -84,7 +84,7 @@ async function runEvent(name, event) {
   const activate = { pending: [], waitUntil(p) { this.pending.push(p); } };
   await runEvent('activate', activate);
   assert.deepEqual(calls.deleted.sort(), [oldCache, previousCache, staleCache].sort());
-  assert.ok(cacheStore.has('comptiva-shell-v5'), 'new shell cache must remain active');
+  assert.ok(cacheStore.has('comptiva-shell-v6'), 'new shell cache must remain active');
   assert.equal(calls.claimed, true);
 
   let navigationResponse;
