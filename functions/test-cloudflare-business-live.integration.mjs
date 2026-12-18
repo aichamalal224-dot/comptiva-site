@@ -257,7 +257,6 @@ try {
   const future = Timestamp.fromMillis(Date.now() + 30 * 86400000);
   await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: owner.email, displayName: "COMPTIVA TEST " + runId });
   await db.doc("merchantSubscriptions/" + ownerUid).set({ uid: ownerUid, status: "paid", paidUntil: future, multiStoreEnabled: true });
-  await db.doc("merchantDirectory/" + trialUid).set({ uid: trialUid, email: trial.email, displayName: "COMPTIVA TRIAL TEST " + runId });
   await db.doc("organizations/" + orgId).set({ ownerUid, status: "active", storeCount: 2, testRunId: runId });
   for (const [id, name] of [[storeId, "Magasin TEST principal"], [secondStoreId, "Magasin TEST secondaire"]]) {
     await db.doc("organizations/" + orgId + "/stores/" + id).set({ name, status: "active", createdForTestRun: runId });
@@ -385,11 +384,30 @@ try {
     assert(conversation.status === 200 && conversation.data.messages?.some(m => m.body.includes(runId)), "Conversation absente.");
   });
 
-  await check("essai 14 jours — création côté serveur", async () => {
-    const r = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
-    assert(r.status === 201 && r.data.created === true && r.data.status === "trial", "Essai non créé (HTTP " + r.status + ").");
-    const sub = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
-    assert(sub.status === "trial" && sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000, "Dates d'essai incorrectes dans Firestore.");
+  await check("essai 14 jours — création automatique et idempotence côté serveur", async () => {
+    const directoryRef = db.doc("merchantDirectory/" + trialUid);
+    const subscriptionRef = db.doc("merchantSubscriptions/" + trialUid);
+    const first = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
+    assert((first.status === 201 && first.data.created === true) ||
+      (first.status === 200 && first.data.created === false),
+      "Essai non initialisé ou état existant incohérent (HTTP " + first.status + ", " + JSON.stringify(first.data) + ").");
+    const [directory, subscription] = await Promise.all([directoryRef.get(), subscriptionRef.get()]);
+    assert(directory.exists && directory.data().uid === trialUid,
+      "Le répertoire commerçant n'a pas été créé pour cette nouvelle identité.");
+    assert(subscription.exists && subscription.data().status === "trial",
+      "La fiche d'essai n'a pas été créée pour cette nouvelle identité.");
+    const originalStart = subscription.data().trialStart.toMillis();
+    const originalEnd = subscription.data().trialEnd.toMillis();
+    assert(originalEnd - originalStart === 14 * 86400000,
+      "La durée de l'essai n'est pas exactement de 14 jours.");
+    const second = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
+    assert(second.status === 200 && second.data.created === false,
+      "Une seconde demande ne doit jamais recréer ni prolonger l'essai (HTTP " + second.status + ").");
+    const unchanged = (await subscriptionRef.get()).data();
+    assert(unchanged.trialStart.toMillis() === originalStart &&
+      unchanged.trialEnd.toMillis() === originalEnd,
+      "La seconde demande a modifié les dates de l'essai existant.");
+    return { firstStatus: first.status, secondStatus: second.status, durationDays: 14, unchanged: true };
   });
 
   await check("synchronisation Firestore réelle — écriture, relecture sur une seconde session et isolation", async () => {
