@@ -39,7 +39,7 @@ test("legacy merchants without a currency keep GNF, while new merchants must cho
     assert.equal(fresh.code, "GNF");
     assert.equal(fresh.label, "Devise à choisir");
     assert.equal(fresh.selected, false);
-    assert.match(fresh.formatted, /Devise à choisir$/);
+    assert.equal(fresh.formatted, 'Choisir GNF ou FCFA');
   }
 });
 
