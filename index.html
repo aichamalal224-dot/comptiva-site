@@ -787,7 +787,7 @@ function comptivaSelectedCurrency(){
 }
 function comptivaHasCurrencySelection(){return !!comptivaSelectedCurrency()}
 function toggleCurrencyMenu(){const menu=document.getElementById('currencyTopMenu'),button=document.getElementById('currencyTopButton');if(!menu||!button)return;const opening=menu.classList.contains('hidden');menu.classList.toggle('hidden',!opening);button.setAttribute('aria-expanded',opening?'true':'false')}
-function chooseMerchantCurrency(code){if(!['GNF','XOF'].includes(code))return;const menu=document.getElementById('currencyTopMenu'),button=document.getElementById('currencyTopButton');menu?.classList.add('hidden');button?.setAttribute('aria-expanded','false');openForm('profile');const field=document.getElementById('currency');if(field)field.value=code;}
+function chooseMerchantCurrency(code){if(!['GNF','XOF'].includes(code))return;const menu=document.getElementById('currencyTopMenu'),button=document.getElementById('currencyTopButton');menu?.classList.add('hidden');button?.setAttribute('aria-expanded','false');const selected=comptivaSelectedCurrency(),hasHistory=window.comptivaOwnerStoreMode===true||comptivaHasLegacyCurrencyData();if(hasHistory&&selected&&selected!==code){alert('La devise est verrouillée car ce commerce possède déjà des opérations ou des prix enregistrés.');return}const previousProfile=db&&db.profile&&typeof db.profile==='object'?{...db.profile}:null;db.profile={...(previousProfile||{}),currency:code,updatedAt:new Date().toISOString()};if(!saveDB()){db.profile=previousProfile;alert('La devise n’a pas pu être enregistrée. Aucune modification n’a été confirmée. Réessaie après vérification de la synchronisation.');return}flash('Devise '+(code==='XOF'?'FCFA (XOF)':'GNF')+' enregistrée pour ce commerce.');}
 function currencyCode(){return comptivaSelectedCurrency()||'GNF'}
 function currencyLabel(){const selected=comptivaSelectedCurrency();return selected==='XOF'?'FCFA':selected==='GNF'?'GNF':'Devise à choisir'}
 window.comptivaCurrencyCode=currencyCode;
@@ -796,7 +796,7 @@ window.comptivaHasCurrencySelection=comptivaHasCurrencySelection;
 function subscriptionTariff(){
  const code=comptivaSelectedCurrency();
  if(!code)return{currency:null,amount:null,label:'Devise à choisir'};
- return code==='XOF'?{currency:'XOF',amount:5200,label:'FCFA'}:{currency:'GNF',amount:75000,label:'GNF'};
+ return code==='XOF'?{currency:'XOF',amount:5000,label:'FCFA'}:{currency:'GNF',amount:75000,label:'GNF'};
 }
 function updateSubscriptionTariffLabels(){
  const tariff=subscriptionTariff(),formatted=tariff.amount===null?'Choisis la devise dans ton profil':tariff.amount.toLocaleString('fr-FR')+' '+tariff.label;
