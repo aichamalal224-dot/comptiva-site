@@ -20,7 +20,7 @@ test("payment config exposes only configured public beneficiary details in TEST"
   assert.equal(body.environment, "test");
   assert.deepEqual(body.prices, [
     { currency: "GNF", amount: 75000 },
-    { currency: "XOF", amount: 5200 }
+    { currency: "XOF", amount: 5000 }
   ]);
   assert.equal(body.durationDays, 30);
   assert.equal(body.manualVerificationRequired, true);
@@ -95,7 +95,7 @@ test("Production payment config accepts isolated fixtures and keeps MTN disabled
   assert.equal(body.environment, "production");
   assert.deepEqual(body.prices, [
     { currency: "GNF", amount: 75000 },
-    { currency: "XOF", amount: 5200 }
+    { currency: "XOF", amount: 5000 }
   ]);
   assert.equal(body.durationDays, 30);
   assert.equal(body.manualVerificationRequired, true);
