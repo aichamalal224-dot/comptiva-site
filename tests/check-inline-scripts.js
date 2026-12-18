@@ -521,6 +521,18 @@ vm.runInNewContext(html.slice(currencyStart, currencyEnd) + '\nthis.selectedCurr
 if (currencyUiRegressionContext.selectedCurrency() !== '' || currencyUiRegressionContext.hasCurrency()) {
   throw new Error('A new merchant must explicitly choose GNF or XOF; no silent currency default is allowed.');
 }
+const currencyMoneyContext = { comptivaHasCurrencySelection: () => true, currencyLabel: () => 'GNF' };
+vm.runInNewContext(html.slice(html.indexOf('function money(n){'), html.indexOf('\nfunction dateFmt(', html.indexOf('function money(n){'))) + '\nthis.money=money;', currencyMoneyContext);
+if (currencyMoneyContext.money(12345) !== '12 345 GNF' && currencyMoneyContext.money(12345) !== '12 345 GNF') {
+  throw new Error('A GNF merchant must see amounts labelled only in GNF.');
+}
+currencyMoneyContext.currencyLabel = () => 'FCFA';
+if (!/12[  ]345 FCFA/.test(currencyMoneyContext.money(12345)) || /GNF/.test(currencyMoneyContext.money(12345))) {
+  throw new Error('An XOF merchant must see amounts labelled only in FCFA, never GNF.');
+}
+if (!html.includes("amount:5000,label:'FCFA'") || !html.includes('5 000 FCFA')) {
+  throw new Error('FCFA subscription tariff must consistently be 5,000 FCFA.');
+}
 currencyUiRegressionContext.db.profile.currency = 'GNF';
 if (currencyUiRegressionContext.selectedCurrency() !== 'GNF' || currencyUiRegressionContext.currencyLabel() !== 'GNF') {
   throw new Error('An explicit GNF selection must be displayed as GNF.');
