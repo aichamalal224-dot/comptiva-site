@@ -24,7 +24,7 @@ test("merchant trial is created atomically for 14 days", async () => {
   });
   const response = await handlers.startTrial(req({ displayName: "Boutique Test" }), env);
   assert.equal(response.status, 201);
-  assert.deepEqual(await response.json(), { ok: true, created: true, uid: "merchant-1", status: "trial" });
+  assert.deepEqual(await response.json(), { ok: true, created: true, uid: "merchant-1", status: "trial", trialStart: "2026-12-07T10:00:00.000Z", trialEnd: "2026-12-21T10:00:00.000Z" });
   assert.equal(committed.writes.length, 2);
   const directory = committed.writes.find(write => write.path === "merchantDirectory/merchant-1");
   assert.equal(directory.fields.email.stringValue, "merchant@example.com");
@@ -81,7 +81,7 @@ test("an existing merchant directory without a subscription cannot claim a first
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 409);
-  assert.match((await response.json()).error, /compte commerçant existe déjà/);
+  assert.match((await response.json()).error, /compte commerçant est déjà initialisé/);
   assert.equal(commits, 0);
   assert.equal(rollbacks, 1);
 });
