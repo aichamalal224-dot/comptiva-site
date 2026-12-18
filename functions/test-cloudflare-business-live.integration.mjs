@@ -486,10 +486,22 @@ try {
   });
 
   await check("essai 14 jours — création automatique et idempotence côté serveur", async () => {
+    const [directoryBefore, subscriptionBefore] = await Promise.all([
+      db.doc("merchantDirectory/" + trialUid).get(),
+      db.doc("merchantSubscriptions/" + trialUid).get()
+    ]);
+    console.log("Diagnostic préalable essai TEST :", JSON.stringify({
+      directoryAlreadyExists: directoryBefore.exists,
+      subscriptionAlreadyExists: subscriptionBefore.exists
+    }));
+    assert(!directoryBefore.exists && !subscriptionBefore.exists,
+      "Identité TEST d'essai déjà initialisée avant le test : directory=" +
+      directoryBefore.exists + ", subscription=" + subscriptionBefore.exists + ".");
     const first = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
     assert((first.status === 201 && first.data.created === true) ||
       (first.status === 200 && first.data.created === false),
-      "Essai non créé ou compte déjà initialisé (HTTP " + first.status + ").");
+      "Essai non créé ou compte déjà initialisé (HTTP " + first.status +
+      ", réponse=" + JSON.stringify(first.data).slice(0, 300) + ").");
     const subscriptionRef = db.doc("merchantSubscriptions/" + trialUid);
     const directoryRef = db.doc("merchantDirectory/" + trialUid);
     const [directory, initialSnapshot] = await Promise.all([directoryRef.get(), subscriptionRef.get()]);
