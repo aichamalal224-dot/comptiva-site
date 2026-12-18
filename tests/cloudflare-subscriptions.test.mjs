@@ -57,13 +57,13 @@ test("existing subscription prevents a second trial", async () => {
     authenticate: async () => merchant,
     beginTransaction: async () => "tx",
     getDocument: async (_env, path) => path.endsWith("merchantDirectory/merchant-1")
-      ? { fields: { uid: { stringValue: "merchant-1" } } } : { fields: { status: { stringValue: "paid" } } },
+      ? { fields: { uid: { stringValue: "merchant-1" } } } : { fields: { status: { stringValue: "expired" } } },
     commitTransaction: async () => { commits++; },
     rollbackTransaction: async () => { rollbacks++; }
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, created: false });
+  assert.deepEqual(await response.json(), { ok: true, created: false, uid: "merchant-1", status: "expired" });
   assert.equal(commits, 0);
   assert.equal(rollbacks, 1);
 });
@@ -93,6 +93,32 @@ test("trial registration rejects extra client-controlled fields before authentic
   });
   const response = await handlers.startTrial(req({ displayName: "Boutique", uid: "spoofed" }), env);
   assert.equal(response.status, 400);
+  assert.equal(authCalls, 0);
+});
+
+test("Creator identity is rejected before any trial transaction", async () => {
+  let transactions = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => creator,
+    beginTransaction: async () => { transactions++; return "tx"; }
+  });
+  const response = await handlers.startTrial(req({ displayName: "Creator" }), env);
+  assert.equal(response.status, 403);
+  assert.equal(transactions, 0);
+});
+
+test("trial endpoint refuses production and cross-project environment pairings", async () => {
+  let authCalls = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => { authCalls++; return merchant; }
+  });
+  for (const invalidEnv of [
+    { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-test" },
+    { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-6c3cb" }
+  ]) {
+    const response = await handlers.startTrial(req({ displayName: "Boutique" }), invalidEnv);
+    assert.equal(response.status, 503);
+  }
   assert.equal(authCalls, 0);
 });
 
