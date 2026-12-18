@@ -65,11 +65,13 @@ merchantCurrencyContext.db.products = [{ id: 'LEGACY-PRODUCT' }];
 if (merchantCurrencyContext.selectedCurrency() !== 'GNF') {
   throw new Error('Legacy accounts with existing product history must retain the GNF compatibility rule.');
 }
-if (!html.includes('id="currencySetupNotice"') ||
-    !html.includes('Choisir ma devise') ||
-    !html.includes("currencyNotice.classList.toggle('hidden',!needsCurrency)") ||
-    !html.includes("openForm(\\'profile\\')")) {
-  throw new Error('Dashboard must display a direct profile action when a new merchant has not chosen a currency.');
+if (!html.includes('id="currencyTopButton"') ||
+    !html.includes('id="currencyTopButtonLabel"') ||
+    !html.includes('Devise : à choisir') ||
+    !html.includes('openForm(&quot;profile&quot;)') ||
+    !html.includes("label.textContent=selected==='GNF'?'Devise : GNF':selected==='XOF'?'Devise : FCFA':'Devise : à choisir'") ||
+    !html.includes("if(currencyNotice)currencyNotice.classList.add('hidden')")) {
+  throw new Error('The persistent top-bar currency button must open the profile and display the saved GNF/XOF selection.');
 }
 if (!html.includes("Object.keys(db.profile).some(key=>!['name','phone','address','currency','updatedAt'].includes(key))")) {
   throw new Error('The saved currency field must be accepted by local profile integrity validation.');
