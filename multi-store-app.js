@@ -162,7 +162,7 @@
   async function callComptivaStoreWriteOperation(orgId,storeId,operation,data){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||
-       !['expense-record','credit-sale-cancel','supplier-return'].includes(operation))throw new Error('Opération financière invalide.');
+       !['expense-record','credit-sale-cancel','supplier-return','customer-return','customer-credit-apply'].includes(operation))throw new Error('Opération financière invalide.');
     const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
       ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
     if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
@@ -611,7 +611,7 @@
     button.disabled=true;statusNode.textContent='Vérification du solde de l’avoir et de la dette côté serveur…';
     let success=false;
     try{
-      const result=await callComptivaTaskFunction('applyStoreCustomerCreditToDebt',{
+      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'customer-credit-apply',{
         orgId:organization.id,storeId,debtId,creditId,paymentId:pending.id,
         idempotencyKey:pending.id+'_key',amount
       });
@@ -667,7 +667,7 @@
     statusNode.textContent='Vérification de la vente, des remboursements déjà effectués et du stock côté serveur…';
     let success=false;
     try{
-      const result=await callComptivaTaskFunction('recordStoreCustomerReturn',{
+      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'customer-return',{
         orgId:organization.id,storeId,saleId,returnId:'customer_return_'+pending.id,
         idempotencyKey:pending.id,quantity,method,reason
       });
