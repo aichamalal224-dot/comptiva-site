@@ -656,7 +656,7 @@
     const remaining=Number(selected?.dataset.remaining);
     if(!storeId||!saleId||!Number.isFinite(quantity)||quantity<=0||
        Math.round(quantity*100)!==quantity*100||!Number.isFinite(remaining)||quantity>remaining||
-       !['Espèces','Mobile Money','Avoir client'].includes(method)||reason.length<3||reason.length>500){
+       !['Espèces','Orange Money','Mobile Money','Avoir client'].includes(method)||reason.length<3||reason.length>500){
       if(statusNode)statusNode.textContent='Vérifiez la vente, la quantité restante, le mode de remboursement et le motif.';
       return;
     }
