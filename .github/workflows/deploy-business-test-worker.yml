@@ -122,7 +122,38 @@ jobs:
           test -n "$WORKER_URL"
           curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
-          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==43 || !r.enabledOperations.includes("manual-subscription-activation") || !r.enabledOperations.includes("creator-audit-log") || !r.enabledOperations.includes("store-currency-config") || !r.enabledOperations.includes("product-prices-update")) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés, activation manuelle, lecture audit Créateur et configuration GNF/XOF et gestion des prix produits incluses.");'
+          node - <<'NODE'
+          const r = JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json", "utf8"));
+          const expected = [
+            "sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence",
+            "payment-request", "payment-config", "payment-review", "manual-subscription-activation",
+            "start-trial", "multi-store-entitlement", "payment-requests-list", "support-send", "support-tickets",
+            "support-conversation", "seller-patron-tasks", "create-patron-task", "create-supplier-order",
+            "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer",
+            "receive-stock-transfer", "record-sale", "product-prices-update", "store-currency-config",
+            "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment",
+            "process-subscription-reminders", "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data",
+            "creator-audit-log", "supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales",
+            "expense-record", "credit-sale-cancel", "supplier-return", "customer-return", "customer-credit-apply"
+          ];
+          const actual = r.enabledOperations;
+          const unique = Array.isArray(actual) && new Set(actual).size === actual.length;
+          const sameSet = Array.isArray(actual) && actual.length === expected.length &&
+            expected.every(operation => actual.includes(operation)) &&
+            actual.every(operation => expected.includes(operation));
+          if (r.ok !== true || r.service !== "COMPTIVA business API" || r.environment !== "test" ||
+              !unique || !sameSet) {
+            console.error("Contrat /health TEST invalide.", {
+              ok: r.ok, service: r.service, environment: r.environment,
+              operationCount: Array.isArray(actual) ? actual.length : null,
+              duplicates: Array.isArray(actual) ? actual.length - new Set(actual).size : null,
+              missing: expected.filter(operation => !Array.isArray(actual) || !actual.includes(operation)),
+              unexpected: Array.isArray(actual) ? actual.filter(operation => !expected.includes(operation)) : []
+            });
+            process.exit(1);
+          }
+          console.log("Worker TEST OK — contrat /health exact : 43 opérations attendues, sans doublon ni opération manquante.");
+          NODE
 
 # Re-deploy the isolated TEST Worker after route and transaction coverage updates.
 
