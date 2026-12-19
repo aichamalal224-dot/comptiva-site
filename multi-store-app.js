@@ -159,6 +159,22 @@
     if(!response.ok)throw new Error(result.error||('Opération refusée (HTTP '+response.status+').'));
     return result;
   }
+  async function callComptivaStoreWriteOperation(orgId,storeId,operation,data){
+    if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||
+       !['expense-record'].includes(operation))throw new Error('Opération financière invalide.');
+    const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
+      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\\/+$/,''):'';
+    if(!/^https:\\/\\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
+    const token=await krediUser.getIdToken();
+    const response=await fetch(api+'/api/stores/'+encodeURIComponent(orgId)+'/'+encodeURIComponent(storeId)+'/'+operation,{
+      method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||('Opération refusée (HTTP '+response.status+').'));
+    return result.data||{};
+  }
   async function callComptivaStoreReadOperation(orgId,storeId,operation){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||operation!=='sale-catalog')
@@ -943,7 +959,7 @@
     statusNode.textContent='Validation serveur et écriture transactionnelle du registre financier…';
     let success=false;
     try{
-      const result=await callComptivaTaskFunction('recordStoreExpense',{
+      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'expense-record',{
         orgId:organization.id,storeId,expenseId:'expense_'+pending.id,idempotencyKey:pending.id,
         category,description,amount,currency,date,method,note
       });
