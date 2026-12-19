@@ -250,6 +250,103 @@ export function createComptivaFinancialOperations(deps = {}) {
           if (transaction && !committed) { try { await rollback(env, transaction); } catch (_) {} }
         }
       }
+
+    }),
+
+    "supplier-return": Object.freeze({
+      action: "purchases:create",
+      execute: async ({ request, env, orgId, storeId, access }) => {
+        if (!isTest(env)) throw error("Opération financière indisponible hors TEST.", "permission-denied");
+        if (!access || access.role !== "owner" || access.orgId !== orgId || access.storeId !== storeId || typeof access.uid !== "string")
+          throw error("Seul le patron peut enregistrer un retour fournisseur.", "permission-denied");
+        const body = await bodyOf(request);
+        if (!body || Object.keys(body).some(k => !["purchaseId","returnId","idempotencyKey","quantity","method","reason"].includes(k)) ||
+            !SAFE_ID.test(body.purchaseId || "") || !SAFE_ID.test(body.returnId || "") ||
+            !SAFE_ID.test(body.idempotencyKey || "") || typeof body.quantity !== "number" ||
+            !Number.isFinite(body.quantity) || body.quantity <= 0 ||
+            !Number.isSafeInteger(Math.round(body.quantity * 100)) ||
+            Math.abs(body.quantity * 100 - Math.round(body.quantity * 100)) > 1e-8 ||
+            !["Espèces","Orange Money","Mobile Money"].includes(body.method) ||
+            typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500)
+          throw error("Retour fournisseur invalide.", "invalid-argument");
+        const root = "organizations/" + orgId, storePath = root + "/stores/" + storeId;
+        const purchasePath = storePath + "/purchases/" + body.purchaseId;
+        const returnPath = storePath + "/supplierReturns/" + body.returnId;
+        const idemPath = root + "/supplierReturnIdempotency/" + body.idempotencyKey;
+        const movementPath = root + "/stockMovements/supplier_return_" + body.returnId;
+        const ledgerPath = root + "/financialLedger/supplier_return_" + body.returnId;
+        let transaction = null, committed = false;
+        try {
+          transaction = await begin(env);
+          const [purchaseDoc, returnDoc, idemDoc, movementDoc, ledgerDoc, history] = await Promise.all([
+            get(env,purchasePath,transaction),get(env,returnPath,transaction),get(env,idemPath,transaction),
+            get(env,movementPath,transaction),get(env,ledgerPath,transaction),
+            query(env,storePath+"/supplierReturns",{where:{fieldPath:"purchaseId",op:"EQUAL",value:{stringValue:body.purchaseId}},limit:100,transaction})
+          ]);
+          if(!purchaseDoc || !purchaseDoc.fields) throw error("Pièce d’achat fournisseur introuvable.","not-found");
+          const purchase=decodeFields(purchaseDoc.fields);
+          const q=v=>Math.round(v*100);
+          if(purchase.organizationId!==orgId||purchase.storeId!==storeId||purchase.id!==body.purchaseId||
+             !SAFE_ID.test(purchase.productId||"")||typeof purchase.quantity!=="number"||!Number.isFinite(purchase.quantity)||purchase.quantity<=0||
+             !Number.isSafeInteger(Math.round(purchase.quantity*100))||!Number.isSafeInteger(purchase.unitPrice)||purchase.unitPrice<=0||
+             !Number.isSafeInteger(purchase.amount)||purchase.amount!==Math.round(purchase.quantity*purchase.unitPrice)||
+             (purchase.currency!==undefined&&!["GNF","XOF"].includes(purchase.currency)))
+            throw error("Pièce d’achat incohérente : quantité, devise ou montant total non concordant.");
+          const paid=purchase.paidAmount===undefined?
+            (["Espèces","Orange Money","Mobile Money"].includes(purchase.method)?purchase.amount:0):purchase.paidAmount;
+          if(!Number.isSafeInteger(paid)||paid<=0||paid>purchase.amount) throw error("Aucun montant payé vérifiable sur cette pièce d’achat.");
+          if(history.length>=100) throw error("Historique des retours fournisseur trop volumineux : vérification paginée nécessaire.","resource-exhausted");
+          const productPath=storePath+"/products/"+purchase.productId;
+          const productDoc=await get(env,productPath,transaction);
+          const product=productDoc&&productDoc.fields?decodeFields(productDoc.fields):{};
+          const priorReturn=returnDoc&&returnDoc.fields?decodeFields(returnDoc.fields):{};
+          const idem=idemDoc&&idemDoc.fields?decodeFields(idemDoc.fields):{};
+          const movement=movementDoc&&movementDoc.fields?decodeFields(movementDoc.fields):{};
+          const ledger=ledgerDoc&&ledgerDoc.fields?decodeFields(ledgerDoc.fields):{};
+          const signature=JSON.stringify({orgId,storeId,purchaseId:body.purchaseId,returnId:body.returnId,returnQty:body.quantity,method:body.method,reason:body.reason.trim()});
+          if(returnDoc||idemDoc||movementDoc||ledgerDoc){
+            if(returnDoc&&idemDoc&&movementDoc&&ledgerDoc&&idem.signature===signature&&priorReturn.purchaseId===body.purchaseId&&
+               priorReturn.quantity===body.quantity&&priorReturn.method===body.method&&movement.movementType==="supplier_return"&&
+               movement.operationId===body.returnId&&movement.productId===purchase.productId&&movement.quantityDelta===-body.quantity&&
+               ledger.operationType==="supplier_return"&&ledger.operationId===body.returnId&&ledger.direction==="inflow"&&
+               ledger.amount===priorReturn.refundAmount&&ledger.currency===(purchase.currency||"GNF")&&priorReturn.refundAmount<=paid)
+              return {ok:true,returnId:body.returnId,refundAmount:priorReturn.refundAmount,currency:purchase.currency||"GNF",alreadyApplied:true};
+            throw error("Retour déjà référencé mais historique de stock ou financier incomplet/incohérent.","data-loss");
+          }
+          if(!productDoc||product.organizationId!==orgId||product.storeId!==storeId||
+             (product.productId&&product.productId!==purchase.productId)||typeof product.quantity!=="number"||!Number.isFinite(product.quantity)||product.quantity<0)
+            throw error("Fiche produit ou stock invalide.");
+          let historyQty=0,historyAmount=0; const seen=new Set();
+          for(const doc of history){
+            const row=decodeFields(doc.fields||{}), id=(doc.name||"").split("/").pop();
+            if(row.id!==id||row.organizationId!==orgId||row.storeId!==storeId||row.purchaseId!==body.purchaseId||
+               row.productId!==purchase.productId||typeof row.quantity!=="number"||row.quantity<=0||
+               !Number.isSafeInteger(row.refundAmount)||row.refundAmount!==Math.round(row.quantity*purchase.unitPrice)||
+               row.currency!==(purchase.currency||"GNF")||seen.has(id)) throw error("Historique des retours fournisseur incohérent.");
+            seen.add(id);historyQty+=q(row.quantity);historyAmount+=row.refundAmount;
+          }
+          const returned=purchase.returnedQuantity===undefined?0:purchase.returnedQuantity;
+          const recorded=purchase.returnedAmount===undefined?0:purchase.returnedAmount;
+          if(typeof returned!=="number"||returned<0||!Number.isSafeInteger(recorded)||recorded<0||
+             historyQty!==q(returned)||historyAmount!==recorded||historyQty+q(body.quantity)>q(purchase.quantity)||
+             historyAmount>paid||q(product.quantity)<q(body.quantity))
+            throw error("Le cumul des retours ne correspond pas aux pièces justificatives ou dépasse la quantité disponible.");
+          const refund=Math.round(body.quantity*purchase.unitPrice);
+          if(!Number.isSafeInteger(refund)||refund<=0||historyAmount+refund>paid) throw error("Le remboursement dépasserait le montant réellement payé.");
+          const next=q(returned)+q(body.quantity);
+          await commit(env,transaction,[
+            {type:"update",path:productPath,fields:fields({quantity:(q(product.quantity)-q(body.quantity))/100}),updateMask:["quantity"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]},
+            {type:"update",path:purchasePath,fields:fields({returnedQuantity:next/100,returnedAmount:recorded+refund}),updateMask:["returnedQuantity","returnedAmount"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]},
+            {type:"create",path:returnPath,fields:fields({id:body.returnId,organizationId:orgId,storeId,purchaseId:body.purchaseId,productId:purchase.productId,supplierName:purchase.supplier||"",quantity:body.quantity,refundAmount:refund,currency:purchase.currency||"GNF",method:body.method,reason:body.reason.trim(),createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+            {type:"create",path:movementPath,fields:fields({id:"supplier_return_"+body.returnId,organizationId:orgId,storeId,productId:purchase.productId,movementType:"supplier_return",operationId:body.returnId,quantityDelta:-body.quantity,idempotencyKey:"supplier_return_"+body.idempotencyKey,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+            {type:"create",path:ledgerPath,fields:fields({id:"supplier_return_"+body.returnId,organizationId:orgId,storeId,operationType:"supplier_return",operationId:body.returnId,direction:"inflow",amount:refund,currency:purchase.currency||"GNF",method:body.method,purchaseId:body.purchaseId,supplierName:purchase.supplier||"",idempotencyKey:body.idempotencyKey,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+            {type:"create",path:idemPath,fields:fields({returnId:body.returnId,signature,purchaseId:body.purchaseId,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
+          ]);
+          committed=true;
+          return {ok:true,returnId:body.returnId,refundAmount:refund,currency:purchase.currency||"GNF",alreadyApplied:false};
+        } finally { if(transaction&&!committed){try{await rollback(env,transaction);}catch(_){}} }
+      }
     })
+
   });
 }
