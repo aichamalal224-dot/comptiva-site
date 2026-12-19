@@ -11,9 +11,9 @@ function encode(value) {
   return { nullValue: null };
 }
 function doc(value) { return { fields: Object.fromEntries(Object.entries(value).map(([k,v])=>[k,encode(v)])) }; }
-function fixture() {
+function fixture(currencyMode = "GNF_ONLY") {
   const documents = new Map([
-    ["organizations/org1/stores/store1", doc({ status: "active", currencyMode: "GNF_AND_XOF" })]
+    ["organizations/org1/stores/store1", doc({ status: "active", currencyMode })]
   ]);
   let commits = 0, rollbacks = 0;
   const ops = createComptivaFinancialOperations({
@@ -51,14 +51,17 @@ test("expense Worker operation accepts exact retry without creating duplicate re
   assert.equal(f.commits, 1);
 });
 
-test("expense Worker operation rejects seller role and unsupported store currency", async () => {
+test("expense Worker operation rejects sellers and currencies not enabled by the store", async () => {
   const f = fixture();
   await assert.rejects(f.ops["expense-record"].execute({
     request: f.request(), env: {}, orgId: "org1", storeId: "store1",
     access: { ...f.access, role: "seller" }
   }), /patron/i);
-  const xof = fixture();
+  const xof = fixture("GNF_ONLY");
   xof.body.currency = "XOF";
   const request = () => new Request("https://test.invalid", { method: "POST", body: JSON.stringify(xof.body) });
-  xof.ops["expense-record"].execute({ request: request(), env: {}, orgId: "org1", storeId: "store1", access: xof.access });
+  await assert.rejects(xof.ops["expense-record"].execute({
+    request: request(), env: {}, orgId: "org1", storeId: "store1", access: xof.access
+  }), /devise/i);
+  assert.equal(xof.commits, 0);
 });
