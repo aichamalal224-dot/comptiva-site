@@ -477,7 +477,7 @@ export function createComptivaFinancialOperations(deps = {}) {
             const ids=new Set(), keys=new Set();
             for (const doc of paymentHistory) {
               const payment=data(doc);
-              const path=typeof doc.name==="string"?doc.name.split("/"):[], paymentStore=path.length>=4?path[path.length-4]:null;
+              const path=typeof doc.name==="string"?doc.name.split("/"):[], paymentStore=path.length>=4?path[path.length-3]:null;
               if (payment.organizationId!==orgId || payment.debtId!==debtId || payment.clientId!==debt.clientId ||
                   (payment.debtStoreId||payment.storeId)!==storeId || !SAFE_ID.test(payment.storeId||"") ||
                   payment.storeId!==paymentStore || !SAFE_ID.test(payment.id||"") || ids.has(payment.id) ||
@@ -586,7 +586,7 @@ export function createComptivaFinancialOperations(deps = {}) {
                ledger.direction!=="non_cash"||ledger.amount!==body.amount||ledger.method!=="Avoir client"||
                ledger.debtId!==body.debtId||ledger.clientId!==debt.clientId)
               throw error("Utilisation d’avoir référencée mais historique incomplet ou incohérent.","data-loss");
-            committed=true;return {ok:true,paymentId:body.paymentId,amount:body.amount,method:"Avoir client",alreadyApplied:true};
+            return {ok:true,paymentId:body.paymentId,amount:body.amount,method:"Avoir client",alreadyApplied:true};
           }
           if(debt.clientId!==credit.clientId||!Number.isSafeInteger(debt.amount)||debt.amount<=0)
             throw error("Dette client invalide.");
@@ -638,7 +638,7 @@ export function createComptivaFinancialOperations(deps = {}) {
             {type:"update",path:debtPath,fields:fields({paidAmount:paidAfter,remaining,status:remaining===0?"paid":"partially_paid"}),
               updateMask:["paidAmount","remaining","status"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}
           ]);
-          committed=true;return {ok:true,paymentId:body.paymentId,amount:body.amount,method:"Avoir client",alreadyApplied:false};
+          return {ok:true,paymentId:body.paymentId,amount:body.amount,method:"Avoir client",alreadyApplied:false};
         } finally {if(transaction&&!committed){try{await rollback(env,transaction);}catch(_){}}}
       }
     })
