@@ -125,3 +125,119 @@ test("supplier return Worker operation refuses seller role and refund beyond pai
   await assert.rejects(ops["supplier-return"].execute({request:request(),env:{},orgId:"org1",storeId:"store1",access:{...owner,role:"seller"}}),/patron/i);
   await assert.rejects(ops["supplier-return"].execute({request:request(),env:{},orgId:"org1",storeId:"store1",access:owner}),/montant réellement payé/i);
 });
+
+
+test("customer return Worker operation restores stock and writes return, movement, ledger and idempotency atomically", async () => {
+  const docs=new Map([
+    ["organizations/org1/stores/store1/sales/sale1",doc({
+      id:"sale1",organizationId:"org1",storeId:"store1",productId:"product1",quantity:2,
+      unitPrice:5000,total:10000,paidAmount:10000,creditAmount:0,currency:"GNF",
+      returnedQuantity:0,refundedPaidAmount:0,returnedGrossAmount:0,debtReducedAmount:0
+    })],
+    ["organizations/org1/stores/store1/products/product1",doc({
+      organizationId:"org1",storeId:"store1",productId:"product1",quantity:3
+    })]
+  ]);
+  let writes=null,rollback=0;
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,begin:async()=>"tx",
+    getInTransaction:async(_e,path)=>docs.get(path)||null,
+    query:async()=>[],
+    commit:async(_e,_tx,items)=>{writes=items;},
+    rollback:async()=>{rollback++;}
+  });
+  const access={role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"};
+  const request=new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    saleId:"sale1",returnId:"return1",idempotencyKey:"idem1",quantity:1,method:"Espèces",reason:"Produit défectueux"
+  })});
+  const result=await ops["customer-return"].execute({request,env:{},orgId:"org1",storeId:"store1",access});
+  assert.equal(result.refundAmount,5000);
+  assert.equal(result.grossReturnAmount,5000);
+  assert.equal(result.alreadyApplied,false);
+  assert.equal(writes.length,6);
+  assert.equal(writes.find(w=>w.path.endsWith("/products/product1")).fields.quantity.integerValue,"4");
+  assert.equal(writes.find(w=>w.path.endsWith("/sales/sale1")).fields.returnedQuantity.integerValue,"1");
+  assert.equal(writes.find(w=>w.path.endsWith("/financialLedger/customer_return_return1")).fields.operationType.stringValue,"customer_return_refund");
+  assert.equal(rollback,0);
+});
+
+test("customer return Worker operation refuses sellers and returns beyond the paid amount", async () => {
+  const docs=new Map([
+    ["organizations/org1/stores/store1/sales/sale1",doc({
+      id:"sale1",organizationId:"org1",storeId:"store1",productId:"product1",quantity:1,
+      unitPrice:5000,total:5000,paidAmount:1000,creditAmount:4000,currency:"GNF"
+    })],
+    ["organizations/org1/stores/store1/products/product1",doc({
+      organizationId:"org1",storeId:"store1",productId:"product1",quantity:0
+    })],
+    ["organizations/org1/stores/store1/debts/debt_sale1",doc({
+      organizationId:"org1",storeId:"store1",saleId:"sale1",clientId:"client1",amount:4000,paidAmount:0,remaining:4000
+    })]
+  ]);
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,begin:async()=>"tx",
+    getInTransaction:async(_e,path)=>docs.get(path)||null,query:async()=>[],
+    commit:async()=>{throw new Error("commit must not happen");},rollback:async()=>{}
+  });
+  const access={role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"};
+  const make=()=>new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    saleId:"sale1",returnId:"return1",idempotencyKey:"idem1",quantity:1,method:"Espèces",reason:"Produit défectueux"
+  })});
+  await assert.rejects(ops["customer-return"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access:{...access,role:"seller"}}),/patron/i);
+  await assert.rejects(ops["customer-return"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access}),/encaissées/i);
+});
+
+test("customer credit application Worker operation atomically consumes credit and updates debt without cash inflow", async () => {
+  const docs=new Map([
+    ["organizations/org1/stores/store1/debts/debt1",doc({
+      organizationId:"org1",storeId:"store1",clientId:"client1",amount:10000,paidAmount:0,remaining:10000,currency:"GNF"
+    })],
+    ["organizations/org1/stores/store1/customerCredits/credit1",doc({
+      organizationId:"org1",storeId:"store1",clientId:"client1",type:"issued",amount:6000,currency:"GNF"
+    })]
+  ]);
+  const creditDoc={name:"projects/comptiva-test/databases/(default)/documents/organizations/org1/stores/store1/customerCredits/credit1",fields:docs.get("organizations/org1/stores/store1/customerCredits/credit1").fields};
+  let writes=null,rollback=0;
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,begin:async()=>"tx",
+    getInTransaction:async(_e,path)=>docs.get(path)||null,
+    query:async(_e,path)=>path.endsWith("/customerCredits")?[creditDoc]:[],
+    commit:async(_e,_tx,items)=>{writes=items;},
+    rollback:async()=>{rollback++;}
+  });
+  const access={role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"};
+  const request=new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    debtId:"debt1",creditId:"credit1",paymentId:"payment1",idempotencyKey:"idem1",amount:4000
+  })});
+  const result=await ops["customer-credit-apply"].execute({request,env:{},orgId:"org1",storeId:"store1",access});
+  assert.deepEqual(result,{ok:true,paymentId:"payment1",amount:4000,method:"Avoir client",alreadyApplied:false});
+  assert.equal(writes.length,5);
+  assert.equal(writes.find(w=>w.path.endsWith("/debts/debt1")).fields.paidAmount.integerValue,"4000");
+  assert.equal(writes.find(w=>w.path.endsWith("/payments/payment1")).fields.method.stringValue,"Avoir client");
+  assert.equal(writes.find(w=>w.path.endsWith("/financialLedger/customer_credit_applied_payment1")).fields.direction.stringValue,"non_cash");
+  assert.equal(rollback,0);
+});
+
+test("customer credit application Worker operation refuses seller role and insufficient credit", async () => {
+  const docs=new Map([
+    ["organizations/org1/stores/store1/debts/debt1",doc({
+      organizationId:"org1",storeId:"store1",clientId:"client1",amount:10000,paidAmount:0,remaining:10000,currency:"GNF"
+    })],
+    ["organizations/org1/stores/store1/customerCredits/credit1",doc({
+      organizationId:"org1",storeId:"store1",clientId:"client1",type:"issued",amount:1000,currency:"GNF"
+    })]
+  ]);
+  const creditDoc={name:"projects/comptiva-test/databases/(default)/documents/organizations/org1/stores/store1/customerCredits/credit1",fields:docs.get("organizations/org1/stores/store1/customerCredits/credit1").fields};
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,begin:async()=>"tx",
+    getInTransaction:async(_e,path)=>docs.get(path)||null,
+    query:async(_e,path)=>path.endsWith("/customerCredits")?[creditDoc]:[],
+    commit:async()=>{throw new Error("commit must not happen");},rollback:async()=>{}
+  });
+  const access={role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"};
+  const make=()=>new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    debtId:"debt1",creditId:"credit1",paymentId:"payment1",idempotencyKey:"idem1",amount:2000
+  })});
+  await assert.rejects(ops["customer-credit-apply"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access:{...access,role:"seller"}}),/patron/i);
+  await assert.rejects(ops["customer-credit-apply"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access}),/solde disponible/i);
+});
