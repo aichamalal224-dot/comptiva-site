@@ -164,8 +164,8 @@
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||
        !['expense-record'].includes(operation))throw new Error('Opération financière invalide.');
     const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
-      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\\/+$/,''):'';
-    if(!/^https:\\/\\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
+      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
+    if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
     const token=await krediUser.getIdToken();
     const response=await fetch(api+'/api/stores/'+encodeURIComponent(orgId)+'/'+encodeURIComponent(storeId)+'/'+operation,{
       method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
