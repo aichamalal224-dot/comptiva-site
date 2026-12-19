@@ -108,11 +108,14 @@ export function createComptivaFinancialOperations(deps = {}) {
             const priorLedger = ledgerDoc && ledgerDoc.fields ? decodeFields(ledgerDoc.fields) : {};
             const expenseMatches = priorExpense.organizationId === orgId && priorExpense.storeId === storeId &&
               priorExpense.id === body.expenseId && priorExpense.amount === expense.amount &&
-              priorExpense.currency === expense.currency && priorExpense.description === expense.description;
+              priorExpense.currency === expense.currency && priorExpense.category === expense.category &&
+              priorExpense.description === expense.description && priorExpense.date === expense.date &&
+              priorExpense.method === expense.method && priorExpense.note === expense.note;
             const ledgerMatches = priorLedger.organizationId === orgId && priorLedger.storeId === storeId &&
               priorLedger.operationType === "expense" && priorLedger.operationId === body.expenseId &&
               priorLedger.direction === "outflow" && priorLedger.amount === expense.amount &&
-              priorLedger.currency === expense.currency && priorLedger.idempotencyKey === body.idempotencyKey;
+              priorLedger.currency === expense.currency && priorLedger.category === expense.category &&
+              priorLedger.method === expense.method && priorLedger.idempotencyKey === body.idempotencyKey;
             if (prior.signature === signature && expenseDoc && ledgerDoc && expenseMatches && ledgerMatches) {
               return { ok: true, expenseId: body.expenseId, alreadyApplied: true };
             }
