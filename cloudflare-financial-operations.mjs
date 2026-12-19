@@ -65,6 +65,7 @@ export function createComptivaFinancialOperations(deps = {}) {
   const rollback = deps.rollback || rollbackFirestoreTransaction;
   const clock = deps.clock || (() => new Date());
   const isTest = deps.isTestEnvironment || isComptivaFirebaseEnvironment;
+  const query = deps.query || firestoreCollectionQuery;
   return Object.freeze({
     "expense-record": Object.freeze({
       action: "expenses:create",
@@ -184,7 +185,7 @@ export function createComptivaFinancialOperations(deps = {}) {
             get(env, debtPath, transaction), get(env, productPath, transaction),
             get(env, idemPath, transaction), get(env, movementPath, transaction),
             get(env, ledgerPath, transaction),
-            firestoreCollectionQuery(env, paymentsPath, { where: {
+            query(env, paymentsPath, { where: {
               fieldPath: "debtId", op: "EQUAL", value: { stringValue: sale.debtId }
             }, limit: 100, transaction })
           ]);
@@ -196,7 +197,7 @@ export function createComptivaFinancialOperations(deps = {}) {
           const ledger = ledgerDoc && ledgerDoc.fields ? decodeFields(ledgerDoc.fields) : {};
           const signature = JSON.stringify({ orgId, storeId, saleId: body.saleId });
           if (idemDoc || movementDoc || ledgerDoc) {
-            const matches = idem.signature === signature && sale.cancelledAt &&
+            const matches = idem.signature === signature && payments.length === 0 && sale.cancelledAt &&
               debt.status === "cancelled" && debt.cancellationId === "sale_cancel_" + body.saleId &&
               sale.cancellationId === "sale_cancel_" + body.saleId &&
               movement.movementType === "sale_cancellation" && movement.operationId === body.saleId &&
