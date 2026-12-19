@@ -14,17 +14,28 @@ on:
       - 'functions/**'
       - 'cloudflare-*.mjs'
   workflow_dispatch:
+    inputs:
+      test_branch:
+        description: Branche à déployer sur l'environnement TEST
+        required: true
+        type: choice
+        default: feat/server-authoritative-debt-payments-test
+        options:
+          - feat/server-authoritative-debt-payments-test
+          - test/cloudflare-firebase-foundation
 
 permissions:
   contents: read
 
 jobs:
   deploy-test:
-    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/automatic-trial-on-signup","refs/heads/fix/merchant-currency-onboarding"]'), github.ref)
+    if: (github.event_name == 'push' && contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/automatic-trial-on-signup","refs/heads/fix/merchant-currency-onboarding","refs/heads/feat/server-authoritative-debt-payments-test"]'), github.ref)) || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["feat/server-authoritative-debt-payments-test","test/cloudflare-firebase-foundation"]'), inputs.test_branch))
     runs-on: ubuntu-latest
     steps:
-      - name: Récupérer le dépôt
+      - name: Récupérer le dépôt TEST sélectionné
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.test_branch || github.ref }}
 
       - name: Vérifier les paramètres TEST
         env:
@@ -124,7 +135,7 @@ jobs:
           test -n "$WORKER_URL"
           curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
-          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length<31 || new Set(r.enabledOperations).size!==r.enabledOperations.length || !r.enabledOperations.includes("process-subscription-reminders")) { console.error("Worker TEST health invalid", {ok:r.ok,environment:r.environment,count:r.enabledOperations?.length,error:r.error||null}); process.exit(1); } console.log("Worker TEST OK —",r.enabledOperations.length,"opérations uniques, rappels planifiés disponibles.");'
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length<32 || r.enabledOperations.length>50 || new Set(r.enabledOperations).size!==r.enabledOperations.length || !r.enabledOperations.includes("process-subscription-reminders") || !r.enabledOperations.includes("financial-ledger-entry")) { console.error("Worker TEST health invalid", {ok:r.ok,environment:r.environment,count:r.enabledOperations?.length,error:r.error||null}); process.exit(1); } console.log("Worker TEST OK —",r.enabledOperations.length,"opérations uniques, registre financier et rappels planifiés disponibles.");'
 
 # Re-deploy the isolated TEST Worker after route and transaction coverage updates.
 
@@ -136,6 +147,8 @@ jobs:
     steps:
       - name: Checkout TEST branch
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.test_branch || github.ref }}
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
