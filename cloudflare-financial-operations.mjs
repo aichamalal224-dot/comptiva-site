@@ -48,7 +48,7 @@ function normalizeExpense(input, today) {
       typeof description !== "string" || !description.trim() || description.trim().length > 240 ||
       !Number.isSafeInteger(amount) || amount <= 0 ||
       !["GNF", "XOF"].includes(currency) ||
-      typeof date !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) ||
+      typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
       !Number.isFinite(Date.parse(date + "T00:00:00.000Z")) ||
       new Date(date + "T00:00:00.000Z").toISOString().slice(0, 10) !== date || date > today ||
       !METHODS.has(method) || typeof note !== "string" || note.length > 500) {
