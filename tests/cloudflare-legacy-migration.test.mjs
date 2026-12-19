@@ -56,11 +56,17 @@ test("migration confirmée copie un lot et préserve la source",async()=>{
  assert.equal(response.status,200);
  assert.equal(result.status,"completed");
  assert.equal(result.sourcePreserved,true);
- assert.equal(operations.length,2);
+ assert.equal(operations.length,3);
  assert.equal(operations[0].path,"organizations/org-1/stores/store-1/clients/client-1");
  assert.equal(operations[0].type,"create");
  assert.equal(operations[0].fields.createdAt.timestampValue,"2026-12-01T10:00:00.000Z");
  assert.equal(operations[1].path,"organizations/org-1/stores/store-1/migrationJobs/legacy-main-v1");
+ assert.equal(operations[1].fields.status.stringValue,"completed");
+ assert.equal(operations[2].path,"merchantSubscriptions/owner-1");
+ assert.equal(operations[2].type,"update");
+ assert.equal(operations[2].fields.legacyMigrationStatus.stringValue,"completed");
+ assert.equal(operations[2].fields.legacyMigrationJobId.stringValue,"legacy-main-v1");
+ assert.deepEqual(operations[2].transforms.map(x=>x.fieldPath),["legacyMigrationCompletedAt","updatedAt"]);
 });
 
 test("refuse la migration sans confirmation explicite",async()=>{

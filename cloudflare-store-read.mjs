@@ -127,6 +127,33 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
       execute: ({ request, env, orgId, storeId }) =>
         getStoreIncomingTransfersReadOnly(env, { orgId, storeId }, query, request.headers.get("X-COMPTIVA-PAGE-TOKEN") || undefined)
     }),
+    "supplier-returnable-purchases": Object.freeze({
+      action: "purchases:create",
+      execute: async ({ env, orgId, storeId, access }) => {
+        if (!access || access.role !== "owner" || access.orgId !== orgId || access.storeId !== storeId) {
+          const error = new Error("Seul le patron du magasin peut consulter les achats à retourner.");
+          error.code = "permission-denied";
+          throw error;
+        }
+        return getStoreSupplierReturnablePurchasesReadOnly(env, { orgId, storeId }, query);
+      }
+    }),
+    "customer-returnable-sales": Object.freeze({
+      action: "sales:cancel",
+      execute: async ({ env, orgId, storeId, access }) => {
+        if (!access || access.orgId !== orgId || access.storeId !== storeId) {
+          const error = new Error("Accès au magasin refusé.");
+          error.code = "permission-denied";
+          throw error;
+        }
+        return getStoreCustomerReturnableSalesReadOnly(env, { orgId, storeId }, query);
+      }
+    }),
+    "cancellable-credit-sales": Object.freeze({
+      action: "sales:read",
+      execute: ({ env, orgId, storeId },) =>
+        getStoreCancellableCreditSalesReadOnly(env, { orgId, storeId }, query)
+    }),
     "transfer-products": Object.freeze({
       action: "transfers:create",
       execute: ({ request, env, orgId, storeId, access }) =>
@@ -195,4 +222,79 @@ export async function getStoreTransferProductsReadOnly(env, { orgId, storeId, ac
     };
   }).filter(Boolean);
   return { products, truncated: docs.length === 100 && (!Object.prototype.hasOwnProperty.call(docs, "nextPageToken") || !!docs.nextPageToken), nextPageToken: docs.nextPageToken || null };
+}
+
+
+export async function getStoreSupplierReturnablePurchasesReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
+  if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/purchases", { limit: 200 });
+  const purchases = docs.map(document => {
+    const purchaseId = documentId(document);
+    const p = readFields(document);
+    const returned = p && p.returnedQuantity === undefined ? 0 : p && p.returnedQuantity;
+    const paidAmount = p && p.paidAmount === undefined
+      ? (["Espèces", "Orange Money", "Mobile Money"].includes(p.method) ? p.amount : 0)
+      : p && p.paidAmount;
+    const returnedAmount = p && p.returnedAmount === undefined ? 0 : p && p.returnedAmount;
+    if (!safeId(purchaseId) || !p || p.organizationId !== orgId || p.storeId !== storeId || p.id !== purchaseId ||
+        !safeId(p.productId) || !nonNegativeQty(p.quantity) || p.quantity <= 0 ||
+        !nonNegativeQty(returned) || returned > p.quantity || !positiveInt(p.unitPrice) ||
+        !positiveInt(p.amount) || !Number.isSafeInteger(paidAmount) || paidAmount <= 0 ||
+        paidAmount > p.amount || !Number.isSafeInteger(returnedAmount) || returnedAmount < 0 ||
+        returnedAmount >= paidAmount || Math.round(returned * 100) >= Math.round(p.quantity * 100)) return null;
+    return {
+      purchaseId, productId: p.productId, item: p.item || p.productId,
+      supplier: p.supplier || "", quantity: p.quantity, returnedQuantity: returned,
+      remainingQuantity: Math.round((p.quantity - returned) * 100) / 100,
+      unitPrice: p.unitPrice, paidAmount, currency: p.currency || "GNF"
+    };
+  }).filter(Boolean);
+  return { purchases, truncated: docs.length === 200 };
+}
+
+export async function getStoreCustomerReturnableSalesReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
+  if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/sales", { limit: 200 });
+  const sales = docs.map(document => {
+    const saleId = documentId(document);
+    const sale = readFields(document);
+    const returned = sale && sale.returnedQuantity === undefined ? 0 : sale && sale.returnedQuantity;
+    const paidAmount = sale && sale.paidAmount === undefined ? 0 : sale && sale.paidAmount;
+    if (!safeId(saleId) || !sale || sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== saleId ||
+        sale.cancelledAt || !safeId(sale.productId) || !nonNegativeQty(sale.quantity) || sale.quantity <= 0 ||
+        !positiveInt(sale.unitPrice) || !positiveInt(sale.total) ||
+        sale.total !== Math.round(sale.quantity * sale.unitPrice) ||
+        !nonNegativeQty(returned) || returned >= sale.quantity ||
+        !Number.isSafeInteger(paidAmount) || paidAmount < 0 || paidAmount > sale.total) return null;
+    const remainingQuantity = Math.round((sale.quantity - returned) * 100) / 100;
+    return {
+      saleId, productId: sale.productId,
+      productName: typeof sale.productName === "string" ? sale.productName : sale.productId,
+      quantity: sale.quantity, returnedQuantity: returned,
+      remainingQuantity, maxReturnQuantity: remainingQuantity,
+      unitPrice: sale.unitPrice, total: sale.total, paidAmount,
+      currency: sale.currency || "GNF", clientId: sale.clientId || null,
+      clientName: sale.clientName || ""
+    };
+  }).filter(Boolean);
+  return { sales, truncated: docs.length === 200 };
+}
+
+export async function getStoreCancellableCreditSalesReadOnly(env, { orgId, storeId }, query = firestoreCollectionQuery) {
+  if (!safeId(orgId) || !safeId(storeId)) throw new Error("Organisation ou magasin invalide.");
+  const docs = await query(env, "organizations/" + orgId + "/stores/" + storeId + "/sales", { limit: 200 });
+  const sales = docs.map(document => {
+    const saleId = documentId(document);
+    const sale = readFields(document);
+    if (!safeId(saleId) || !sale || sale.organizationId !== orgId || sale.storeId !== storeId ||
+        sale.saleType !== "credit" || sale.paidAmount !== 0 || sale.cancelledAt ||
+        sale.id !== saleId || !safeId(sale.debtId) || !safeId(sale.productId) ||
+        !nonNegativeQty(sale.quantity)) return null;
+    return {
+      saleId, productName: typeof sale.productName === "string" ? sale.productName : saleId,
+      quantity: sale.quantity, total: sale.total, creditAmount: sale.creditAmount,
+      date: sale.date || null
+    };
+  }).filter(Boolean);
+  return { sales, truncated: docs.length === 200 };
 }

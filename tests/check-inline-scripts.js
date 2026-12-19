@@ -35,14 +35,37 @@ const trialStart = html.indexOf('async function startTrial(){');
 const trialEnd = html.indexOf('\nfunction copyMerchantMessage()', trialStart);
 if (trialStart < 0 || trialEnd < 0) throw new Error('Secure merchant trial UI handler is missing.');
 const trialUi = html.slice(trialStart, trialEnd);
-if (!trialUi.includes("payload.uid!==requestedUid") || !trialUi.includes("payload.status!=='trial'")) {
-  throw new Error('Trial UI must validate the server callable response fields uid and status.');
+if (!trialUi.includes("krediUser.emailVerified") || !trialUi.includes("await krediUser.reload()")) {
+  throw new Error('Trial UI must refresh Firebase Auth and require a verified email before manual trial start.');
 }
-if (trialUi.includes('payload.subscription.uid')) {
-  throw new Error('Trial UI must not expect a subscription object absent from the callable response.');
+if (!trialUi.includes("comptivaBusinessRequest('/api/subscriptions/start-trial'") ||
+    !trialUi.includes("get({source:'server'})")) {
+  throw new Error('Trial UI must use the authenticated Worker endpoint and confirm the subscription from Firestore server data.');
 }
-if (!trialUi.includes("httpsCallable('startMerchantTrial')") || !trialUi.includes("get({source:'server'})")) {
-  throw new Error('Trial UI must call the secure Firebase function and confirm the record from the server.');
+if (trialUi.includes("httpsCallable('startMerchantTrial')")) {
+  throw new Error('Legacy Firebase callable must never be used to create a merchant trial.');
+}
+const trackStart = html.indexOf('async function krediTrackMerchant(user){');
+const trackEnd = html.indexOf('\nfunction krediUseAccountStore', trackStart);
+if (trackStart < 0 || trackEnd < 0) throw new Error('Automatic merchant trial tracking is missing.');
+const trialTracking = html.slice(trackStart, trackEnd);
+if (!trialTracking.includes('await user.reload()') ||
+    !trialTracking.includes('await user.getIdToken(true)') ||
+    !trialTracking.includes("comptivaBusinessRequest('/api/subscriptions/start-trial'")) {
+  throw new Error('Automatic trial must refresh the verified Firebase identity and call the server Worker on every merchant sign-in.');
+}
+if (html.includes('comptiva_trial_pending_email')) {
+  throw new Error('Trial eligibility must never depend on a browser-local registration marker.');
+}
+const functionsSource = fs.readFileSync('functions/index.js', 'utf8');
+const legacyTrialStart = functionsSource.indexOf("exports.startMerchantTrial = onCall");
+const legacyTrialEnd = functionsSource.indexOf("\nconst nonNegativeQty", legacyTrialStart);
+if (legacyTrialStart < 0 || legacyTrialEnd < 0 ||
+    !functionsSource.slice(legacyTrialStart, legacyTrialEnd).includes("fail('failed-precondition'")) {
+  throw new Error('Legacy Firebase callable must remain fail-closed and cannot create a trial.');
+}
+if (!html.includes('sendEmailVerification()') || !html.includes('krediResendVerificationEmail()')) {
+  throw new Error('New merchants must be able to receive or resend their email verification link.');
 }
 
 

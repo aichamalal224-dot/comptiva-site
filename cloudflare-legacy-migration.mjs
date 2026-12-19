@@ -214,6 +214,7 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
     let ctx;try{ctx=await context(request,env,body);}catch(e){return json({error:e.message},e.status||401);}
     const root="organizations/"+ctx.orgId, storePath=root+"/stores/"+ctx.storeId;
     const sourcePath="users/"+ctx.uid+"/comptivaData/main", jobPath=storePath+"/migrationJobs/legacy-main-v1";
+    const subscriptionPath="merchantSubscriptions/"+ctx.uid;
     let tx,committed=false;
     try {
       const jobBefore=decode(await readOptional(env,jobPath));
@@ -256,7 +257,21 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
       if(!od||od.ownerUid!==ctx.uid||od.status!=="active"||!active(subd,now())) return json({error:"Organisation ou abonnement inactif."},403);
       if(!sd||sd.status!=="active") return json({error:"Magasin cible inactif."},404);
       const jd=decode(job);let cursor=0;
-      if(jd?.status==="completed") { await rollback(env,tx);committed=true;return json({status:"completed",alreadyCompleted:true,migrated:jd.migrated,total:jd.total}); }
+      if(jd?.status==="completed") {
+        if(jd.sourceVersion!==expectedVersion||jd.organizationId!==ctx.orgId||jd.storeId!==ctx.storeId)
+          return json({error:"Le marqueur de migration terminée ne correspond plus à la source ou au magasin."},409);
+        const subscriptionData=decode(sub)||{};
+        if(subscriptionData.legacyMigrationStatus!=="completed") {
+          await commit(env,tx,[{type:"update",path:subscriptionPath,
+            fields:{legacyMigrationStatus:str("completed"),legacyMigrationJobId:str("legacy-main-v1")},
+            updateMask:["legacyMigrationStatus","legacyMigrationJobId"],
+            transforms:[{fieldPath:"legacyMigrationCompletedAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}]);
+          committed=true;
+        } else {
+          await rollback(env,tx);committed=true;
+        }
+        return json({status:"completed",alreadyCompleted:true,migrated:jd.migrated,total:jd.total});
+      }
       if(jd) {
         if(jd.sourceVersion!==expectedVersion||jd.total!==total||jd.migrationId!=="legacy-main-v1"||!Number.isSafeInteger(jd.cursor)||jd.cursor<0||jd.cursor>total)
           return json({error:"La migration en cours ne correspond plus à la source."},409);
@@ -276,6 +291,12 @@ export function createComptivaLegacyMigrationHandlers(deps={}) {
       },transforms:[{fieldPath:"migratedAt",setToServerValue:"REQUEST_TIME"}]}));
       if(jd) ops.push({type:"update",path:jobPath,fields,updateMask:Object.keys(fields),transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
       else ops.push({type:"create",path:jobPath,fields:{...fields,createdBy:str(ctx.uid)},transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
+      // Close the legacy browser-write path only in the same commit as the final
+      // migration batch. Partial batches leave the source document writable.
+      if(done) ops.push({type:"update",path:subscriptionPath,
+        fields:{legacyMigrationStatus:str("completed"),legacyMigrationJobId:str("legacy-main-v1")},
+        updateMask:["legacyMigrationStatus","legacyMigrationJobId"],
+        transforms:[{fieldPath:"legacyMigrationCompletedAt",setToServerValue:"REQUEST_TIME"},{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]});
       await commit(env,tx,ops);committed=true;
       return json({status:done?"completed":"in_progress",migrated:next,total,remaining:total-next,chunkSize:chunk.length,sourcePreserved:true});
     } catch(error) {

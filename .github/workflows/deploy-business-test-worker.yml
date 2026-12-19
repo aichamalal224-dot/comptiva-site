@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/cloudflare-firebase-foundation
+      - fix/server-customer-returns-transactional
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
   deploy-test:
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
@@ -121,7 +122,7 @@ jobs:
           test -n "$WORKER_URL"
           curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
-          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==35 || !r.enabledOperations.includes("manual-subscription-activation") || !r.enabledOperations.includes("creator-audit-log") || !r.enabledOperations.includes("store-currency-config") || !r.enabledOperations.includes("product-prices-update")) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés, activation manuelle, lecture audit Créateur et configuration GNF/XOF et gestion des prix produits incluses.");'
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==38 || !r.enabledOperations.includes("manual-subscription-activation") || !r.enabledOperations.includes("creator-audit-log") || !r.enabledOperations.includes("store-currency-config") || !r.enabledOperations.includes("product-prices-update")) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés, activation manuelle, lecture audit Créateur et configuration GNF/XOF et gestion des prix produits incluses.");'
 
 # Re-deploy the isolated TEST Worker after route and transaction coverage updates.
 

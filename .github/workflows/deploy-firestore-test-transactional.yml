@@ -1,0 +1,62 @@
+name: Déployer les règles et index Firestore COMPTIVA TEST depuis la PR
+
+on:
+  push:
+    branches:
+      - fix/server-customer-returns-transactional
+    paths:
+      - ".github/workflows/deploy-firestore-test-transactional.yml"
+      - "firestore.rules"
+      - "firestore.indexes.json"
+      - "firebase.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptiva-firestore-test-transactional
+  cancel-in-progress: false
+
+jobs:
+  deploy-test:
+    if: github.ref == 'refs/heads/fix/server-customer-returns-transactional'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v5
+
+      - name: Installer Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Authentifier uniquement le projet Firebase TEST
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+
+      - name: Vérifier l'identité exacte du compte de service
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const path = process.env.GOOGLE_GHA_CREDS_PATH;
+          if (!path || !fs.existsSync(path)) throw new Error('Identifiants Google absents.');
+          const credentials = JSON.parse(fs.readFileSync(path, 'utf8'));
+          if (credentials.project_id !== 'comptiva-test' ||
+              credentials.client_email !== 'comptiva-firebase-test-deploy@comptiva-test.iam.gserviceaccount.com') {
+            throw new Error('Arrêt de sécurité : compte de service différent de Firebase TEST.');
+          }
+          console.log('Compte de service Firebase TEST confirmé.');
+          NODE
+
+      - name: Déployer uniquement les règles et index Firestore TEST
+        run: |
+          npx --yes firebase-tools deploy \
+            --only firestore:rules,firestore:indexes \
+            --project comptiva-test \
+            --non-interactive
+
+      - name: Confirmer la fin du déploiement TEST sans toucher aux Cloud Functions
+        run: echo "Règles et index Firestore déployés sur comptiva-test. Aucune Cloud Function ni aucun projet Production modifié."

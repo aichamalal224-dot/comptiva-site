@@ -201,6 +201,27 @@ describe('COMPTIVA Firestore security rules', function () {
     await assertFails(getDoc(doc(otherDb, 'users/merchant-a/comptivaData/main')));
     await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'users/merchant-a/comptivaData/main')));
   });
+  it('closes legacy main-document client writes only after the server migration marker is completed', async () => {
+    const uid = 'merchant-legacy-cutover';
+    const ownDb = testEnv.authenticatedContext(uid).firestore();
+    const legacyRef = doc(ownDb, 'users/' + uid + '/comptivaData/main');
+    await seedSubscription(uid);
+    await assertSucceeds(setDoc(legacyRef, { db: { clients: [], sales: [], debts: [] } }));
+    await assertSucceeds(getDoc(legacyRef));
+
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'merchantSubscriptions/' + uid), {
+        legacyMigrationStatus: 'completed'
+      });
+    });
+
+    await assertSucceeds(getDoc(legacyRef));
+    await assertFails(setDoc(legacyRef, { db: { clients: [{ id: 'local-bypass' }], sales: [], debts: [] } }));
+    await assertFails(updateDoc(legacyRef, { db: { clients: [], sales: [], debts: [] } }));
+    await assertFails(deleteDoc(legacyRef));
+    await assertSucceeds(setDoc(doc(ownDb, 'users/' + uid + '/preferences/ui'), { theme: 'blue' }));
+  });
+
   it('limits notification reads to the recipient and forbids all client notification writes', async () => {
     const ownDb = testEnv.authenticatedContext('merchant-notify-a').firestore();
     const otherDb = testEnv.authenticatedContext('merchant-notify-b').firestore();
@@ -337,18 +358,27 @@ describe('COMPTIVA Firestore security rules', function () {
     }
   });
 
-  it('restricts merchantDirectory updates to the owner and keeps reads for the Creator', async () => {
+  it('makes merchantDirectory server-managed and keeps Creator-only reads', async () => {
     const merchantDb = testEnv.authenticatedContext('merchant-a').firestore();
     const otherDb = testEnv.authenticatedContext('merchant-b').firestore();
     const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
-    await assertSucceeds(setDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'merchantDirectory/merchant-a'), {
+        uid: 'merchant-a',
+        email: 'merchant@example.test',
+        displayName: 'Marchand A',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    });
+    await assertFails(setDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
       uid: 'merchant-a',
       email: 'merchant@example.test',
-      displayName: 'Marchand A',
+      displayName: 'Précréation client',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     }));
-    await assertSucceeds(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
+    await assertFails(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
       displayName: 'Marchand A modifié',
       updatedAt: serverTimestamp()
     }));
@@ -357,19 +387,12 @@ describe('COMPTIVA Firestore security rules', function () {
       displayName: 'Usurpation',
       updatedAt: serverTimestamp()
     }));
-    await assertFails(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
-      uid: 'merchant-b',
-      updatedAt: serverTimestamp()
-    }));
-    await assertFails(updateDoc(doc(merchantDb, 'merchantDirectory/merchant-a'), {
-      displayName: 'Horodatage falsifié',
-      updatedAt: Timestamp.fromMillis(Date.now() - 60000)
-    }));
     await assertFails(setDoc(doc(otherDb, 'merchantDirectory/merchant-b'), {
       uid: 'merchant-b',
       email: 'merchant-b@example.test',
       updatedAt: serverTimestamp()
     }));
+    await assertFails(deleteDoc(doc(merchantDb, 'merchantDirectory/merchant-a')));
     await assertSucceeds(getDoc(doc(creatorDb, 'merchantDirectory/merchant-a')));
   });
 
@@ -1463,5 +1486,83 @@ describe('COMPTIVA order and patron-task Firestore isolation', function () {
     }
     await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(),
       'organizations/' + orgId + '/orders/order-a')));
+  });
+});
+
+describe('COMPTIVA financial ledger server-only write guards', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    testEnv = await initializeTestEnvironment({
+      projectId: 'demo-comptiva-financial-ledger-rules',
+      firestore: {
+        rules: fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8')
+      }
+    });
+  });
+
+  afterEach(async () => {
+    await testEnv.clearFirestore();
+  });
+
+  after(async () => {
+    await testEnv.cleanup();
+  });
+
+  it('allows the owner to read purchase and expense history but denies all direct client mutations', async () => {
+    const ownerUid = 'financial-owner';
+    const orgId = ownerUid;
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'merchantSubscriptions/' + ownerUid), {
+        uid: ownerUid,
+        status: 'active',
+        paidUntil: Timestamp.fromMillis(Date.now() + 10 * 86400000)
+      });
+    });
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId), {
+        ownerUid, name: 'Commerce financier', status: 'active'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a'), {
+        name: 'Boutique A', status: 'active'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/purchases/purchase-server'), {
+        amount: 125000, currency: 'GNF', status: 'recorded'
+      });
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/expenses/expense-server'), {
+        amount: 15000, currency: 'GNF', status: 'recorded'
+      });
+    });
+
+    const owner = testEnv.authenticatedContext(ownerUid).firestore();
+    const purchaseRef = doc(owner, 'organizations/' + orgId + '/stores/store-a/purchases/purchase-server');
+    const expenseRef = doc(owner, 'organizations/' + orgId + '/stores/store-a/expenses/expense-server');
+    await assertSucceeds(getDoc(purchaseRef));
+    await assertSucceeds(getDoc(expenseRef));
+
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/purchases/client-created'), {
+      amount: 1, currency: 'GNF'
+    }));
+    await assertFails(updateDoc(purchaseRef, { amount: 2 }));
+    await assertFails(deleteDoc(purchaseRef));
+    await assertFails(setDoc(doc(owner, 'organizations/' + orgId + '/stores/store-a/expenses/client-created'), {
+      amount: 1, currency: 'GNF'
+    }));
+    await assertFails(updateDoc(expenseRef, { amount: 2 }));
+    await assertFails(deleteDoc(expenseRef));
+
+    const financialLedgerRef = doc(owner, 'organizations/' + orgId + '/financialLedger/client-created');
+    await assertFails(setDoc(financialLedgerRef, { operationType: 'expense', amount: 1, currency: 'GNF' }));
+
+    // Les écritures Admin SDK des Cloud Functions restent possibles malgré les règles client.
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/expenses/server-created'), {
+        amount: 20000, currency: 'GNF', status: 'recorded'
+      });
+      const saved = await getDoc(doc(admin, 'organizations/' + orgId + '/stores/store-a/expenses/server-created'));
+      assert.equal(saved.data().amount, 20000);
+    });
   });
 });

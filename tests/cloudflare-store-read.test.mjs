@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {
   createComptivaReadOnlyStoreOperations,
   getStoreIncomingTransfersReadOnly,
+  getStoreSupplierReturnablePurchasesReadOnly,
+  getStoreCustomerReturnableSalesReadOnly,
+  getStoreCancellableCreditSalesReadOnly,
   getStoreOpenDebtsReadOnly,
   getStoreSaleCatalogReadOnly,
   getStoreTransferProductsReadOnly
@@ -285,4 +288,107 @@ test("transfer product catalog explicitly signals when the 100-document query ca
   );
   assert.equal(result.products.length, 100);
   assert.equal(result.truncated, true);
+});
+
+
+test("supplier returnable purchases expose only verified paid, remaining purchase quantities", async () => {
+  let requestedPath = "";
+  const query = async (_env, path, options) => {
+    requestedPath = path;
+    assert.equal(options.limit, 200);
+    return [
+      doc("purchase-1", {
+        id: "purchase-1", organizationId: orgId, storeId, productId: "prod-1",
+        item: "Riz", supplier: "Fournisseur A", quantity: 10, returnedQuantity: 2,
+        unitPrice: 500, amount: 5000, paidAmount: 3000, returnedAmount: 500, currency: "GNF"
+      }),
+      doc("purchase-unpaid", {
+        id: "purchase-unpaid", organizationId: orgId, storeId, productId: "prod-2",
+        quantity: 2, unitPrice: 100, amount: 200, method: "Crédit fournisseur"
+      }),
+      doc("purchase-foreign", {
+        id: "purchase-foreign", organizationId: orgId, storeId: "store-2", productId: "prod-3",
+        quantity: 2, unitPrice: 100, amount: 200, paidAmount: 200
+      })
+    ];
+  };
+  const result = await getStoreSupplierReturnablePurchasesReadOnly(env, { orgId, storeId }, query);
+  assert.equal(requestedPath, "organizations/org-1/stores/store-1/purchases");
+  assert.deepEqual(result, {
+    purchases: [{
+      purchaseId: "purchase-1", productId: "prod-1", item: "Riz", supplier: "Fournisseur A",
+      quantity: 10, returnedQuantity: 2, remainingQuantity: 8, unitPrice: 500,
+      paidAmount: 3000, currency: "GNF"
+    }],
+    truncated: false
+  });
+});
+
+test("customer returnable sales reject foreign, cancelled, over-returned and inconsistent sales", async () => {
+  const query = async (_env, path, options) => {
+    assert.equal(path, "organizations/org-1/stores/store-1/sales");
+    assert.equal(options.limit, 200);
+    return [
+      doc("sale-1", {
+        id: "sale-1", organizationId: orgId, storeId, productId: "prod-1",
+        productName: "Riz", quantity: 5, returnedQuantity: 1, unitPrice: 1000,
+        total: 5000, paidAmount: 2500, currency: "GNF", clientId: "client-1", clientName: "Client"
+      }),
+      doc("sale-cancelled", {
+        id: "sale-cancelled", organizationId: orgId, storeId, productId: "prod-2",
+        quantity: 2, unitPrice: 100, total: 200, cancelledAt: "2026-12-01"
+      }),
+      doc("sale-over-returned", {
+        id: "sale-over-returned", organizationId: orgId, storeId, productId: "prod-3",
+        quantity: 2, returnedQuantity: 2, unitPrice: 100, total: 200
+      }),
+      doc("sale-foreign", {
+        id: "sale-foreign", organizationId: orgId, storeId: "store-2", productId: "prod-4",
+        quantity: 2, unitPrice: 100, total: 200
+      })
+    ];
+  };
+  const result = await getStoreCustomerReturnableSalesReadOnly(env, { orgId, storeId }, query);
+  assert.deepEqual(result, {
+    sales: [{
+      saleId: "sale-1", productId: "prod-1", productName: "Riz", quantity: 5,
+      returnedQuantity: 1, remainingQuantity: 4, maxReturnQuantity: 4,
+      unitPrice: 1000, total: 5000, paidAmount: 2500, currency: "GNF",
+      clientId: "client-1", clientName: "Client"
+    }],
+    truncated: false
+  });
+});
+
+test("cancellable credit sales require a zero-paid valid credit sale and matching debt", async () => {
+  const query = async () => [
+    doc("sale-credit", {
+      id: "sale-credit", organizationId: orgId, storeId, saleType: "credit",
+      paidAmount: 0, debtId: "debt-1", productId: "prod-1", quantity: 2,
+      total: 1000, creditAmount: 1000, date: "2026-12-17"
+    }),
+    doc("sale-partial", {
+      id: "sale-partial", organizationId: orgId, storeId, saleType: "credit",
+      paidAmount: 100, debtId: "debt-2", productId: "prod-2", quantity: 1
+    }),
+    doc("sale-cash", {
+      id: "sale-cash", organizationId: orgId, storeId, saleType: "cash",
+      paidAmount: 0, debtId: "debt-3", productId: "prod-3", quantity: 1
+    })
+  ];
+  const result = await getStoreCancellableCreditSalesReadOnly(env, { orgId, storeId }, query);
+  assert.deepEqual(result, {
+    sales: [{
+      saleId: "sale-credit", productName: "sale-credit", quantity: 2,
+      total: 1000, creditAmount: 1000, date: "2026-12-17"
+    }],
+    truncated: false
+  });
+});
+
+test("return and cancellation read operations declare the same least-privilege actions as Firebase callables", () => {
+  const operations = createComptivaReadOnlyStoreOperations(async () => []);
+  assert.equal(operations["supplier-returnable-purchases"].action, "purchases:create");
+  assert.equal(operations["customer-returnable-sales"].action, "sales:cancel");
+  assert.equal(operations["cancellable-credit-sales"].action, "sales:read");
 });

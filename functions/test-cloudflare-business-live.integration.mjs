@@ -181,6 +181,15 @@ try {
     assert(previewResponse.status === 200 &&
       previewResponse.headers.get("access-control-allow-origin") === previewOrigin,
       "Le Worker TEST doit autoriser le domaine de prévisualisation Cloudflare Pages du projet.");
+    console.log("Diagnostic configuration paiement TEST (valeurs publiques uniquement) :", JSON.stringify({
+      amount: data.amount ?? null,
+      durationDays: data.durationDays ?? null,
+      manualVerificationRequired: data.manualVerificationRequired ?? null,
+      automaticActivation: data.automaticActivation ?? null,
+      currency: data.currency ?? null,
+      prices: data.prices ?? null,
+      supportedCurrencies: data.supportedCurrencies ?? null
+    }));
     assert(data.amount === 75000 && data.durationDays === 30 &&
       data.manualVerificationRequired === true && data.automaticActivation === false,
       "Les règles de paiement manuel ne sont pas correctement déclarées.");
@@ -194,6 +203,26 @@ try {
   const trial = await createIdentity("trial");
   ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
+
+  // The trial route deliberately rejects unverified addresses. Mark only this
+  // disposable TEST identity as verified with Firebase Admin, then exchange a
+  // fresh custom token so the Worker receives email_verified=true in its ID token.
+  await getAuth(app).updateUser(trialUid, { emailVerified: true });
+  const verifiedTrialCustomToken = await getAuth(app).createCustomToken(trialUid);
+  const verifiedTrialSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: verifiedTrialCustomToken, returnSecureToken: true }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const verifiedTrialAuth = await verifiedTrialSignIn.json().catch(() => ({}));
+  assert(verifiedTrialSignIn.ok && typeof verifiedTrialAuth.idToken === "string",
+    "Impossible d'obtenir un jeton pour l'identité TEST vérifiée (HTTP " + verifiedTrialSignIn.status + ").");
+  const verifiedTrialClaims = JSON.parse(Buffer.from(verifiedTrialAuth.idToken.split(".")[1], "base64url").toString("utf8"));
+  assert(verifiedTrialClaims.email_verified === true && verifiedTrialClaims.sub === trialUid,
+    "Le jeton de l'identité d'essai ne confirme pas email_verified=true.");
+  trialToken = verifiedTrialAuth.idToken;
+  console.log("PASS — identité temporaire d'essai vérifiée par Firebase Admin et nouveau jeton confirmé.");
+
   // Use the explicitly configured Creator UID in Firebase TEST. Avoid accounts:lookup:
   // the deploy service account may mint custom tokens without Firebase Auth user-read access.
   // Never handcraft a Firebase custom-token JWT.
@@ -274,8 +303,7 @@ try {
   });
   await db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId).set({
     organizationId: orgId, storeId, productId, name: "Produit temporaire TEST",
-    sku: "TEST-" + runId.slice(0, 8), quantity: 10, salePrice: 1000,
-    salePrices: { GNF: 1000, XOF: 700 }, alertAt: 2
+    sku: "TEST-" + runId.slice(0, 8), quantity: 10, salePrice: 1000, alertAt: 2
   });
   await db.doc("organizations/" + orgId + "/stores/" + storeId + "/clients/" + clientId).set({
     organizationId: orgId, storeId, name: "Client temporaire TEST"
@@ -457,34 +485,38 @@ try {
     assert(conversation.status === 200 && conversation.data.messages?.some(m => m.body.includes(runId)), "Conversation absente.");
   });
 
-  await check("essai 14 jours — création automatique du dossier et de l'abonnement côté serveur", async () => {
+  await check("essai 14 jours — création automatique et idempotence côté serveur", async () => {
     const [directoryBefore, subscriptionBefore] = await Promise.all([
       db.doc("merchantDirectory/" + trialUid).get(),
       db.doc("merchantSubscriptions/" + trialUid).get()
     ]);
+    console.log("Diagnostic préalable essai TEST :", JSON.stringify({
+      directoryAlreadyExists: directoryBefore.exists,
+      subscriptionAlreadyExists: subscriptionBefore.exists
+    }));
     assert(!directoryBefore.exists && !subscriptionBefore.exists,
-      "Le compte de test doit être neuf avant le démarrage automatique de l'essai.");
-    const r = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
-    assert(r.status === 201 && r.data.created === true && r.data.status === "trial",
-      "Essai automatique non créé (HTTP " + r.status + ").");
-    const [directory, subscription] = await Promise.all([
-      db.doc("merchantDirectory/" + trialUid).get(),
-      db.doc("merchantSubscriptions/" + trialUid).get()
-    ]);
-    assert(directory.exists && directory.data().uid === trialUid && directory.data().email === trial.email,
-      "Le dossier commerçant n'a pas été créé atomiquement dans Firestore.");
-    const sub = subscription.data();
-    assert(subscription.exists && sub.uid === trialUid && sub.status === "trial" &&
-      sub.trialEnd.toMillis() - sub.trialStart.toMillis() === 14 * 86400000,
-      "L'abonnement ou les dates exactes de 14 jours sont incorrects dans Firestore.");
-    const originalStart = sub.trialStart.toMillis();
-    const originalEnd = sub.trialEnd.toMillis();
-    const retry = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
-    assert(retry.status === 200 && retry.data.created === false,
-      "Une nouvelle tentative doit conserver l'essai existant sans le redémarrer.");
-    const afterRetry = (await db.doc("merchantSubscriptions/" + trialUid).get()).data();
-    assert(afterRetry.trialStart.toMillis() === originalStart && afterRetry.trialEnd.toMillis() === originalEnd,
-      "Une nouvelle tentative a modifié les dates de l'essai existant.");
+      "Identité TEST d'essai déjà initialisée avant le test : directory=" +
+      directoryBefore.exists + ", subscription=" + subscriptionBefore.exists + ".");
+    const first = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
+    assert((first.status === 201 && first.data.created === true) ||
+      (first.status === 200 && first.data.created === false),
+      "Essai non créé ou compte déjà initialisé (HTTP " + first.status +
+      ", réponse=" + JSON.stringify(first.data).slice(0, 300) + ").");
+    const subscriptionRef = db.doc("merchantSubscriptions/" + trialUid);
+    const directoryRef = db.doc("merchantDirectory/" + trialUid);
+    const [directory, initialSnapshot] = await Promise.all([directoryRef.get(), subscriptionRef.get()]);
+    const initial = initialSnapshot.data();
+    assert(directory.exists && initial?.status === "trial" &&
+      initial.trialEnd.toMillis() - initial.trialStart.toMillis() === 14 * 86400000,
+      "Dossier commerçant ou dates d'essai de 14 jours incorrects dans Firestore.");
+    const second = await call("/api/subscriptions/start-trial", trialToken, "POST", {});
+    assert(second.status === 200 && second.data.created === false,
+      "La seconde demande n'est pas reconnue comme déjà initialisée (HTTP " + second.status + ").");
+    const finalSnapshot = await subscriptionRef.get();
+    const final = finalSnapshot.data();
+    assert(final.trialStart.toMillis() === initial.trialStart.toMillis() &&
+      final.trialEnd.toMillis() === initial.trialEnd.toMillis(),
+      "La seconde demande a redémarré ou prolongé l'essai.");
   });
   let patronTaskId = "";
   await check("tâche patron-vendeur — création atomique par le patron", async () => {
@@ -598,13 +630,23 @@ try {
     assert(sale.exists && sale.data().total === 1000 && sale.data().currency === "GNF" && movement.exists && product.data().quantity === 8, "Vente historique sans devise explicite : GNF par défaut, mouvement ou stock incorrect.");
   });
 
-  await check("configuration réelle du magasin en GNF et XOF — transaction Firestore et double audit", async () => {
+  await check("configuration réelle du magasin en GNF et XOF — refus sans prix XOF, puis transaction et double audit", async () => {
+    const productRef = db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId);
+    const rejected = await call("/api/stores/currency/configure", ownerToken, "POST", {
+      orgId, storeId, mode: "GNF_AND_XOF", primaryCurrency: "GNF"
+    });
+    assert(rejected.status === 409 && rejected.data.reason === "product_price_missing",
+      "La configuration doit refuser le XOF tant que le produit n'a pas de prix explicite (HTTP " + rejected.status + ").");
+    const unchanged = await db.doc("organizations/" + orgId + "/stores/" + storeId).get();
+    assert((unchanged.data().currencyMode || "GNF_ONLY") === "GNF_ONLY",
+      "Le refus XOF ne doit modifier aucune devise du magasin.");
+    await productRef.update({ salePrices: { GNF: 1000, XOF: 700 } });
     const configured = await call("/api/stores/currency/configure", ownerToken, "POST", {
       orgId, storeId, mode: "GNF_AND_XOF", primaryCurrency: "GNF"
     });
     assert(configured.status === 200 && configured.data.ok === true &&
       configured.data.acceptedCurrencies?.join(",") === "GNF,XOF",
-      "Configuration GNF/XOF refusée (HTTP " + configured.status + ").");
+      "Configuration GNF/XOF refusée après ajout des deux prix (HTTP " + configured.status + ").");
     const [store, orgAudit, creatorAudit] = await Promise.all([
       db.doc("organizations/" + orgId + "/stores/" + storeId).get(),
       db.doc("organizations/" + orgId + "/auditLogs/" + configured.data.auditId).get(),

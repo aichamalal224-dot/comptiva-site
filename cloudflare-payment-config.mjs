@@ -3,6 +3,7 @@
  * Only beneficiary labels and receiving numbers are returned; provider secrets,
  * credentials and payment confirmation data are never exposed here.
  */
+const BILLING_PRICES = Object.freeze({ GNF: 75000, XOF: 5000 });
 const PROVIDERS = Object.freeze([
   { id: "orange_money", method: "Orange Money", numberKey: "COMPTIVA_ORANGE_MONEY_NUMBER", nameKey: "COMPTIVA_ORANGE_MONEY_NAME" },
   { id: "mtn_momo", method: "MTN MoMo", numberKey: "COMPTIVA_MTN_MONEY_NUMBER", nameKey: "COMPTIVA_MTN_MONEY_NAME" }
@@ -46,7 +47,9 @@ export function createComptivaPaymentConfigHandler() {
       ok: true,
       environment: "test",
       currency: "GNF",
-      amount: 75000,
+      amount: BILLING_PRICES.GNF,
+      prices: BILLING_PRICES,
+      supportedCurrencies: Object.keys(BILLING_PRICES),
       durationDays: 30,
       manualVerificationRequired: true,
       automaticActivation: false,

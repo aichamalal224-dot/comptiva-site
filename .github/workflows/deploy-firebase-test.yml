@@ -1,4 +1,4 @@
-name: Déployer COMPTIVA sur Firebase TEST uniquement
+name: Déployer Cloud Functions COMPTIVA sur Firebase TEST uniquement
 
 on:
   workflow_dispatch:
@@ -12,16 +12,16 @@ concurrency:
 
 jobs:
   deploy-test:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v4
 
-      - name: Installer Node.js 20
+      - name: Installer Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Installer les dépendances Cloud Functions
         working-directory: functions
@@ -80,9 +80,16 @@ jobs:
             exit 1
           fi
 
-      - name: Déployer les règles, index Firestore et Cloud Functions sur TEST
+      - name: Déployer uniquement les Cloud Functions sur TEST (règles et index déjà déployés)
         run: |
           npx --yes firebase-tools deploy \
-            --only firestore:rules,firestore:indexes,functions \
+            --only functions \
             --project comptiva-test \
             --non-interactive
+
+      - name: Certifier les retours client à crédit et fournisseurs sur Firebase TEST réel
+        working-directory: functions
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+        run: node test-financial-ledger-live.integration.mjs

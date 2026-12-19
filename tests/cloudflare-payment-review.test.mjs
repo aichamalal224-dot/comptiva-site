@@ -20,6 +20,7 @@ function fixture({ request = {}, subscription = null } = {}) {
       status: "pending_manual_verification", ...request
     },
     "merchantDirectory/merchant-1": { uid: "merchant-1" },
+    "merchantBillingLocks/merchant-1": { merchantUid: "merchant-1", requestId: "request-1", currency: "GNF", status: "pending_manual_verification" },
     ...(subscription ? { "merchantSubscriptions/merchant-1": subscription } : {})
   };
   let committed;
@@ -34,6 +35,7 @@ function fixture({ request = {}, subscription = null } = {}) {
       }))
     } : null,
     commitTransaction: async (_env, tx, writes) => { committed = { tx, writes }; },
+    rollbackTransaction: async () => {},
     now: () => Date.parse("2026-12-07T10:00:00.000Z"),
     uuid: () => "audit-1"
   });
@@ -52,7 +54,8 @@ test("Creator manual confirmation atomically activates subscription and audits p
     ok: true, status: "paid", paymentConfirmed: true, subscriptionActivated: true
   });
   const writes = getCommitted().writes;
-  assert.equal(writes.length, 4);
+  assert.equal(writes.length, 5);
+  assert.equal(writes.some(write => write.type === "delete" && write.path === "merchantBillingLocks/merchant-1"), true);
   const subscription = writes.find(write => write.path === "merchantSubscriptions/merchant-1");
   assert.deepEqual(subscription.deleteFields, ["trialStart", "trialEnd"]);
   assert.equal(subscription.fields.paidUntil.timestampValue, "2027-01-06T10:00:00.000Z");
@@ -73,7 +76,8 @@ test("Creator rejection does not activate a subscription", async () => {
   assert.deepEqual(await response.json(), {
     ok: true, status: "rejected", paymentConfirmed: false, subscriptionActivated: false
   });
-  assert.equal(getCommitted().writes.length, 3);
+  assert.equal(getCommitted().writes.length, 4);
+  assert.equal(getCommitted().writes.some(write => write.type === "delete" && write.path === "merchantBillingLocks/merchant-1"), true);
   assert.equal(getCommitted().writes.some(write => write.path === "userNotifications/merchant-1/items/payment_review_request-1" && write.fields.event.stringValue === "payment_rejected"), true);
   assert.equal(getCommitted().writes.some(write => write.path.startsWith("merchantSubscriptions/")), false);
 });
@@ -106,4 +110,54 @@ test("already processed payment request cannot be reviewed twice", async () => {
   }), env);
   assert.equal(response.status, 409);
   assert.equal(getCommitted(), undefined);
+});
+
+
+test("Creator confirmation accepts the exact server-defined XOF price and records billing currency", async () => {
+  const { handler, getCommitted } = fixture({ request: { amount: 5000, currency: "XOF" } });
+  const response = await handler(req({ requestId: "request-1", decision: "confirm_manual", note: "5 000 FCFA reçus et vérifiés." }), env);
+  assert.equal(response.status, 200);
+  const subscription = getCommitted().writes.find(write => write.path === "merchantSubscriptions/merchant-1");
+  assert.equal(subscription.fields.lastPaymentAmount.integerValue, "5000");
+  assert.equal(subscription.fields.lastPaymentCurrency.stringValue, "XOF");
+  assert.equal(subscription.fields.billingCurrency.stringValue, "XOF");
+});
+
+test("Creator confirmation refuses an XOF request with a GNF price", async () => {
+  const { handler, getCommitted } = fixture({ request: { amount: 75000, currency: "XOF" } });
+  const response = await handler(req({ requestId: "request-1", decision: "confirm_manual", note: "Vérification." }), env);
+  assert.equal(response.status, 409);
+  assert.equal(getCommitted(), undefined);
+});
+
+test("Creator secondary verification keeps the billing lock until a final decision", async () => {
+  const { handler, getCommitted } = fixture();
+  const response = await handler(req({
+    requestId: "request-1", decision: "verify_with_provider", note: "Vérification complémentaire."
+  }), env);
+  assert.equal(response.status, 200);
+  const lockUpdate = getCommitted().writes.find(write => write.path === "merchantBillingLocks/merchant-1");
+  assert.equal(lockUpdate.type, "update");
+  assert.equal(lockUpdate.fields.status.stringValue, "awaiting_provider_confirmation");
+  assert.equal(getCommitted().writes.some(write => write.type === "delete" && write.path === "merchantBillingLocks/merchant-1"), false);
+});
+
+
+test("early renewal extends the existing ISO paidUntil instead of resetting from today", async () => {
+  const { handler, getCommitted } = fixture({
+    subscription: {
+      uid: "merchant-1",
+      status: "paid",
+      paidUntil: "2027-01-06T10:00:00.000Z",
+      billingCurrency: "GNF"
+    }
+  });
+  const response = await handler(req({
+    requestId: "request-1",
+    decision: "confirm_manual",
+    note: "Renouvellement reçu et vérifié."
+  }), env);
+  assert.equal(response.status, 200);
+  const subscription = getCommitted().writes.find(write => write.path === "merchantSubscriptions/merchant-1");
+  assert.equal(subscription.fields.paidUntil.timestampValue, "2027-02-05T10:00:00.000Z");
 });

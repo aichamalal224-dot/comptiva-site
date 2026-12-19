@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createComptivaSubscriptionHandlers } from "../cloudflare-subscriptions.mjs";
 
 const env = { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" };
-const merchant = { uid: "merchant-1", claims: { sub: "merchant-1" } };
+const merchant = { uid: "merchant-1", claims: { sub: "merchant-1", email: "merchant@example.com", email_verified: true } };
 const creator = { uid: "creator-1", claims: {
   sub: "creator-1", email: "mamadoumalald214@gmail.com", email_verified: true
 } };
@@ -13,76 +13,113 @@ function req(body = {}) {
   });
 }
 
-test("authenticated signup provisions the directory and an exact 14-day server trial atomically", async () => {
-  const writes = [];
-  const handlers = createComptivaSubscriptionHandlers({
-    authenticate: async () => ({ ...merchant, claims: { ...merchant.claims, email: "merchant@example.com" } }),
-    beginTransaction: async () => "tx",
-    getDocument: async (_env, path) => null,
-    commitTransaction: async (_env, tx, operations) => { writes.push(...operations); },
-    now: () => Date.parse("2026-12-17T12:00:00.000Z")
-  });
-  const response = await handlers.startTrial(req(), env);
-  assert.equal(response.status, 201);
-  const result = await response.json();
-  assert.equal(result.status, "trial");
-  assert.equal(result.trialStart, "2026-12-17T12:00:00.000Z");
-  assert.equal(result.trialEnd, "2026-12-31T12:00:00.000Z");
-  assert.deepEqual(writes.map(item => item.path), [
-    "merchantDirectory/merchant-1",
-    "merchantSubscriptions/merchant-1"
-  ]);
-  assert.equal(writes[1].fields.status.stringValue, "trial");
-  assert.equal(writes[1].fields.trialStart.timestampValue, result.trialStart);
-  assert.equal(writes[1].fields.trialEnd.timestampValue, result.trialEnd);
-});
-
-test("an existing subscription is never restarted or extended", async () => {
-  let writes = [];
+test("merchant trial is created atomically for 14 days", async () => {
+  let committed;
   const handlers = createComptivaSubscriptionHandlers({
     authenticate: async () => merchant,
     beginTransaction: async () => "tx",
-    getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
-      ? { fields: { uid: { stringValue: "merchant-1" } } }
-      : { fields: {
-          uid: { stringValue: "merchant-1" },
-          status: { stringValue: "expired" },
-          trialEnd: { timestampValue: "2026-12-01T00:00:00.000Z" }
-        } },
-    commitTransaction: async (_env, tx, operations) => { writes = operations; }
+    getDocument: async () => null,
+    commitTransaction: async (_env, tx, writes) => { committed = { tx, writes }; },
+    now: () => Date.parse("2026-12-07T10:00:00.000Z")
+  });
+  const response = await handlers.startTrial(req({ displayName: "Boutique Test" }), env);
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { ok: true, created: true, uid: "merchant-1", status: "trial", trialStart: "2026-12-07T10:00:00.000Z", trialEnd: "2026-12-21T10:00:00.000Z" });
+  assert.equal(committed.writes.length, 2);
+  const directory = committed.writes.find(write => write.path === "merchantDirectory/merchant-1");
+  assert.equal(directory.fields.email.stringValue, "merchant@example.com");
+  assert.equal(directory.fields.displayName.stringValue, "Boutique Test");
+  const write = committed.writes.find(write => write.path === "merchantSubscriptions/merchant-1");
+  assert.equal(write.fields.status.stringValue, "trial");
+  assert.equal(write.fields.trialStart.timestampValue, "2026-12-07T10:00:00.000Z");
+  assert.equal(write.fields.trialEnd.timestampValue, "2026-12-21T10:00:00.000Z");
+});
+
+test("unverified merchant email cannot start the free trial", async () => {
+  let transactionStarts = 0;
+  const unverifiedMerchant = {
+    uid: "merchant-unverified",
+    claims: { sub: "merchant-unverified", email: "pending@example.com", email_verified: false }
+  };
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => unverifiedMerchant,
+    beginTransaction: async () => { transactionStarts++; return "tx"; }
+  });
+  const response = await handlers.startTrial(req({ displayName: "Boutique Test" }), env);
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /Vérifie ton adresse e-mail/);
+  assert.equal(transactionStarts, 0);
+});
+
+test("existing subscription prevents a second trial", async () => {
+  let commits = 0, rollbacks = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => merchant,
+    beginTransaction: async () => "tx",
+    getDocument: async (_env, path) => path.endsWith("merchantDirectory/merchant-1")
+      ? { fields: { uid: { stringValue: "merchant-1" } } } : { fields: { status: { stringValue: "expired" } } },
+    commitTransaction: async () => { commits++; },
+    rollbackTransaction: async () => { rollbacks++; }
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), {
-    created: false, uid: "merchant-1", status: "expired"
-  });
-  assert.equal(writes.length, 0);
+  assert.deepEqual(await response.json(), { ok: true, created: false, uid: "merchant-1", status: "expired" });
+  assert.equal(commits, 0);
+  assert.equal(rollbacks, 1);
 });
 
-test("an existing merchant directory without a subscription cannot receive a late trial", async () => {
-  let commits = 0;
+
+test("an existing merchant directory without a subscription cannot claim a first trial", async () => {
+  let commits = 0, rollbacks = 0;
   const handlers = createComptivaSubscriptionHandlers({
     authenticate: async () => merchant,
     beginTransaction: async () => "tx",
     getDocument: async (_env, path) => path === "merchantDirectory/merchant-1"
-      ? { fields: { uid: { stringValue: "merchant-1" } } }
-      : null,
-    commitTransaction: async () => { commits++; }
+      ? { fields: { uid: { stringValue: "merchant-1" } } } : null,
+    commitTransaction: async () => { commits++; },
+    rollbackTransaction: async () => { rollbacks++; }
   });
   const response = await handlers.startTrial(req(), env);
   assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /compte commerçant est déjà initialisé/);
   assert.equal(commits, 0);
+  assert.equal(rollbacks, 1);
 });
 
-test("Creator identity is rejected before any trial write", async () => {
+test("trial registration rejects extra client-controlled fields before authentication", async () => {
+  let authCalls = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => { authCalls++; return merchant; }
+  });
+  const response = await handlers.startTrial(req({ displayName: "Boutique", uid: "spoofed" }), env);
+  assert.equal(response.status, 400);
+  assert.equal(authCalls, 0);
+});
+
+test("Creator identity is rejected before any trial transaction", async () => {
   let transactions = 0;
   const handlers = createComptivaSubscriptionHandlers({
     authenticate: async () => creator,
     beginTransaction: async () => { transactions++; return "tx"; }
   });
-  const response = await handlers.startTrial(req(), env);
+  const response = await handlers.startTrial(req({ displayName: "Creator" }), env);
   assert.equal(response.status, 403);
   assert.equal(transactions, 0);
+});
+
+test("trial endpoint refuses production and cross-project environment pairings", async () => {
+  let authCalls = 0;
+  const handlers = createComptivaSubscriptionHandlers({
+    authenticate: async () => { authCalls++; return merchant; }
+  });
+  for (const invalidEnv of [
+    { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-test" },
+    { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-6c3cb" }
+  ]) {
+    const response = await handlers.startTrial(req({ displayName: "Boutique" }), invalidEnv);
+    assert.equal(response.status, 503);
+  }
+  assert.equal(authCalls, 0);
 });
 
 test("Creator can change multi-store entitlement atomically with an audit record", async () => {

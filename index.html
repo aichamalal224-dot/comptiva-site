@@ -399,7 +399,7 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
   <section class="public-landing" aria-label="Présentation publique de COMPTIVA">
     <div class="public-hero"><span class="public-kicker">LA GESTION DE VOTRE COMMERCE, SIMPLIFIÉE</span><h2>Votre commerce, toujours sous contrôle.</h2><p>COMPTIVA vous aide à suivre vos clients, vos ventes, les crédits, les remboursements et votre stock depuis un seul espace.</p><a class="public-cta" href="#authForm">Créer mon compte ou me connecter</a> <a class="public-cta" href="pub.html" target="_blank" rel="noopener">Découvrir COMPTIVA PUB</a></div>
     <div class="public-features"><article><b>👥 Clients et dettes</b><p>Retrouvez les soldes de vos clients et l’historique des paiements.</p></article><article><b>🛒 Ventes et stock</b><p>Suivez vos ventes, vos marchandises et les niveaux de stock.</p></article><article><b>✉ Rappels clients</b><p>Préparez des rappels à partager par WhatsApp ou SMS.</p></article><article><b>📊 Suivi du commerce</b><p>Consultez vos chiffres et gardez vos opérations organisées.</p></article></div>
-    <div class="public-price"><div><b>Commencez gratuitement</b><p>14 jours d’essai gratuit, puis 75 000 GNF pour 30 jours.</p><small>Le paiement Mobile Money automatique n’est pas encore connecté.</small></div><a class="public-cta" href="#authForm">Découvrir COMPTIVA</a></div>
+    <div class="public-price"><div><b>Commencez gratuitement</b><p>14 jours d’essai gratuit, puis 75 000 GNF ou 5 000 FCFA pour 30 jours selon la devise de facturation choisie.</p><small>Le paiement Mobile Money automatique n’est pas encore connecté.</small></div><a class="public-cta" href="#authForm">Découvrir COMPTIVA</a></div>
     <p class="public-foot">COMPTIVA · Votre espace commercial reste privé et accessible après connexion. Les données d’un commerçant ne sont pas affichées sur cette page publique.</p>
   </section>
 </section>
@@ -546,17 +546,17 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
       </div>
     </section>
     <section id="page-subscription" class="hidden">
-      <div class="pagehead"><div><h2>Mon abonnement Comptiva</h2><p>Essai gratuit de 14 jours, puis 75 000 GNF par mois.</p></div></div>
+      <div class="pagehead"><div><h2>Mon abonnement Comptiva</h2><p>Essai gratuit de 14 jours, puis 75 000 GNF ou 5 000 FCFA pour 30 jours.</p></div></div>
       <div class="notice"><b>Paiement sécurisé :</b> les coordonnées ci-dessous proviennent du service sécurisé COMPTIVA. Une demande de vérification ne prouve pas la réception du paiement et n’active jamais automatiquement un abonnement.</div>
       <div class="stats">
-        <div class="card"><div class="stat-label">Tarif mensuel</div><div class="stat-number">75 000 GNF</div><div class="stat-label">Pour une boutique</div></div>
+        <div class="card"><div class="stat-label">Tarif mensuel</div><div class="stat-number" id="subscriptionBillingPrice">75 000 GNF</div><div class="stat-label">Pour 30 jours</div></div>
         <div class="card"><div class="stat-label">Statut</div><div class="stat-number" id="subStatus">Essai gratuit</div><div class="stat-label" id="subEndDate">14 jours d’essai</div></div>
       </div>
-      <div class="card" style="margin-bottom:14px"><h3>Informations sur l’abonnement</h3><p>Bienvenue sur <b>COMPTIVA</b>. Gérez vos ventes, vos clients, les crédits, les remboursements et votre stock au même endroit.</p><p><b>Tarif : 75 000 GNF pour 30 jours, après 14 jours d’essai.</b></p><div class="notice">Les coordonnées officielles sont chargées depuis le service de configuration COMPTIVA. Vérifie toujours le nom du bénéficiaire dans ton application Mobile Money avant de confirmer un transfert.</div><p>Ne transférez aucun argent vers un numéro communiqué en dehors d’une page de paiement officielle. N’indiquez jamais votre code PIN ni un code SMS.</p><button class="soft" onclick="copyMerchantMessage()">Copier les informations sur l’abonnement</button></div>
+      <div class="card" style="margin-bottom:14px"><h3>Informations sur l’abonnement</h3><p>Bienvenue sur <b>COMPTIVA</b>. Gérez vos ventes, vos clients, les crédits, les remboursements et votre stock au même endroit.</p><p><b>Tarif : 75 000 GNF ou 5 000 FCFA pour 30 jours, après 14 jours d’essai, selon la devise de facturation choisie.</b></p><div class="notice">Les coordonnées officielles sont chargées depuis le service de configuration COMPTIVA. Vérifie toujours le nom du bénéficiaire dans ton application Mobile Money avant de confirmer un transfert.</div><p>Ne transférez aucun argent vers un numéro communiqué en dehors d’une page de paiement officielle. N’indiquez jamais votre code PIN ni un code SMS.</p><button class="soft" onclick="copyMerchantMessage()">Copier les informations sur l’abonnement</button></div>
       <div class="layout">
-        <div class="card"><h3>1. Essai gratuit</h3><p>Les dates de début et de fin sont enregistrées dans Firebase et associées à ton compte.</p><button class="primary" id="startTrialButton" onclick="startTrial()">Démarrer les 14 jours gratuits</button><p class="success hidden" id="trialSuccessMessage" role="status" aria-live="polite" style="margin-top:12px">Essai gratuit enregistré avec succès dans Firebase.</p></div>
-        <div class="card" id="paymentMethodsCard"><div class="pagehead"><div><h3>2. Moyens de paiement</h3><p>Coordonnées officielles récupérées depuis le service sécurisé COMPTIVA.</p></div><button class="soft" type="button" onclick="loadPaymentConfig()">↻ Actualiser</button></div><div id="paymentConfigStatus" class="notice" role="status" aria-live="polite">Chargement des coordonnées de paiement…</div><div id="paymentProviderList" class="formgrid" aria-live="polite"><div class="empty">Vérification de la configuration Orange Money et MTN MoMo…</div></div><p class="footer">Montant : <b>75 000 GNF</b> pour 30 jours. N’effectue aucun transfert si le numéro ou le nom du bénéficiaire n’est pas affiché et vérifié. Ne communique jamais ton code PIN ni un code SMS.</p></div>
-        <div class="card"><h3>3. Envoyer la demande de vérification</h3><div class="field"><label for="manualBusiness">Nom de la boutique / entreprise</label><input id="manualBusiness" maxlength="80" placeholder="Ex. Boutique Aminata" required></div><div class="field"><label for="manualPhone">Téléphone du commerçant (facultatif)</label><input id="manualPhone" maxlength="30" placeholder="Ex. +224..."></div><div class="field"><label for="manualReference">Référence de la transaction</label><input id="manualReference" maxlength="80" placeholder="Référence Orange Money"></div><div class="field"><label for="manualMethod">Moyen utilisé</label><select id="manualMethod" required><option value="">Choisir un moyen configuré</option><option value="Orange Money" disabled>Orange Money</option><option value="MTN MoMo" disabled>MTN MoMo</option></select></div><button class="green" id="submitManualPaymentButton" disabled onclick="submitManualPayment()">Envoyer pour vérification</button><p id="manualPaymentAvailability" class="footer" role="status">Envoi indisponible : aucun numéro Mobile Money n’est configuré.</p><p class="footer">N’indique jamais ton code PIN ni un code SMS. La demande ne confirme pas que l’argent a été reçu.</p></div>
+        <div class="card"><h3>1. Essai gratuit</h3><p>Après la création de ton compte, COMPTIVA enregistre automatiquement ton essai de 14 jours sur le serveur. Il ne peut être accordé qu’une seule fois par compte.</p><div id="trialAutoStatus" class="notice" role="status" aria-live="polite">Vérification de ton essai gratuit…</div><button id="trialResendVerificationButton" class="soft hidden" type="button" onclick="krediResendVerificationEmail()">Renvoyer le lien de vérification</button><p class="success hidden" id="trialSuccessMessage" role="status" aria-live="polite" style="margin-top:12px">Essai gratuit enregistré avec succès dans Firebase.</p></div>
+        <div class="card" id="paymentMethodsCard"><div class="pagehead"><div><h3>2. Moyens de paiement</h3><p>Coordonnées officielles récupérées depuis le service sécurisé COMPTIVA.</p></div><button class="soft" type="button" onclick="loadPaymentConfig()">↻ Actualiser</button></div><div id="paymentConfigStatus" class="notice" role="status" aria-live="polite">Chargement des coordonnées de paiement…</div><div id="paymentProviderList" class="formgrid" aria-live="polite"><div class="empty">Vérification de la configuration Orange Money et MTN MoMo…</div></div><p class="footer">Montant affiché selon la devise de facturation choisie : <b id="paymentBillingPrice">75 000 GNF</b> pour 30 jours. N’effectue aucun transfert si le numéro ou le nom du bénéficiaire n’est pas affiché et vérifié. Ne communique jamais ton code PIN ni un code SMS.</p></div>
+        <div class="card"><h3>3. Envoyer la demande de vérification</h3><div class="field"><label for="manualBusiness">Nom de la boutique / entreprise</label><input id="manualBusiness" maxlength="80" placeholder="Ex. Boutique Aminata" required></div><div class="field"><label for="manualPhone">Téléphone du commerçant (facultatif)</label><input id="manualPhone" maxlength="30" placeholder="Ex. +224..."></div><div class="field"><label for="manualReference">Référence de la transaction</label><input id="manualReference" maxlength="80" placeholder="Référence Orange Money"></div><div class="field"><label for="manualBillingCurrency">Devise de facturation de ton abonnement</label><select id="manualBillingCurrency" onchange="updateSubscriptionBillingPrice()"><option value="GNF">Franc guinéen (GNF) — 75 000</option><option value="XOF">Franc CFA (XOF) — 5 000 FCFA</option></select></div><div class="field"><label for="manualMethod">Moyen utilisé</label><select id="manualMethod" required><option value="">Choisir un moyen configuré</option><option value="Orange Money" disabled>Orange Money</option><option value="MTN MoMo" disabled>MTN MoMo</option></select></div><button class="green" id="submitManualPaymentButton" disabled onclick="submitManualPayment()">Envoyer pour vérification</button><p id="manualPaymentAvailability" class="footer" role="status">Envoi indisponible : aucun numéro Mobile Money n’est configuré.</p><p class="footer">N’indique jamais ton code PIN ni un code SMS. La demande ne confirme pas que l’argent a été reçu.</p></div>
       </div>
       <div class="card" style="margin-top:14px"><div class="pagehead"><div><h3>Historique de mes demandes</h3><p>Statut récupéré depuis Firebase.</p></div><button class="soft" type="button" onclick="loadMyMerchantPaymentRequests()">↻ Actualiser</button></div><div id="subscriptionHistory" data-server-managed="1"><div class="empty">Appuyez sur actualiser pour charger vos demandes.</div></div></div>
       
@@ -589,7 +589,28 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           <p id="multiStoreOwnerSalesTotal" class="footer">Sélectionnez un article pour voir son prix et le stock disponible.</p>
           <button class="primary" type="button" id="multiStoreOwnerSaleButton" onclick="comptivaRecordPatronSale()">Enregistrer la vente</button>
           <p id="multiStoreOwnerSalesStatus" role="status" aria-live="polite"></p>
+          <div class="divider"></div>
+          <h4>Annuler une vente à crédit impayée</h4>
+          <p class="footer">L’annulation est autorisée uniquement si aucun remboursement n’existe. Le serveur vérifie la dette et restaure le stock une seule fois.</p>
+          <div class="field"><label for="multiStoreOwnerCancellableSale">Vente éligible</label><select id="multiStoreOwnerCancellableSale"><option value="">Choisir un magasin pour charger les ventes éligibles</option></select></div>
+          <button class="soft" type="button" id="multiStoreOwnerCancelSaleButton" onclick="comptivaCancelStoreCreditSale()">Annuler la vente sélectionnée</button>
+          <p id="multiStoreOwnerCancelSaleStatus" role="status" aria-live="polite"></p>
         </div>
+         <div class="card" style="margin-top:14px" id="multiStoreOwnerExpenseCard">
+           <h3>Enregistrer une dépense du magasin</h3>
+           <p class="footer">L’enregistrement est validé par le serveur et inscrit dans le registre financier du magasin. Il n’est pas ajouté au registre local du navigateur.</p>
+           <div class="formgrid">
+             <div class="field"><label for="multiStoreOwnerExpenseCategory">Catégorie</label><input id="multiStoreOwnerExpenseCategory" maxlength="80" placeholder="Ex. Transport"></div>
+             <div class="field"><label for="multiStoreOwnerExpenseDescription">Description</label><input id="multiStoreOwnerExpenseDescription" maxlength="240" placeholder="Objet de la dépense"></div>
+             <div class="field"><label for="multiStoreOwnerExpenseAmount">Montant</label><input id="multiStoreOwnerExpenseAmount" type="number" min="1" step="1" inputmode="numeric"></div>
+             <div class="field"><label for="multiStoreOwnerExpenseCurrency">Devise</label><select id="multiStoreOwnerExpenseCurrency"><option value="GNF">GNF</option><option value="XOF">FCFA (XOF)</option></select></div>
+             <div class="field"><label for="multiStoreOwnerExpenseDate">Date</label><input id="multiStoreOwnerExpenseDate" type="date"></div>
+             <div class="field"><label for="multiStoreOwnerExpenseMethod">Mode de paiement</label><select id="multiStoreOwnerExpenseMethod"><option>Espèces</option><option>Orange Money</option><option>Mobile Money</option><option>Autre</option></select></div>
+           </div>
+           <div class="field"><label for="multiStoreOwnerExpenseNote">Note (facultatif)</label><textarea id="multiStoreOwnerExpenseNote" maxlength="500" rows="2"></textarea></div>
+           <button class="primary" type="button" id="multiStoreOwnerExpenseButton" onclick="comptivaRecordStoreExpense()">Enregistrer la dépense côté serveur</button>
+           <p id="multiStoreOwnerExpenseStatus" role="status" aria-live="polite"></p>
+         </div>
          <div class="card" style="margin-top:14px" id="multiStoreProductPriceCard">
            <h3>Gérer les prix GNF et FCFA</h3>
            <p class="footer">Choisis un produit du magasin sélectionné dans le formulaire de vente. Les deux prix sont saisis séparément, sans conversion automatique. Une devise ne peut être activée que lorsque tous les produits ont un prix valide.</p>
@@ -629,6 +650,7 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           <p class="footer">Créez une commande, consignez la réponse du fournisseur, puis enregistrez chaque réception réelle. Le stock augmente uniquement à la réception confirmée.</p>
           <div class="formgrid">
             <div class="field"><label for="multiStoreSupplierStore">Magasin destinataire</label><select id="multiStoreSupplierStore" onchange="comptivaLoadSupplierProducts()"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreSupplierCurrency">Devise des coûts</label><select id="multiStoreSupplierCurrency"><option value="GNF">GNF</option><option value="XOF">FCFA (XOF)</option></select></div>
             <div class="field"><label for="multiStoreSupplierName">Nom du fournisseur</label><input id="multiStoreSupplierName" maxlength="120" placeholder="Nom du fournisseur"></div>
             <div class="field"><label for="multiStoreSupplierPhone">Téléphone (facultatif)</label><input id="multiStoreSupplierPhone" maxlength="30" type="tel"></div>
           </div>
@@ -639,6 +661,44 @@ window.COMPTIVA_ENV_CONFIG = Object.freeze({
           <p id="multiStoreSupplierStatus" role="status" aria-live="polite"></p>
           <h4>Suivi des commandes fournisseurs</h4>
           <div id="multiStoreSupplierOrders" class="table-wrap"><div class="empty">Les commandes apparaîtront après actualisation du tableau patron.</div></div>
+        </div>
+        <div class="card" style="margin-top:14px" id="multiStoreSupplierReturnsCard">
+          <h3>Retours fournisseur</h3>
+          <p class="footer">Choisissez une réception déjà enregistrée. Le serveur vérifie la quantité retournable et le stock disponible. Remboursement en espèces ou Mobile Money uniquement ; aucun avoir fournisseur.</p>
+          <div class="formgrid">
+            <div class="field"><label for="multiStoreSupplierReturnStore">Magasin</label><select id="multiStoreSupplierReturnStore" onchange="comptivaLoadSupplierReturnPurchases()"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreSupplierReturnPurchase">Achat reçu</label><select id="multiStoreSupplierReturnPurchase"><option value="">Choisir un magasin d’abord</option></select></div>
+            <div class="field"><label for="multiStoreSupplierReturnQuantity">Quantité retournée</label><input id="multiStoreSupplierReturnQuantity" type="number" min="0.01" step="0.01" value="1"></div>
+            <div class="field"><label for="multiStoreSupplierReturnMethod">Remboursement reçu</label><select id="multiStoreSupplierReturnMethod"><option>Espèces</option><option>Orange Money</option><option>Mobile Money</option></select></div>
+            <div class="field full"><label for="multiStoreSupplierReturnReason">Motif du retour</label><textarea id="multiStoreSupplierReturnReason" maxlength="500" rows="2" placeholder="Décrire le motif du retour"></textarea></div>
+          </div>
+          <button class="primary" type="button" id="multiStoreSupplierReturnButton" onclick="comptivaRecordSupplierReturn()">Enregistrer le retour fournisseur</button>
+          <p id="multiStoreSupplierReturnStatus" role="status" aria-live="polite"></p>
+        </div>
+        <div class="card" style="margin-top:14px" id="multiStoreCustomerReturnsCard">
+          <h3>Retours client</h3>
+          <p class="footer">Le serveur contrôle la vente, les quantités déjà retournées et le montant réellement encaissé. Choisissez à chaque retour : espèces, Mobile Money ou avoir client.</p>
+          <div class="formgrid">
+            <div class="field"><label for="multiStoreCustomerReturnStore">Magasin</label><select id="multiStoreCustomerReturnStore" onchange="comptivaLoadCustomerReturnSales()"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreCustomerReturnSale">Vente concernée</label><select id="multiStoreCustomerReturnSale"><option value="">Choisir un magasin d’abord</option></select></div>
+            <div class="field"><label for="multiStoreCustomerReturnQuantity">Quantité retournée</label><input id="multiStoreCustomerReturnQuantity" type="number" min="0.01" step="0.01" value="1"></div>
+            <div class="field"><label for="multiStoreCustomerReturnMethod">Remboursement</label><select id="multiStoreCustomerReturnMethod"><option>Espèces</option><option>Mobile Money</option><option>Avoir client</option></select></div>
+            <div class="field full"><label for="multiStoreCustomerReturnReason">Motif du retour</label><textarea id="multiStoreCustomerReturnReason" maxlength="500" rows="2" placeholder="Décrire le motif du retour"></textarea></div>
+          </div>
+          <button class="primary" type="button" id="multiStoreCustomerReturnButton" onclick="comptivaRecordCustomerReturn()">Enregistrer le retour client</button>
+          <p id="multiStoreCustomerReturnStatus" role="status" aria-live="polite"></p>
+        </div>
+        <div class="card" style="margin-top:14px" id="multiStoreCustomerCreditApplyCard">
+          <h3>Utiliser un avoir client</h3>
+          <p class="footer">L’avoir doit appartenir au même client, au même magasin et à la même devise que la dette. Le serveur recalcule le solde disponible avant toute utilisation.</p>
+          <div class="formgrid">
+            <div class="field"><label for="multiStoreCustomerCreditStore">Magasin</label><select id="multiStoreCustomerCreditStore"><option value="">Choisir un magasin</option></select></div>
+            <div class="field"><label for="multiStoreCustomerCreditDebt">Référence de dette</label><input id="multiStoreCustomerCreditDebt" maxlength="128" placeholder="ID de la dette"></div>
+            <div class="field"><label for="multiStoreCustomerCreditId">Référence de l’avoir</label><input id="multiStoreCustomerCreditId" maxlength="128" placeholder="ID de l’avoir"></div>
+            <div class="field"><label for="multiStoreCustomerCreditAmount">Montant à utiliser</label><input id="multiStoreCustomerCreditAmount" type="number" min="1" step="1"></div>
+          </div>
+          <button class="primary" type="button" id="multiStoreCustomerCreditApplyButton" onclick="comptivaApplyCustomerCredit()">Utiliser l’avoir sur la dette</button>
+          <p id="multiStoreCustomerCreditApplyStatus" role="status" aria-live="polite"></p>
         </div>
         <div class="card" style="margin-top:14px"><h3>Attribuer une commande à un vendeur</h3><div class="field"><label for="multiStoreTaskTitle">Tâche à réaliser</label><input id="multiStoreTaskTitle" maxlength="120" placeholder="Ex. Préparer la commande client"></div><div class="field"><label for="multiStoreTaskDescription">Consignes</label><textarea id="multiStoreTaskDescription" maxlength="2000" rows="2" placeholder="Détails utiles pour le vendeur"></textarea></div><div class="formgrid"><div class="field"><label for="multiStoreTaskStore">Magasin</label><select id="multiStoreTaskStore"><option value="">Choisir un magasin</option></select></div><div class="field"><label for="multiStoreTaskSeller">Vendeur</label><select id="multiStoreTaskSeller"><option value="">Choisir un vendeur actif</option></select></div></div><div class="formactions"><button class="primary" type="button" onclick="comptivaCreatePatronTask()">Attribuer la commande</button></div></div>
       </div>
@@ -852,7 +912,7 @@ function saveSubscription(){
 function loadDB(){const emptyDB=()=>({clients:[],debts:[],payments:[],sales:[],purchases:[],expenses:[]});let raw;try{raw=localStorage.getItem(STORE)}catch(e){krediRecoveryBlocked=true;console.error('[COMPTIVA] Lecture des données locales impossible ; écritures bloquées pour protéger les données existantes.',e);return emptyDB()}if(raw===null)return emptyDB();try{const parsed=JSON.parse(raw);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)){krediRecoveryBlocked=true;console.error('[COMPTIVA] Structure des données locales invalide ; écritures bloquées pour protéger les données existantes.');return emptyDB()}return parsed}catch(e){krediRecoveryBlocked=true;console.error('[COMPTIVA] Données locales illisibles ; écritures bloquées pour protéger les données existantes.',e);return emptyDB()}}
 const krediRequiredLocalTables=['sales','clients','debts','payments','purchases','expenses'];if(krediRequiredLocalTables.some(key=>Object.prototype.hasOwnProperty.call(db,key)&&!Array.isArray(db[key]))||(Object.prototype.hasOwnProperty.call(db,'products')&&!Array.isArray(db.products))){krediRecoveryBlocked=true;console.error('[COMPTIVA] Un ou plusieurs registres locaux sont mal formés ; écritures bloquées pour protéger les données existantes.')}for(const key of [...krediRequiredLocalTables,'products'])if(!Array.isArray(db[key]))db[key]=[];
 function krediKnownSubscriptionBlocksLocalWrites(){const now=Date.now();const paidExpiry=subscription.cloudPaidUntil?Date.parse(subscription.cloudPaidUntil):NaN;const trialExpiry=subscription.trialEnd?Date.parse(subscription.trialEnd):NaN;return subscription.cloudStatus==='expired'||subscription.cloudStatus==='suspended'||(subscription.cloudStatus==='active'&&(!Number.isFinite(paidExpiry)||paidExpiry<=now))||(subscription.cloudStatus==='trial'&&(!Number.isFinite(trialExpiry)||trialExpiry<=now))}
-function saveDB(){if(!krediRestoreInProgress&&!krediIsCreator()&&krediKnownSubscriptionBlocksLocalWrites()){krediStatus('ABONNEMENT EXPIRÉ OU SUSPENDU : nouvelle opération bloquée. Les données déjà présentes sur cet appareil sont conservées ; restaure ou consulte tes données, puis renouvelle ton abonnement.');flash('Opération bloquée : abonnement expiré ou suspendu.');return false}if(krediRecoveryBlocked){krediStatus('SAUVEGARDE BLOQUÉE : des données locales invalides n’ont pas pu être mises à l’abri. Aucune sauvegarde locale ou cloud ne sera écrasée. Libérez de l’espace de stockage puis reconnectez-vous.');flash('Sauvegarde bloquée pour protéger vos données.');return false}if(typeof krediRemoteDBIsStructurallyValid==='function'&&(!krediRemoteDBIsStructurallyValid(db)||!krediRemoteDBIsFinanciallyValid(db))){krediStatus('SAUVEGARDE BLOQUÉE : les données modifiées ne passent pas les contrôles de structure et de cohérence financière. Aucune écriture locale ou Firebase n’a été effectuée.');flash('Données incohérentes : sauvegarde refusée pour les protéger.');console.error('[COMPTIVA] saveDB refusé avant localStorage : validation structurelle ou financière échouée.');return false}try{localStorage.setItem(STORE,JSON.stringify(db))}catch(storageError){console.error('[COMPTIVA] Enregistrement local impossible :',storageError);krediStatus('ATTENTION : le navigateur refuse l’enregistrement local. Ne fermez pas cette page et vérifiez l’espace de stockage du navigateur.');flash('Enregistrement local impossible : données non confirmées.');return false}try{renderAll()}catch(renderError){console.error('[COMPTIVA] Données enregistrées, mais erreur de rafraîchissement de l’interface :',renderError);krediStatus('Données enregistrées localement. Un rafraîchissement de l’interface est nécessaire.');flash('Données enregistrées ; affichage à actualiser.')}krediQueueCloudSave();return true}
+function saveDB(){if(!krediIsCreator()&&subscription.legacyMigrationStatus==='completed'){krediStatus('Migration sécurisée terminée : l’ancien registre est conservé en lecture seule. Utilisez les opérations du magasin pour toute nouvelle écriture.');flash('Ancien registre en lecture seule après migration sécurisée.');return false}if(!krediRestoreInProgress&&!krediIsCreator()&&krediKnownSubscriptionBlocksLocalWrites()){krediStatus('ABONNEMENT EXPIRÉ OU SUSPENDU : nouvelle opération bloquée. Les données déjà présentes sur cet appareil sont conservées ; restaure ou consulte tes données, puis renouvelle ton abonnement.');flash('Opération bloquée : abonnement expiré ou suspendu.');return false}if(krediRecoveryBlocked){krediStatus('SAUVEGARDE BLOQUÉE : des données locales invalides n’ont pas pu être mises à l’abri. Aucune sauvegarde locale ou cloud ne sera écrasée. Libérez de l’espace de stockage puis reconnectez-vous.');flash('Sauvegarde bloquée pour protéger vos données.');return false}if(typeof krediRemoteDBIsStructurallyValid==='function'&&(!krediRemoteDBIsStructurallyValid(db)||!krediRemoteDBIsFinanciallyValid(db))){krediStatus('SAUVEGARDE BLOQUÉE : les données modifiées ne passent pas les contrôles de structure et de cohérence financière. Aucune écriture locale ou Firebase n’a été effectuée.');flash('Données incohérentes : sauvegarde refusée pour les protéger.');console.error('[COMPTIVA] saveDB refusé avant localStorage : validation structurelle ou financière échouée.');return false}try{localStorage.setItem(STORE,JSON.stringify(db))}catch(storageError){console.error('[COMPTIVA] Enregistrement local impossible :',storageError);krediStatus('ATTENTION : le navigateur refuse l’enregistrement local. Ne fermez pas cette page et vérifiez l’espace de stockage du navigateur.');flash('Enregistrement local impossible : données non confirmées.');return false}try{renderAll()}catch(renderError){console.error('[COMPTIVA] Données enregistrées, mais erreur de rafraîchissement de l’interface :',renderError);krediStatus('Données enregistrées localement. Un rafraîchissement de l’interface est nécessaire.');flash('Données enregistrées ; affichage à actualiser.')}krediQueueCloudSave();return true}
 function id(prefix){return prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
  function jsStringArg(value){return JSON.stringify(String(value??'')).replace(/[&<>\u0027\u2028\u2029]/g,c=>({'&':'\\u0026','<':'\\u003c','>':'\\u003e',"'":'\\u0027','\u2028':'\\u2028','\u2029':'\\u2029'}[c]))}
@@ -1021,7 +1081,7 @@ function sharePaymentReceipt(paymentId,channel){const x=paymentReceiptDetails(pa
 function printPaymentReceipt(paymentId){const x=paymentReceiptDetails(paymentId);if(!x.ok){alert(x.error);return}const p=x.payment,d=x.debt,remaining=x.remainingAfter,client=x.client?x.client.name:'Client',receiptNo=String(p.id).slice(-8).toUpperCase(),profile=x.profile,w=window.open('','_blank','width=420,height=650');if(!w){alert('Le navigateur a bloqué la fenêtre d’impression. Autorisez les fenêtres pop-up pour cette page puis réessayez.');return}w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Reçu de remboursement ${receiptNo}</title><style>body{font-family:Arial,sans-serif;color:#111;margin:0;padding:18px;max-width:360px}h1{font-size:22px;text-align:center;margin:0 0 5px}p{margin:7px 0;font-size:13px}.center{text-align:center}.line{border-top:1px dashed #555;margin:12px 0}.item{display:flex;justify-content:space-between;gap:12px;margin:9px 0;font-size:14px}.total{font-weight:bold;font-size:17px}.small{font-size:12px}@media print{body{padding:0;max-width:none}@page{margin:6mm}}.notification-center-panel{margin:12px 0;padding:16px;border:1px solid #d8e3f2;border-radius:14px;background:#fff}.notification-center-list{display:grid;gap:10px}.notification-item{padding:12px;border:1px solid #e4ebf4;border-radius:10px;background:#f9fbfe}.notification-item strong{display:block;color:#173b68;margin-bottom:5px}.notification-item p{margin:4px 0;color:#43546b;white-space:pre-wrap;overflow-wrap:anywhere}.notification-item small{color:#718096}.notification-item button{margin-top:8px}.notification-count{display:inline-flex;min-width:20px;height:20px;align-items:center;justify-content:center;border-radius:99px;background:#e8f0ff;color:#174a88;font-size:12px;font-weight:800;padding:0 5px}</style></head><body><h1>${esc(profile.name||'COMPTIVA')}</h1>${profile.phone?`<p class="center">Téléphone : ${esc(profile.phone)}</p>`:''}${profile.address?`<p class="center">${esc(profile.address)}</p>`:''}<p class="center"><b>REÇU DE REMBOURSEMENT DE CRÉDIT</b></p><div class="line"></div><p><b>N° reçu :</b> ${esc(receiptNo)}</p><p><b>Date :</b> ${esc(dateFmt(p.date))}</p><p><b>Client :</b> ${esc(client)}</p><p><b>Dette initiale :</b> ${money(d.amount,recordCurrency(d))}</p><div class="line"></div><div class="item total"><span>Montant reçu</span><span>${money(p.receivedAmount!==undefined?p.receivedAmount:(p.method==='Avoir client'?0:p.amount),recordCurrency(d))}</span></div><div class="item"><span>Imputé à la dette</span><span>${money(p.amount,recordCurrency(d))}</span></div><div class="item"><span>Avoir utilisé</span><span>${money(p.method==='Avoir client'?p.amount:0,recordCurrency(d))}</span></div><div class="item"><span>Avoir créé</span><span>${money(p.creditAmount||0,recordCurrency(d))}</span></div><div class="item"><span>Mode de paiement</span><span>${esc(p.method||'—')}</span></div><div class="item"><span>Total remboursé</span><b>${money(x.totalPaid,recordCurrency(d))}</b></div><div class="line"></div><div class="item total"><span>Reste après paiement</span><span>${money(remaining,recordCurrency(d))}</span></div><p class="center"><b>${remaining===0?'CRÉDIT ENTIÈREMENT REMBOURSÉ':'Remboursement partiel'}</b></p><div class="line"></div><p class="center">Merci. Conservez ce reçu comme preuve de paiement.</p><p class="center small">Reçu généré avec COMPTIVA</p><script>window.onload=function(){setTimeout(function(){window.print()},250)};<\/script>
 </body></html>`);w.document.close()}
 function field(name,label,type='text',opts={}){let req=opts.required?'required':'';let full=opts.full?' full':'';let value=opts.value??'';if(type==='select'){let selected=opts.value??'';return '<div class="field'+full+'"><label for="'+name+'">'+label+(opts.required?' *':'')+'</label><select id="'+name+'" name="'+name+'" '+req+'>'+opts.options.map(o=>'<option value="'+esc(o.value)+'"'+(String(o.value)===String(selected)?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select></div>';}return '<div class="field'+full+'"><label for="'+name+'">'+label+(opts.required?' *':'')+'</label><input id="'+name+'" name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(opts.min!==undefined?'min="'+opts.min+'"':'')+' '+(opts.step?'step="'+opts.step+'"':'')+' '+req+' placeholder="'+esc(opts.placeholder||'')+'"></div>'}
-function openForm(kind,extra={}){if(kind==='sale'&&window.comptivaOwnerStoreMode){navigate('multi-store');const store=document.getElementById('multiStoreOwnerSalesStore');if(store&&store.value)window.comptivaLoadPatronSaleCatalog?.();document.getElementById('multiStoreOwnerSalesCard')?.scrollIntoView({behavior:'smooth',block:'start'});return}currentForm=kind;let fields='',title='',desc='';if(kind==='product'){title='Ajouter un produit au stock';desc='Choisis une catégorie adaptée à ton commerce. Tu pourras vendre des articles avec ou sans suivi de stock.';const productPriceFields=classicCurrencyOptions().map(option=>field('purchasePrice_'+option.value,'Prix d’achat unitaire ('+option.label+')','number',{required:true,min:0,step:1,value:0})+field('salePrice_'+option.value,'Prix de vente unitaire ('+option.label+')','number',{required:true,min:0,step:1,value:0})).join('');fields=field('name','Nom du produit','text',{required:true,placeholder:'Ex. riz 25 kg, robe, crème...'})+field('category','Catégorie','select',{required:true,options:[{value:'Alimentation',label:'Alimentation'},{value:'Vêtements / chaussures',label:'Vêtements / chaussures'},{value:'Cosmétiques',label:'Cosmétiques'},{value:'Électronique',label:'Électronique'},{value:'Pièces détachées',label:'Pièces détachées'},{value:'Quincaillerie',label:'Quincaillerie'},{value:'Maison',label:'Maison'},{value:'Autre',label:'Autre'}]})+field('sku','Référence (facultatif)','text',{placeholder:'Code ou référence'})+field('quantity','Quantité disponible','number',{required:true,min:0,step:0.01,value:0})+productPriceFields+field('alertAt','Alerte lorsque le stock atteint','number',{required:true,min:0,step:0.01,value:2});}
+function openForm(kind,extra={}){if(kind==='expense'&&window.comptivaOwnerStoreMode){navigate('multi-store');document.getElementById('multiStoreOwnerExpenseCard')?.scrollIntoView({behavior:'smooth',block:'start'});return}if(kind==='purchase'&&window.comptivaOwnerStoreMode){navigate('multi-store');document.getElementById('multiStoreSupplierOrdersCard')?.scrollIntoView({behavior:'smooth',block:'start'});return}if(kind==='sale'&&window.comptivaOwnerStoreMode){navigate('multi-store');const store=document.getElementById('multiStoreOwnerSalesStore');if(store&&store.value)window.comptivaLoadPatronSaleCatalog?.();document.getElementById('multiStoreOwnerSalesCard')?.scrollIntoView({behavior:'smooth',block:'start'});return}currentForm=kind;let fields='',title='',desc='';if(kind==='product'){title='Ajouter un produit au stock';desc='Choisis une catégorie adaptée à ton commerce. Tu pourras vendre des articles avec ou sans suivi de stock.';const productPriceFields=classicCurrencyOptions().map(option=>field('purchasePrice_'+option.value,'Prix d’achat unitaire ('+option.label+')','number',{required:true,min:0,step:1,value:0})+field('salePrice_'+option.value,'Prix de vente unitaire ('+option.label+')','number',{required:true,min:0,step:1,value:0})).join('');fields=field('name','Nom du produit','text',{required:true,placeholder:'Ex. riz 25 kg, robe, crème...'})+field('category','Catégorie','select',{required:true,options:[{value:'Alimentation',label:'Alimentation'},{value:'Vêtements / chaussures',label:'Vêtements / chaussures'},{value:'Cosmétiques',label:'Cosmétiques'},{value:'Électronique',label:'Électronique'},{value:'Pièces détachées',label:'Pièces détachées'},{value:'Quincaillerie',label:'Quincaillerie'},{value:'Maison',label:'Maison'},{value:'Autre',label:'Autre'}]})+field('sku','Référence (facultatif)','text',{placeholder:'Code ou référence'})+field('quantity','Quantité disponible','number',{required:true,min:0,step:0.01,value:0})+productPriceFields+field('alertAt','Alerte lorsque le stock atteint','number',{required:true,min:0,step:0.01,value:2});}
 if(kind==='productPrices'){const product=(Array.isArray(db.products)?db.products:[]).find(p=>p&&p.id===extra.productId);if(!product){flash('Produit introuvable.');return}const purchaseMap=productPricesByCurrency(product,'purchase')||{},saleMap=productPricesByCurrency(product,'sale')||{};title='Gérer les prix du produit';desc='Renseigne un prix d’achat et un prix de vente pour chaque devise acceptée. Le stock et les anciennes opérations ne seront pas modifiés.';fields='<input type="hidden" name="productId" value="'+esc(product.id)+'">'+classicCurrencyOptions().map(option=>field('purchasePrice_'+option.value,'Prix d’achat unitaire ('+option.label+')','number',{required:true,min:0,step:1,value:purchaseMap[option.value]??''})+field('salePrice_'+option.value,'Prix de vente unitaire ('+option.label+')','number',{required:true,min:0,step:1,value:saleMap[option.value]??''})).join('')}
 if(kind==='profile'){title='Profil du commerce';desc='Ces informations apparaîtront sur les reçus de vos clients.';const p=db.profile&&typeof db.profile==='object'?db.profile:{};fields=field('businessName','Nom du commerce','text',{required:true,value:p.name||'',placeholder:'Ex. Boutique Aminata'})+field('businessPhone','Téléphone du commerce','tel',{value:p.phone||'',placeholder:'+224 ...'})+field('businessAddress','Adresse du commerce','text',{value:p.address||'',placeholder:'Quartier, ville, Guinée'})+field('currencyMode','Devises acceptées','select',{required:true,options:[{value:'GNF_ONLY',label:'GNF uniquement'},{value:'XOF_ONLY',label:'FCFA (XOF) uniquement'},{value:'GNF_AND_XOF',label:'GNF et FCFA (XOF)'}],value:p.currencyMode||'GNF_ONLY'})+field('primaryCurrency','Devise principale','select',{required:true,options:[{value:'GNF',label:'GNF'},{value:'XOF',label:'FCFA (XOF)'}],value:p.primaryCurrency||'GNF'})}
 if(kind==='client'){title='Ajouter un client';desc='Pendant le test, privilégiez un code ou un prénom fictif.';fields=field('name','Nom ou code du client','text',{required:true,placeholder:'Ex. Client 01'})+field('phone','Téléphone (facultatif)','tel',{placeholder:'+224 ...'})+field('email','E-mail (facultatif)','email',{placeholder:'client@exemple.com'})+field('address','Adresse (facultatif)','text',{placeholder:'Quartier, ville...'})+field('note','Note (facultatif)','text',{placeholder:'Ex. boutique du marché'})}
@@ -1033,7 +1093,7 @@ if(kind==='expense'){title='Enregistrer une dépense';desc='Enregistrez les frai
 if(kind==='payment'){title='Enregistrer un remboursement';desc='Un paiement partiel est accepté.';let debts=(Array.isArray(db.debts)?db.debts:[]).filter(d=>d&&typeof d==='object'&&!Array.isArray(d)&&typeof d.id==='string'&&balance(d)>0);fields=field('debtId','Dette','select',{required:true,options:debts.map(d=>({value:d.id,label:clientName(d.clientId)+' — reste '+money(balance(d),recordCurrency(d))})),value:extra.debtId})+field('amount','Montant payé dans la devise de la dette','number',{required:true,min:1,step:1,placeholder:'50000'})+field('date','Date du paiement','date',{required:true,value:dayKey(new Date())})+field('method','Mode de paiement','select',{options:[{value:'Espèces',label:'Espèces'},{value:'Orange Money',label:'Orange Money'},{value:'Mobile Money',label:'Mobile Money'},{value:'Virement',label:'Virement'},{value:'Autre',label:'Autre'}]})}
 document.getElementById('formTitle').textContent=title;document.getElementById('formDesc').textContent=desc;document.getElementById('formFields').innerHTML=fields;document.getElementById('dataForm').reset();if(kind==='debt'){let date=document.getElementById('date');if(date)date.value=dayKey(new Date())}if(kind==='payment'||kind==='creditApply'){let date=document.getElementById('date');if(date)date.value=dayKey(new Date());if(extra.debtId&&document.getElementById('debtId'))document.getElementById('debtId').value=extra.debtId}if(kind==='client'){setTimeout(()=>{let first=document.getElementById('name');if(first){first.setAttribute('inputmode','text');first.focus({preventScroll:false});first.scrollIntoView({behavior:'smooth',block:'center'});}},180)}if(kind==='profile'){let mode=document.getElementById('currencyMode'),primary=document.getElementById('primaryCurrency');const syncPrimary=()=>{if(!mode||!primary)return;const allowed=mode.value==='GNF_ONLY'?['GNF']:mode.value==='XOF_ONLY'?['XOF']:['GNF','XOF'];primary.innerHTML=allowed.map(code=>'<option value="'+code+'">'+(code==='XOF'?'FCFA (XOF)':'GNF')+'</option>').join('');if(!allowed.includes(primary.value))primary.value=allowed[0]};mode?.addEventListener('change',syncPrimary);syncPrimary()}if(kind==='sale'){let prodInput=document.getElementById('product');if(prodInput)prodInput.setAttribute('list','stockProductOptions');['quantity','unitPrice'].forEach(k=>document.getElementById(k)?.addEventListener('input',updateSaleTotal));document.getElementById('currency')?.addEventListener('change',updateClassicSaleProductPrice);prodInput?.addEventListener('change',updateClassicSaleProductPrice);prodInput?.addEventListener('blur',updateClassicSaleProductPrice);let method=document.getElementById('method'),client=document.getElementById('clientId');const toggleSaleFields=()=>{let m=method?.value; if(client)client.required=m==='credit';['cashPart','mobilePart'].forEach(k=>{let el=document.getElementById(k);if(el){el.parentElement.style.display=m==='mixed'?'':'none';el.required=m==='mixed';}})};method?.addEventListener('change',toggleSaleFields);toggleSaleFields();updateSaleTotal()}navigate('form')}
 function comptivaValidStockQuantity(value){return Number.isFinite(value)&&value>=0&&Number.isSafeInteger(Math.round(value*100))&&Math.abs(value*100-Math.round(value*100))<1e-8}
-function saveForm(e){e.preventDefault();const form=e.target;if(currentForm==='sale'&&(window.comptivaSellerStoreMode||window.comptivaOwnerStoreMode)){alert('Pour protéger le stock de votre magasin, enregistrez les ventes depuis l’écran vendeur Patron / vendeurs. Le registre global du commerçant n’est pas utilisé.');return}if(form.dataset.comptivaSaving==='1')return;form.dataset.comptivaSaving='1';const submitButton=e.submitter||form.querySelector('button[type="submit"]');if(submitButton)submitButton.disabled=true;try{let f=new FormData(form),v=Object.fromEntries(f.entries());if(!db||typeof db!=='object'||Array.isArray(db)){alert('Enregistrement interrompu : les données du compte sont indisponibles. Rechargez les données avant de réessayer.');return}const requiredStores={product:['products'],productPrices:['products'],profile:[],client:['clients'],sale:['sales','products','debts'],purchase:['purchases','products'],expense:['expenses'],debt:['clients','debts'],payment:['debts','payments']};let required=requiredStores[currentForm]||[];if(currentForm==='sale'&&v.method==='credit')required=required.concat('clients');if(!required.every(key=>Array.isArray(db[key]))){alert('Enregistrement interrompu : un registre nécessaire est absent ou illisible. Aucune donnée n’a été modifiée. Vérifiez ou restaurez les données avant de réessayer.');return}let previousDB=JSON.parse(JSON.stringify(db));if(currentForm==='product'){let name=v.name.trim();if(!name){alert('Saisis le nom du produit.');return}let initialQty=Number(v.quantity),alertAt=Number(v.alertAt),accepted=classicCurrencyConfig().acceptedCurrencies,purchasePrices={},salePrices={};for(const currency of accepted){const purchasePrice=Number(v['purchasePrice_'+currency]),salePrice=Number(v['salePrice_'+currency]);if(!Number.isSafeInteger(purchasePrice)||purchasePrice<0||!Number.isSafeInteger(salePrice)||salePrice<0){alert('Renseigne un prix d’achat et un prix de vente valides pour chaque devise acceptée par le commerce.');return}purchasePrices[currency]=purchasePrice;salePrices[currency]=salePrice}const legacyPriceCurrency=accepted.includes('GNF')?'GNF':classicCurrencyConfig().primaryCurrency,purchasePrice=purchasePrices[legacyPriceCurrency],salePrice=salePrices[legacyPriceCurrency];if(!comptivaValidStockQuantity(initialQty)||!comptivaValidStockQuantity(alertAt)){alert('Vérifie les quantités et les seuils de stock.');return}if(db.products.some(p=>p&&typeof p==='object'&&!Array.isArray(p)&&String(p.name||'').trim().toLowerCase()===name.trim().toLowerCase())){alert('Ce produit existe déjà. Utilise un achat pour augmenter le stock.');return}db.products.push({id:id('PR'),name,category:v.category||'Autre',sku:v.sku.trim(),quantity:initialQty,purchasePrice,salePrice,priceCurrency:legacyPriceCurrency,purchasePrices,salePrices,alertAt});}
+function saveForm(e){e.preventDefault();const form=e.target;const multiStoreFinancialMode=!!(window.comptivaSellerStoreMode||window.comptivaOwnerStoreMode);if(multiStoreFinancialMode&&(currentForm==='purchase'||currentForm==='expense')){alert('Pour protéger le registre financier de votre magasin, les achats et dépenses doivent être enregistrés depuis le parcours sécurisé du magasin. Aucune écriture locale n’a été effectuée.');return}if(currentForm==='sale'&&multiStoreFinancialMode){alert('Pour protéger le stock de votre magasin, enregistrez les ventes depuis l’écran vendeur Patron / vendeurs. Le registre global du commerçant n’est pas utilisé.');return}if(form.dataset.comptivaSaving==='1')return;form.dataset.comptivaSaving='1';const submitButton=e.submitter||form.querySelector('button[type="submit"]');if(submitButton)submitButton.disabled=true;try{let f=new FormData(form),v=Object.fromEntries(f.entries());if(!db||typeof db!=='object'||Array.isArray(db)){alert('Enregistrement interrompu : les données du compte sont indisponibles. Rechargez les données avant de réessayer.');return}const requiredStores={product:['products'],productPrices:['products'],profile:[],client:['clients'],sale:['sales','products','debts'],purchase:['purchases','products'],expense:['expenses'],debt:['clients','debts'],payment:['debts','payments']};let required=requiredStores[currentForm]||[];if(currentForm==='sale'&&v.method==='credit')required=required.concat('clients');if(!required.every(key=>Array.isArray(db[key]))){alert('Enregistrement interrompu : un registre nécessaire est absent ou illisible. Aucune donnée n’a été modifiée. Vérifiez ou restaurez les données avant de réessayer.');return}let previousDB=JSON.parse(JSON.stringify(db));if(currentForm==='product'){let name=v.name.trim();if(!name){alert('Saisis le nom du produit.');return}let initialQty=Number(v.quantity),alertAt=Number(v.alertAt),accepted=classicCurrencyConfig().acceptedCurrencies,purchasePrices={},salePrices={};for(const currency of accepted){const purchasePrice=Number(v['purchasePrice_'+currency]),salePrice=Number(v['salePrice_'+currency]);if(!Number.isSafeInteger(purchasePrice)||purchasePrice<0||!Number.isSafeInteger(salePrice)||salePrice<0){alert('Renseigne un prix d’achat et un prix de vente valides pour chaque devise acceptée par le commerce.');return}purchasePrices[currency]=purchasePrice;salePrices[currency]=salePrice}const legacyPriceCurrency=accepted.includes('GNF')?'GNF':classicCurrencyConfig().primaryCurrency,purchasePrice=purchasePrices[legacyPriceCurrency],salePrice=salePrices[legacyPriceCurrency];if(!comptivaValidStockQuantity(initialQty)||!comptivaValidStockQuantity(alertAt)){alert('Vérifie les quantités et les seuils de stock.');return}if(db.products.some(p=>p&&typeof p==='object'&&!Array.isArray(p)&&String(p.name||'').trim().toLowerCase()===name.trim().toLowerCase())){alert('Ce produit existe déjà. Utilise un achat pour augmenter le stock.');return}db.products.push({id:id('PR'),name,category:v.category||'Autre',sku:v.sku.trim(),quantity:initialQty,purchasePrice,salePrice,priceCurrency:legacyPriceCurrency,purchasePrices,salePrices,alertAt});}
 if(currentForm==='productPrices'){const matches=db.products.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)&&p.id===v.productId);if(matches.length!==1){alert('Produit introuvable ou identifiant en double. Aucun prix n’a été modifié.');return}const product=matches[0],accepted=classicCurrencyConfig().acceptedCurrencies,purchasePrices={...(productPricesByCurrency(product,'purchase')||{})},salePrices={...(productPricesByCurrency(product,'sale')||{})};for(const currency of accepted){const purchasePrice=Number(v['purchasePrice_'+currency]),salePrice=Number(v['salePrice_'+currency]);if(!Number.isSafeInteger(purchasePrice)||purchasePrice<0||!Number.isSafeInteger(salePrice)||salePrice<0){alert('Renseigne un prix d’achat et un prix de vente valides pour chaque devise acceptée. Aucun prix n’a été modifié.');return}purchasePrices[currency]=purchasePrice;salePrices[currency]=salePrice}const legacyPriceCurrency=accepted.includes('GNF')?'GNF':classicCurrencyConfig().primaryCurrency;product.purchasePrices=purchasePrices;product.salePrices=salePrices;product.priceCurrency=legacyPriceCurrency;product.purchasePrice=purchasePrices[legacyPriceCurrency];product.salePrice=salePrices[legacyPriceCurrency];product.pricesUpdatedAt=new Date().toISOString();}
 if(currentForm==='profile'){const businessName=(v.businessName||'').trim(),businessPhone=(v.businessPhone||'').trim(),businessAddress=(v.businessAddress||'').trim();if(!businessName){alert('Le nom du commerce est obligatoire.');return}if(businessPhone&&!/^[+0-9() .-]{6,25}$/.test(businessPhone)){alert('Vérifie le numéro de téléphone du commerce.');return}const currencyMode=v.currencyMode||'GNF_ONLY',primaryCurrency=v.primaryCurrency||'GNF',currencyConfig=window.ComptivaCurrencyModel?.normalizeStoreCurrencyConfig({mode:currencyMode,primaryCurrency});if(!currencyConfig?.valid){alert('Configuration de devises invalide : choisissez une devise principale acceptée par le mode sélectionné.');return}db.profile={...(db.profile&&typeof db.profile==='object'?db.profile:{}),name:businessName,phone:businessPhone,address:businessAddress,currencyMode,primaryCurrency,updatedAt:new Date().toISOString()};}
 if(currentForm==='client'){const clientEmail=(v.email||'').trim().toLowerCase();if(clientEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)){alert('Adresse e-mail du client invalide.');return}db.clients.push({id:id('C'),name:(v.name||'').trim(),phone:(v.phone||'').trim(),email:clientEmail,address:(v.address||'').trim(),note:(v.note||'').trim()});}
@@ -1077,7 +1137,7 @@ function comptivaCancelUnpaidCreditSale(database,saleId,nowIso){
  debt.cancelledAt=timestamp;
  return{ok:true,saleId:sale.id,stockRestored:!!product};
 }
-function cancelUnpaidCreditSale(saleId){
+function cancelUnpaidCreditSale(saleId){if(window.comptivaSellerStoreMode||window.comptivaOwnerStoreMode){alert('Annulation bloquée : utilisez le parcours sécurisé du magasin pour éviter une modification locale du registre financier. Aucune donnée n’a été modifiée.');return}
  const sale=(Array.isArray(db.sales)?db.sales:[]).find(s=>s&&s.id===saleId);
  if(!sale){flash('Vente introuvable.');return}
  if(!confirm('Annuler cette vente à crédit non remboursée ? Le stock suivi sera restauré une seule fois. Cette action est conservée dans l’historique.'))return;
@@ -1159,7 +1219,7 @@ body{background:#f4f7fd;color:var(--text)}
 function buildSaleReceiptText(s){const amounts=saleReceiptAmounts(s),client=s.clientId?clientName(s.clientId):'Client',profile=db.profile&&typeof db.profile==='object'?db.profile:{},currency=recordCurrency(s);const receiptNo=String(s.id||'').slice(-8).toUpperCase();const lines=[String(profile.name||'COMPTIVA'),'Reçu de vente','Téléphone : '+String(profile.phone||'—'),'Adresse : '+String(profile.address||'—'),'N° reçu : '+receiptNo,'Date : '+dateFmt(s.date),'Client : '+client,'Article : '+String(s.product||'—'),'Quantité : '+String(s.quantity),'Prix unitaire : '+money(s.unitPrice,currency),'Total : '+money(s.total,currency),'Mode de paiement : '+String(s.method||(s.saleType==='credit'?'Crédit client':'Espèces'))];if(s.method==='Paiement mixte')lines.push('Espèces à la vente : '+money(Number(s.cashPart||0),currency),'Mobile Money à la vente : '+money(Number(s.mobilePart||0),currency));lines.push('Encaissé à la vente : '+money(amounts.paidAtSale,currency));if(amounts.repayments)lines.push('Remboursements reçus : '+money(amounts.repayments,currency));lines.push('Total encaissé : '+money(amounts.totalCollected,currency),'Reste à payer : '+(amounts.verified?money(amounts.remaining,currency):'À vérifier'),'Merci pour votre achat !');return lines.join('\\n')}
 function shareSaleReceipt(saleId,channel){const s=(Array.isArray(db.sales)?db.sales:[]).find(x=>x&&typeof x==='object'&&!Array.isArray(x)&&x.id===saleId);if(!s){flash('Vente introuvable.');return}if(s.cancelledAt){flash('Cette vente est annulée : partage du reçu désactivé.');return}const client=(Array.isArray(db.clients)?db.clients:[]).find(x=>x&&typeof x==='object'&&!Array.isArray(x)&&x.id===s.clientId);if(!client){flash('Associez un client à cette vente pour partager son reçu.');return}const message=buildSaleReceiptText(s);if(channel==='email'){const email=String(client.email||'').trim();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){flash('Ajoutez une adresse e-mail valide dans la fiche client.');return}const subject='Reçu de vente COMPTIVA '+String(s.id).slice(-8).toUpperCase();window.location.href='mailto:'+email+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(message);return}if(channel==='whatsapp'){let digits=String(client.phone||'').replace(/\D/g,'');if(digits.startsWith('00'))digits=digits.slice(2);if(digits.startsWith('0'))digits='224'+digits.slice(1);else if(digits.length===9)digits='224'+digits;if(!/^224\d{9}$/.test(digits)){flash('Ajoutez un numéro guinéen valide (+224) dans la fiche client.');return}window.open('https://wa.me/'+digits+'?text='+encodeURIComponent(message),'_blank','noopener');return}flash('Canal de partage non reconnu.')}
 function krediApplyCloudTrial(data){
- const previousTrial={trialStart:subscription.trialStart,trialEnd:subscription.trialEnd,cloudStatus:subscription.cloudStatus,cloudPaidUntil:subscription.cloudPaidUntil};
+ const previousTrial={trialStart:subscription.trialStart,trialEnd:subscription.trialEnd,cloudStatus:subscription.cloudStatus,cloudPaidUntil:subscription.cloudPaidUntil,legacyMigrationStatus:subscription.legacyMigrationStatus};
  const toValidIso=value=>{
   if(value===null||value===undefined||value==='')return null;
   try{
@@ -1168,9 +1228,9 @@ function krediApplyCloudTrial(data){
   }catch(dateError){return null}
  };
  if(!data||typeof data!=='object'||Array.isArray(data)){
-  delete subscription.trialStart;delete subscription.trialEnd;delete subscription.cloudStatus;delete subscription.cloudPaidUntil;
+  delete subscription.trialStart;delete subscription.trialEnd;delete subscription.cloudStatus;delete subscription.cloudPaidUntil;delete subscription.legacyMigrationStatus;
   if(!saveSubscription()){
-   subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;
+   subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;subscription.legacyMigrationStatus=previousTrial.legacyMigrationStatus;subscription.legacyMigrationStatus=previousTrial.legacyMigrationStatus;
    return false;
   }
   return true;
@@ -1186,18 +1246,19 @@ function krediApplyCloudTrial(data){
    return null;
   }
   subscription.trialStart=null;subscription.trialEnd=null;
+  subscription.legacyMigrationStatus=data.legacyMigrationStatus==='completed'?'completed':null;
   subscription.cloudStatus=Date.parse(paidUntil)>Date.now()?'active':'expired';
   subscription.cloudPaidUntil=paidUntil;
   if(!saveSubscription()){
-   subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;
+   subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;subscription.legacyMigrationStatus=previousTrial.legacyMigrationStatus;
    return false;
   }
   return true;
  }
  if(data.status==='expired'||data.status==='suspended'){
-  subscription.cloudStatus=data.status;subscription.cloudPaidUntil=toValidIso(data.paidUntil);
+  subscription.cloudStatus=data.status;subscription.cloudPaidUntil=toValidIso(data.paidUntil);subscription.legacyMigrationStatus=data.legacyMigrationStatus==='completed'?'completed':null;
   if(!saveSubscription()){
-   subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;
+   subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;subscription.legacyMigrationStatus=previousTrial.legacyMigrationStatus;
    return false;
   }
   return true;
@@ -1209,9 +1270,9 @@ function krediApplyCloudTrial(data){
   krediStatus('Fiche d’essai Firebase incohérente. Les dates locales sont conservées et aucune modification automatique n’a été enregistrée.');
   return null;
  }
- subscription.trialStart=start;subscription.trialEnd=end;subscription.cloudStatus='trial';delete subscription.cloudPaidUntil;
+ subscription.trialStart=start;subscription.trialEnd=end;subscription.cloudStatus='trial';subscription.legacyMigrationStatus=data.legacyMigrationStatus==='completed'?'completed':null;delete subscription.cloudPaidUntil;
  if(!saveSubscription()){
-  subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;
+  subscription.trialStart=previousTrial.trialStart;subscription.trialEnd=previousTrial.trialEnd;subscription.cloudStatus=previousTrial.cloudStatus;subscription.cloudPaidUntil=previousTrial.cloudPaidUntil;subscription.legacyMigrationStatus=previousTrial.legacyMigrationStatus;
   return false;
  }
  return true;
@@ -1240,54 +1301,39 @@ function showTrialSuccess(message){
 async function startTrial(){
  const button=document.getElementById('startTrialButton');
  if(!krediUser||krediIsCreator()){flash('Connecte-toi avec un compte commerçant pour démarrer l’essai.');return}
- if(!krediStore||!navigator.onLine){flash('Connexion Firebase nécessaire pour démarrer et enregistrer les 14 jours. Aucun essai local ne sera créé.');return}
- if(!window.firebase||typeof firebase.functions!=='function'){flash('Le service sécurisé des essais est indisponible. Recharge la page et réessaie.');return}
+ if(!krediUser.emailVerified){flash('Vérifie ton adresse e-mail avant de démarrer l’essai gratuit.');return}
+ if(!krediStore||!navigator.onLine){flash('Connexion sécurisée nécessaire. Aucun essai local ne sera créé.');return}
  const requestedUid=krediUser.uid,requestedStore=krediStore;
- const isSameSession=()=>!!(krediUser&&krediUser.uid===requestedUid&&krediStore===requestedStore&&!krediIsCreator());
- if(button){button.disabled=true;button.textContent='Enregistrement dans Firebase…'}
+ const sameSession=()=>!!(krediUser&&krediUser.uid===requestedUid&&krediStore===requestedStore&&!krediIsCreator());
+ if(button){button.disabled=true;button.textContent='Enregistrement sécurisé…'}
  try{
-  const start= firebase.functions('europe-west9').httpsCallable('startMerchantTrial');
-  const result=await start({});
-  if(!isSameSession())return;
-  const payload=result&&result.data?result.data:{};
-  if(!payload.created&&payload.created!==false){throw new Error('Réponse serveur d’essai invalide.')}
-  if(payload.uid!==undefined&&payload.uid!==requestedUid){throw new Error('Réponse serveur d’essai associée à un autre compte.')}
-  if(payload.created&&payload.status!=='trial'){throw new Error('Statut d’essai serveur invalide.')}
-  if(!payload.created){
-   const existing=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
-   if(!isSameSession())return;
-   if(!existing.exists)throw new Error('La fiche d’abonnement existante n’a pas été confirmée par Firebase.');
-   const data=existing.data()||{};
-   const localSaved=krediApplyCloudTrial(data);
-   renderSubscription();
-   if(localSaved===null)flash('La fiche Firebase est incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000);
-   else if(localSaved===false)flash('La fiche existe dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000);
-   else if(data.status==='trial'&&data.trialEnd)showTrialSuccess('Ton essai gratuit est déjà enregistré dans Firebase. Les dates d’origine sont conservées.');
-   else flash('Une fiche d’abonnement existe déjà. La période d’essai ne peut pas être redémarrée.',6000);
-   return;
-  }
+  await krediUser.reload();
+  if(!sameSession())return;
+  if(krediUser.emailVerified!==true){flash('Vérifie ton adresse e-mail avant de démarrer l’essai.');return}
+  await krediUser.getIdToken(true);
+  const name=krediUser.displayName||(krediUser.email?krediUser.email.split('@')[0]:'Commerçant');
+  const response=await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{displayName:name}});
+  if(!sameSession())return;
+  if(!response||response.ok!==true)throw new Error('Réponse serveur d’essai invalide.');
   const saved=await requestedStore.collection('merchantSubscriptions').doc(requestedUid).get({source:'server'});
-  if(!isSameSession())return;
-  if(!saved.exists)throw new Error('La fiche d’essai n’a pas été confirmée par Firebase.');
+  if(!sameSession())return;
+  if(!saved.exists)throw new Error('La fiche d’essai n’a pas été confirmée par le serveur.');
   const localSaved=krediApplyCloudTrial(saved.data());
   renderSubscription();
   if(localSaved===true)showTrialSuccess('Essai gratuit de 14 jours enregistré par le serveur COMPTIVA.');
-  else if(localSaved===null)flash('Firebase a renvoyé une fiche d’essai incohérente ou associée à un autre compte. Aucun essai local n’a été modifié. Contacte l’assistance.',7000);
-  else flash('Essai confirmé dans Firebase, mais son enregistrement local a échoué. Vérifie le stockage de cet appareil.',6000);
+  else if(localSaved===false)flash('Essai confirmé sur le serveur, mais stockage local impossible. Vérifie cet appareil.');
+  else throw new Error('La fiche d’essai reçue du serveur est incohérente.');
  }catch(error){
-  if(!isSameSession())return;
-  console.error('[COMPTIVA] Création de l’essai serveur refusée ou impossible',error);
-  flash('Impossible d’enregistrer l’essai dans Firebase ('+(error.code||error.message||'erreur')+'). Vérifie la connexion et réessaie.');
+  if(sameSession())flash('Essai non confirmé : '+(error&&error.message?error.message:'erreur serveur')+'. Aucun essai local n’a été créé.',7000);
  }finally{
-  if(isSameSession()&&button){button.disabled=false;button.textContent='Démarrer les 14 jours gratuits'}
+  if(button){button.disabled=false;button.textContent='Démarrer mon essai gratuit'}
  }
 }
-let comptivaPaymentConfig=null;
-let comptivaPaymentConfigLoading=false;
 function comptivaIsTestPreview(){
  const host=String(location.hostname||'').toLowerCase();
  return host==='localhost'||host==='127.0.0.1'||host==='comptiva-frontend-test.pages.dev'||/^[a-f0-9]{8}\.comptiva-frontend-test\.pages\.dev$/.test(host);
 }
+function updateSubscriptionBillingPrice(){const field=document.getElementById('manualBillingCurrency');const currency=field&&field.value==='XOF'?'XOF':'GNF';const amount=currency==='XOF'?5000:75000;const label=money(amount,currency);for(const id of ['subscriptionBillingPrice','paymentBillingPrice']){const node=document.getElementById(id);if(node)node.textContent=label}return currency}
 function renderPaymentConfig(){
  const status=document.getElementById('paymentConfigStatus'),list=document.getElementById('paymentProviderList');
  if(!status||!list)return;
@@ -1336,22 +1382,22 @@ async function loadPaymentConfig(){
    method:'GET',mode:'cors',credentials:'omit',cache:'no-store',headers:{Accept:'application/json'}
   });
   const data=await response.json().catch(()=>null);
-  if(!response.ok||!data||data.ok!==true||data.environment!=='test'||data.currency!=='GNF'||data.amount!==75000||data.durationDays!==30||data.manualVerificationRequired!==true||data.automaticActivation!==false||!Array.isArray(data.providers)||data.providers.length!==2)throw new Error('Configuration Mobile Money TEST invalide (HTTP '+response.status+').');
+  if(!response.ok||!data||data.ok!==true||data.environment!=='test'||data.currency!=='GNF'||data.amount!==75000||!data.prices||data.prices.GNF!==75000||data.prices.XOF!==5000||!Array.isArray(data.supportedCurrencies)||!data.supportedCurrencies.includes('GNF')||!data.supportedCurrencies.includes('XOF')||data.durationDays!==30||data.manualVerificationRequired!==true||data.automaticActivation!==false||!Array.isArray(data.providers)||data.providers.length!==2)throw new Error('Configuration Mobile Money TEST invalide (HTTP '+response.status+').');
   const expected=['orange_money','mtn_momo'];
   if(expected.some(id=>!data.providers.some(p=>p&&p.id===id&&typeof p.configured==='boolean')))throw new Error('Liste des moyens de paiement incomplète.');
-  comptivaPaymentConfig=data;renderPaymentConfig();
+  comptivaPaymentConfig=data;renderPaymentConfig();updateSubscriptionBillingPrice();
  }catch(error){
   comptivaPaymentConfig=null;renderPaymentConfig();
   status.textContent='Configuration Mobile Money indisponible dans cet aperçu TEST. Aucun numéro n’est affiché. ('+(error&&error.message?error.message:'connexion refusée')+')';
  }finally{comptivaPaymentConfigLoading=false}
 }
-function copyMerchantMessage(){const providers=Array.isArray(comptivaPaymentConfig?.providers)?comptivaPaymentConfig.providers:[];const details=providers.filter(x=>x&&x.configured&&x.number&&x.beneficiaryName).map(x=>x.method+' : '+x.number+' · Bénéficiaire : '+x.beneficiaryName);const msg='Bienvenue sur COMPTIVA, votre application de gestion commerciale.\n\nAbonnement : 75 000 GNF pour 30 jours, après 14 jours d’essai gratuit.\n\n'+(details.length?'Coordonnées de paiement :\n'+details.join('\n'):'Aucun numéro Mobile Money n’est encore configuré. N’effectue aucun transfert tant que les coordonnées officielles ne sont pas affichées dans COMPTIVA.')+'\n\nUne demande envoyée dans COMPTIVA reste en attente de vérification. Elle ne confirme pas la réception d’argent et n’active pas automatiquement un abonnement. Ne communiquez jamais votre code PIN ni un code SMS.';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(msg).then(()=>alert('Informations copiées.')).catch(()=>alert(msg));}else{alert(msg)}}
+function copyMerchantMessage(){const providers=Array.isArray(comptivaPaymentConfig?.providers)?comptivaPaymentConfig.providers:[];const details=providers.filter(x=>x&&x.configured&&x.number&&x.beneficiaryName).map(x=>x.method+' : '+x.number+' · Bénéficiaire : '+x.beneficiaryName);const currency=updateSubscriptionBillingPrice();const msg='Bienvenue sur COMPTIVA, votre application de gestion commerciale.\n\nAbonnement : '+money(currency==='XOF'?5000:75000,currency)+' pour 30 jours, après 14 jours d’essai gratuit.\n\n'+(details.length?'Coordonnées de paiement :\n'+details.join('\n'):'Aucun numéro Mobile Money n’est encore configuré. N’effectue aucun transfert tant que les coordonnées officielles ne sont pas affichées dans COMPTIVA.')+'\n\nUne demande envoyée dans COMPTIVA reste en attente de vérification. Elle ne confirme pas la réception d’argent et n’active pas automatiquement un abonnement. Ne communiquez jamais votre code PIN ni un code SMS.';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(msg).then(()=>alert('Informations copiées.')).catch(()=>alert(msg));}else{alert(msg)}}
 function showPaymentInfo(){navigate('subscription');loadPaymentConfig()}
 async function submitManualPayment(){
  const businessInput=document.getElementById('manualBusiness'),phoneInput=document.getElementById('manualPhone'),referenceInput=document.getElementById('manualReference'),methodInput=document.getElementById('manualMethod');
  if(!businessInput||!phoneInput||!referenceInput||!methodInput){alert('Formulaire de paiement indisponible. Recharge la page.');return}
  if(!krediUser||krediIsCreator()||typeof krediUser.getIdToken!=='function'){alert('Connectez-vous avec un compte commerçant pour envoyer une demande.');return}
- const business=businessInput.value.trim(),phone=phoneInput.value.trim(),reference=referenceInput.value.trim(),method=methodInput.value;
+ const business=businessInput.value.trim(),phone=phoneInput.value.trim(),reference=referenceInput.value.trim(),method=methodInput.value,currency=updateSubscriptionBillingPrice();
  const configuredProvider=Array.isArray(comptivaPaymentConfig?.providers)
   ?comptivaPaymentConfig.providers.find(provider=>provider&&provider.method===method&&provider.configured===true&&typeof provider.number==='string'&&provider.number&&typeof provider.beneficiaryName==='string'&&provider.beneficiaryName)
   :null;
@@ -1365,7 +1411,7 @@ async function submitManualPayment(){
   const response=await fetch('https://comptiva-business-test.aichamalal224.workers.dev/api/payments/request',{
    method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-   body:JSON.stringify({business,phone,reference,method})
+   body:JSON.stringify({business,phone,reference,method,currency})
   });
   const result=await response.json().catch(()=>({}));
   if(!response.ok||result.ok!==true||!result.requestId)throw new Error(result.error||('Réponse serveur invalide (HTTP '+response.status+').'));
@@ -1384,7 +1430,7 @@ async function loadMyMerchantPaymentRequests(){
  try{
   const result=await comptivaBusinessRequest('/api/payments/requests');
   const rows=Array.isArray(result.requests)?result.requests:[];
-  history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Demande refusée':x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande enregistrée dans Firebase.</div>';
+  history.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount,x.currency)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Demande refusée':x.status)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande enregistrée dans Firebase.</div>';
  }catch(error){history.innerHTML='<div class="notice">Historique indisponible : '+esc(error&&error.code||error&&error.message||'erreur')+'</div>'}
 }
 async function loadCreatorPaymentRequests(){
@@ -1397,14 +1443,14 @@ async function loadCreatorPaymentRequests(){
   if(!krediIsCreator())return;
   const rows=Array.isArray(result.requests)?result.requests:[];
   status.textContent=rows.length+' demande(s) chargée(s) depuis Firebase.';
-  list.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Commerçant</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th><th>Action Créateur</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.merchantEmail||x.merchantUid)+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Refusé':x.status)+'</td><td>'+(x.status==='pending_manual_verification'||x.status==='awaiting_provider_confirmation'?((['Orange Money','MTN MoMo'].includes(x.method)?'<button class="primary" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+',\'confirm_manual\')">Paiement reçu : activer 30 jours</button> ':'<span>Activation non disponible pour ce moyen</span> ')+'<button class="danger" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+',\'reject\')">Refuser</button>'):'—')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande de paiement enregistrée.</div>';
+  list.innerHTML=rows.length?'<div class="table-wrap"><table><thead><tr><th>Date</th><th>Commerçant</th><th>Boutique</th><th>Moyen</th><th>Référence</th><th>Montant</th><th>Statut</th><th>Action Créateur</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.createdAt?new Date(x.createdAt).toLocaleString('fr-FR'):'—')+'</td><td>'+esc(x.merchantEmail||x.merchantUid)+'</td><td>'+esc(x.business)+'</td><td>'+esc(x.method)+'</td><td>'+esc(x.reference)+'</td><td>'+money(x.amount,x.currency)+'</td><td>'+esc(x.status==='pending_manual_verification'?'En attente de vérification':x.status==='paid'?'Paiement confirmé — abonnement activé':x.status==='rejected'?'Refusé':x.status)+'</td><td>'+(x.status==='pending_manual_verification'||x.status==='awaiting_provider_confirmation'?((['Orange Money','MTN MoMo'].includes(x.method)?'<button class="primary" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+','+jsStringArg(x.currency)+','+Number(x.amount)+',\'confirm_manual\')">Paiement reçu : activer 30 jours</button> ':'<span>Activation non disponible pour ce moyen</span> ')+'<button class="danger" type="button" onclick="creatorReviewMerchantPaymentRequest('+jsStringArg(x.id)+','+jsStringArg(x.currency)+','+Number(x.amount)+',\'reject\')">Refuser</button>'):'—')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Aucune demande de paiement enregistrée.</div>';
  }catch(error){status.textContent='Chargement impossible : '+(error&&error.code||error&&error.message||'erreur');list.innerHTML=''}
 }
-async function creatorReviewMerchantPaymentRequest(requestId,decision){
+async function creatorReviewMerchantPaymentRequest(requestId,currency,amount,decision){
  if(!krediIsCreator()||!krediUser)return;
  const message=decision==='reject'
   ?'Confirmer le refus de cette demande ?'
-  :'ATTENTION : confirme uniquement si tu as vérifié que les 75 000 GNF sont réellement reçus sur ton compte bénéficiaire Orange Money ou MTN MoMo. COMPTIVA activera alors 30 jours d’abonnement. Continuer ?';
+  :'ATTENTION : confirme uniquement après avoir vérifié que le montant de '+money(amount,currency)+' est réellement reçu sur ton compte bénéficiaire Orange Money ou MTN MoMo. COMPTIVA activera alors 30 jours d’abonnement. Continuer ?';
  if(!confirm(message))return;
  const note=decision==='confirm_manual'
   ?(prompt('Indique où et comment tu as vérifié la réception réelle du paiement (500 caractères maximum) :')||'').trim()
@@ -1793,7 +1839,68 @@ async function updateCreatorAdRequest(button){
   if(button.textContent==='Enregistrement…')button.textContent=original;
  }
 }
-function krediTrackMerchant(user){if(!user||!user.uid||krediUserIsCreator(user)||!krediStore)return;const name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');krediStore.collection('merchantDirectory').doc(user.uid).set({uid:user.uid,email:user.email||'',displayName:name,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(e=>console.warn('[COMPTIVA] Inscription au répertoire commerçant non confirmée :',e));}
+async function krediResendVerificationEmail(){
+ const user=krediAuth&&krediAuth.currentUser;
+ const button=document.getElementById('trialResendVerificationButton');
+ const status=document.getElementById('trialAutoStatus');
+ if(!user){if(status)status.textContent='Connecte-toi pour renvoyer le lien de vérification.';return}
+ if(button){button.disabled=true;button.textContent='Envoi en cours…'}
+ try{
+  await user.reload();
+  if(user.emailVerified===true){
+   await user.getIdToken(true);
+   if(status)status.textContent='Adresse déjà vérifiée. Actualise COMPTIVA pour démarrer ou confirmer ton essai.';
+   if(button)button.classList.add('hidden');
+   return;
+  }
+  await user.sendEmailVerification();
+  if(status)status.textContent='Un nouveau lien de vérification vient d’être envoyé à '+(user.email||'ton adresse e-mail')+'. Vérifie aussi le dossier des courriers indésirables.';
+ }catch(error){
+  console.error('[COMPTIVA] Renvoi du lien de vérification impossible.',error);
+  if(status)status.textContent='Envoi impossible : '+(error&&error.message?error.message:'réessaie plus tard.');
+ }finally{
+  if(button){button.disabled=false;button.textContent='Renvoyer le lien de vérification'}
+ }
+}
+async function krediTrackMerchant(user){
+ if(!user||!user.uid||krediUserIsCreator(user))return;
+ const uid=user.uid,name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');
+ if(!krediStore)return;
+ try{
+  // Trial eligibility is decided by the Worker, never by a browser marker.
+  // This also supports email verification completed on another device.
+  await user.reload();
+  if(!krediUser||krediUser.uid!==uid)return;
+  if(user.emailVerified!==true){
+   const status=document.getElementById('trialAutoStatus');
+   if(status)status.textContent='Vérifie ton adresse e-mail avec le lien envoyé par COMPTIVA. Actualise ensuite COMPTIVA : ton essai gratuit commencera automatiquement.';
+   const resend=document.getElementById('trialResendVerificationButton');if(resend)resend.classList.remove('hidden');
+   krediStatus('Compte connecté · vérification de l’adresse e-mail en attente. L’essai gratuit n’a pas commencé.');
+   return;
+  }
+  await user.getIdToken(true);
+  const resend=document.getElementById('trialResendVerificationButton');if(resend)resend.classList.add('hidden');
+  if(!krediUser||krediUser.uid!==uid)return;
+  const result=await comptivaBusinessRequest('/api/subscriptions/start-trial',{method:'POST',body:{displayName:name}});
+  if(!krediUser||krediUser.uid!==uid)return;
+  if(!result||result.ok!==true)throw new Error('Réponse serveur d’essai invalide.');
+  const snapshot=await krediStore.collection('merchantSubscriptions').doc(uid).get({source:'server'});
+  if(!krediUser||krediUser.uid!==uid)return;
+  if(!snapshot.exists)throw new Error('Fiche d’abonnement absente après confirmation serveur.');
+  const saved=krediApplyCloudTrial(snapshot.data());
+  renderSubscription();
+  const status=document.getElementById('trialAutoStatus');
+  if(status)status.textContent=saved===true
+   ?(result.created?'Essai gratuit de 14 jours activé automatiquement après vérification de ton adresse e-mail.':'Abonnement confirmé sur le serveur COMPTIVA.')
+   :saved===null?'Fiche d’abonnement incohérente : contacte l’assistance.':'Abonnement confirmé sur le serveur ; vérifie le stockage local de cet appareil.';
+ }catch(error){
+  if(!krediUser||krediUser.uid!==uid)return;
+  console.error('[COMPTIVA] Vérification ou activation serveur de l’abonnement non confirmée.',error);
+  const status=document.getElementById('trialAutoStatus');
+  if(status)status.textContent='Abonnement non confirmé : '+(error&&error.message?error.message:'vérifie ta connexion')+'. Aucun essai local n’a été créé.';
+ }
+}
+
 function krediUseAccountStore(uid){
   STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid;krediRecoveryBlocked=false;
   let rawLocal=null;try{rawLocal=localStorage.getItem(STORE)}catch(readError){krediRecoveryBlocked=true;console.error('[COMPTIVA] Lecture du stockage local impossible ; sauvegardes bloquées.',readError);krediStatus('PROTECTION DES DONNÉES : le stockage local est inaccessible. Aucune sauvegarde ne sera écrasée. Vérifiez les autorisations et le stockage du navigateur.')}db=loadDB();if(!db||typeof db!=='object'||Array.isArray(db))db={};
@@ -2247,6 +2354,11 @@ function krediQueueCloudSave(){
   if(krediRecoveryBlocked){krediCloudReady=false;krediStatus('Synchronisation bloquée : données locales à protéger avant toute écriture cloud.');return}
   if(!krediUser||krediApplyingCloud)return;
   const uid=krediUser.uid;
+  if(subscription.legacyMigrationStatus==='completed'){
+    krediCloudReady=false;
+    krediStatus('Migration sécurisée terminée : synchronisation de l’ancien registre désactivée. Les données historiques restent conservées en lecture seule.');
+    return;
+  }
   // Refuser les tentatives cloud lorsque le dernier état serveur connu est expiré/suspendu.
   // Les règles Firestore restent l'autorité finale ; les données locales en attente sont conservées.
   const subscriptionNow=Date.now();
@@ -2457,7 +2569,7 @@ async function krediSignIn(){
     if(form)form.removeAttribute('aria-busy');
   }
 }
-async function krediSignUp(){if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}const b=document.getElementById('authSubmit');if(b)b.disabled=true;krediAuthMessage('Création du compte en cours…',true);try{const credential=await krediAuth.createUserWithEmailAndPassword(email,password);if(credential&&credential.user){krediUser=credential.user;krediAuthMessage('Compte créé. Ouverture de votre espace…',true)}}catch(e){console.error('[COMPTIVA] Échec de création du compte Firebase Auth :',e);krediAuthMessage(krediFriendlyError(e))}finally{if(b)b.disabled=false}}
+async function krediSignUp(){if(!krediAuth){krediAuthMessage('Le service Firebase Auth n’est pas initialisé. Diagnostic : auth-not-initialized.');return}const email=document.getElementById('cloudEmail').value.trim(),password=document.getElementById('cloudPassword').value;if(!email||password.length<6){krediAuthMessage('Saisissez un e-mail valide et un mot de passe de 6 caractères minimum.');return}const b=document.getElementById('authSubmit');if(b)b.disabled=true;krediAuthMessage('Création du compte en cours…',true);let createdUser=null;try{const credential=await krediAuth.createUserWithEmailAndPassword(email,password);if(credential&&credential.user){createdUser=credential.user;krediUser=createdUser;await createdUser.sendEmailVerification();krediAuthMessage('Compte créé. Un lien de vérification vient d’être envoyé à ton adresse e-mail. Vérifie ton adresse puis actualise COMPTIVA : tes 14 jours gratuits commenceront automatiquement après confirmation.',true)}}catch(e){console.error('[COMPTIVA] Création du compte ou envoi du lien de vérification :',e);krediAuthMessage(createdUser?'Compte créé, mais l’envoi du lien de vérification a échoué. Vérifie ta connexion et réessaie depuis ton compte. Ton essai ne commencera pas avant la vérification.':krediFriendlyError(e))}finally{if(b)b.disabled=false}}
 async function krediForgotPassword(){if(!krediAuth){krediAuthMessage('Firebase n’est pas encore chargé.');return}const email=document.getElementById('cloudEmail').value.trim();if(!email){krediAuthMessage('Saisissez votre adresse e-mail pour recevoir le lien de réinitialisation.');return}try{await krediAuth.sendPasswordResetEmail(email);krediAuthMessage('Un lien de réinitialisation a été envoyé si ce compte existe.',true)}catch(e){krediAuthMessage(krediFriendlyError(e))}}
 async function krediSignOut(){
   if(!krediAuth){krediStatus('Firebase n’est pas initialisé.');return}

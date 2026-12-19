@@ -6,7 +6,9 @@
 import {
   authenticateFirebaseRequest,
   beginFirestoreTransaction,
+  getFirestoreDocumentInTransaction,
   commitFirestoreTransaction,
+  rollbackFirestoreTransaction,
   firestoreDocumentRequest
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, decodeFields } from "./cloudflare-authorization.mjs";
@@ -53,6 +55,8 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     createComptivaAuthorizer(env).requireMerchant(principal, { allowExpired: true }));
   const beginTransaction = dependencies.beginTransaction || beginFirestoreTransaction;
   const commitTransaction = dependencies.commitTransaction || commitFirestoreTransaction;
+  const rollbackTransaction = dependencies.rollbackTransaction || rollbackFirestoreTransaction;
+  const getDocument = dependencies.getDocument || getFirestoreDocumentInTransaction;
   const readDocument = dependencies.readDocument || defaultReadDocument;
   const hash = dependencies.sha256 || sha256;
 
@@ -77,9 +81,11 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
     const phone = stringField(body.phone, 30);
     const reference = stringField(body.reference, 80);
     const method = body.method;
+    const currency = body.currency === undefined ? "GNF" : body.currency;
     if (!business || business.length > 80 || phone.length > 30 ||
         !reference || reference.length > 80 || !Object.prototype.hasOwnProperty.call(PROVIDERS, method) ||
-        Object.keys(body).some(key => !["business", "phone", "reference", "method"].includes(key))) {
+        !["GNF", "XOF"].includes(currency) ||
+        Object.keys(body).some(key => !["business", "phone", "reference", "method", "currency"].includes(key))) {
       return json({ error: "Informations de demande de paiement invalides." }, 400);
     }
 
@@ -100,11 +106,15 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       return json({ error: "Moyen de paiement non configuré côté serveur." }, 409);
     }
 
+    // The per-merchant lock below serializes all pending billing requests atomically.
     const normalizedReference = reference.toLocaleLowerCase("en-US");
     const referenceHash = await hash(normalizedReference);
     const requestId = await hash(merchant.uid + ":" + referenceHash);
     const dedupePath = "merchantPaymentRequestRefs/" + merchant.uid + "/references/" + referenceHash;
     const requestPath = "merchantPaymentRequests/" + requestId;
+    const billingLockPath = "merchantBillingLocks/" + merchant.uid;
+    const subscriptionPath = "merchantSubscriptions/" + merchant.uid;
+    const amount = currency === "XOF" ? 5000 : 75000;
     const fields = {
       merchantUid: { stringValue: merchant.uid },
       merchantEmail: { stringValue: principal.claims && typeof principal.claims.email === "string" ? principal.claims.email : "" },
@@ -113,14 +123,39 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
       reference: { stringValue: reference },
       referenceHash: { stringValue: referenceHash },
       method: { stringValue: method },
-      amount: { integerValue: "75000" },
-      currency: { stringValue: "GNF" },
+      amount: { integerValue: String(amount) },
+      currency: { stringValue: currency },
+      billingCurrency: { stringValue: currency },
       status: { stringValue: "pending_manual_verification" },
       paymentConfirmed: { booleanValue: false }
     };
 
+    let transaction = null;
+    let committed = false;
     try {
-      const transaction = await beginTransaction(env);
+      transaction = await beginTransaction(env);
+      const dedupeDocument = await getDocument(env, dedupePath, transaction);
+      const dedupe = dedupeDocument && dedupeDocument.fields ? decodeFields(dedupeDocument.fields) : null;
+      if (dedupe && typeof dedupe.requestId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(dedupe.requestId)) {
+        const duplicateDocument = await getDocument(env, "merchantPaymentRequests/" + dedupe.requestId, transaction);
+        const duplicateRequest = duplicateDocument && duplicateDocument.fields
+          ? decodeFields(duplicateDocument.fields) : null;
+        if (!duplicateRequest || typeof duplicateRequest.status !== "string") {
+          return json({ error: "Référence déjà enregistrée, mais sa demande associée est introuvable. Vérification requise." }, 409);
+        }
+        return json({ ok: true, requestId: dedupe.requestId, duplicate: true,
+          status: duplicateRequest.status,
+          paymentConfirmed: duplicateRequest.paymentConfirmed === true }, 200);
+      }
+      const lockDocument = await getDocument(env, billingLockPath, transaction);
+      if (lockDocument) return json({ error: "Une demande d'abonnement est déjà en attente de vérification. Le Créateur doit la traiter avant tout changement de devise." }, 409);
+      const subscriptionDocument = await getDocument(env, subscriptionPath, transaction);
+      const subscription = subscriptionDocument && subscriptionDocument.fields ? decodeFields(subscriptionDocument.fields) : null;
+      const paidUntil = subscription && (typeof subscription.paidUntil === "number" ? subscription.paidUntil : Date.parse(subscription.paidUntil));
+      if (subscription && subscription.status === "paid" && Number.isFinite(paidUntil) && paidUntil > Date.now() &&
+          subscription.billingCurrency && subscription.billingCurrency !== currency) {
+        return json({ error: "La devise de facturation ne peut pas changer pendant un abonnement actif." }, 409);
+      }
       await commitTransaction(env, transaction, [
         {
           type: "create",
@@ -138,13 +173,20 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
           transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
         },
         {
+          type: "create", path: billingLockPath,
+          fields: { merchantUid: { stringValue: merchant.uid }, requestId: { stringValue: requestId },
+            currency: { stringValue: currency }, status: { stringValue: "pending_manual_verification" } },
+          transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+            { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }]
+        },
+        {
           type: "create",
           path: "userNotifications/" + CREATOR_UID + "/items/payment_request_" + requestId,
           fields: {
             type: { stringValue: "payment_request" },
             event: { stringValue: "payment_request_submitted" },
             title: { stringValue: "Nouvelle demande de paiement" },
-            message: { stringValue: business + " · " + method + " · 75 000 GNF. En attente de vérification manuelle ; ce message ne confirme pas la réception du paiement." },
+            message: { stringValue: business + " · " + method + " · " + amount.toLocaleString("fr-FR") + " " + (currency === "XOF" ? "FCFA" : "GNF") + ". En attente de vérification manuelle ; ce message ne confirme pas la réception du paiement." },
             status: { stringValue: "unread" },
             relatedId: { stringValue: requestId },
             merchantUid: { stringValue: merchant.uid }
@@ -152,6 +194,7 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
           transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
         }
       ]);
+      committed = true;
       return json({
         ok: true, requestId, duplicate: false,
         status: "pending_manual_verification", paymentConfirmed: false
@@ -163,13 +206,22 @@ export function createComptivaPaymentRequestHandler(dependencies = {}) {
         const prior = await readDocument(env, dedupePath);
         if (prior && typeof prior.requestId === "string" &&
             /^[A-Za-z0-9_-]{1,128}$/.test(prior.requestId)) {
-          return json({
-            ok: true, requestId: prior.requestId, duplicate: true,
-            status: "pending_manual_verification", paymentConfirmed: false
-          }, 200);
+          const priorRequest = await readDocument(env, "merchantPaymentRequests/" + prior.requestId);
+          if (priorRequest && typeof priorRequest.status === "string") {
+            return json({
+              ok: true, requestId: prior.requestId, duplicate: true,
+              status: priorRequest.status,
+              paymentConfirmed: priorRequest.paymentConfirmed === true
+            }, 200);
+          }
+          return json({ error: "Référence déjà enregistrée, mais sa demande associée est introuvable. Vérification requise." }, 409);
         }
       } catch (_) { /* Return a generic failure below; never leak Firestore details. */ }
       return json({ error: "Demande de paiement impossible pour le moment." }, 500);
+    } finally {
+      if (transaction && !committed) {
+        try { await rollbackTransaction(env, transaction); } catch (_) { /* Transaction expires server-side if rollback is unavailable. */ }
+      }
     }
   };
 }

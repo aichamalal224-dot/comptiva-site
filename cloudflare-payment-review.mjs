@@ -88,6 +88,13 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
       const requestDocument = await getDocument(env, requestPath, transaction);
       const current = fields(requestDocument);
       if (!current) return json({ error: "Demande de paiement introuvable." }, 404);
+      if (!safeId(current.merchantUid)) return json({ error: "Compte commerçant associé invalide." }, 409);
+      const billingLockPath = "merchantBillingLocks/" + current.merchantUid;
+      const billingLockDocument = await getDocument(env, billingLockPath, transaction);
+      const billingLock = fields(billingLockDocument);
+      if (billingLockDocument && (!billingLock || billingLock.requestId !== requestId)) {
+        return json({ error: "Le verrou de facturation ne correspond pas à cette demande." }, 409);
+      }
       if (!["pending_manual_verification", "awaiting_provider_confirmation"].includes(current.status)) {
         return json({ error: "Cette demande a déjà été traitée." }, 409);
       }
@@ -99,9 +106,10 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
 
       if (decision === "confirm_manual") {
         const merchantUid = current.merchantUid;
-        if (!safeId(merchantUid) || current.amount !== 75000 || current.currency !== "GNF" ||
+        const expectedAmount = current.currency === "XOF" ? 5000 : current.currency === "GNF" ? 75000 : null;
+        if (!safeId(merchantUid) || expectedAmount === null || current.amount !== expectedAmount ||
             !["Orange Money", "MTN MoMo"].includes(current.method)) {
-          return json({ error: "Seuls les paiements Orange Money ou MTN MoMo de 75 000 GNF peuvent être activés." }, 409);
+          return json({ error: "La devise ou le montant de cette demande ne correspond pas au tarif COMPTIVA." }, 409);
         }
         const directoryDocument = await getDocument(env, "merchantDirectory/" + merchantUid, transaction);
         const directory = fields(directoryDocument);
@@ -115,8 +123,12 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         }
         const currentTime = now();
         if (!Number.isFinite(currentTime)) return json({ error: "Horloge serveur indisponible." }, 500);
-        const existingPaidUntil = subscription && Number.isFinite(subscription.paidUntil) ? subscription.paidUntil : 0;
-        const paidUntil = Math.max(currentTime, existingPaidUntil) + 30 * DAY_MS;
+        const existingPaidUntilValue = subscription && subscription.paidUntil;
+        const existingPaidUntil = typeof existingPaidUntilValue === "number"
+          ? existingPaidUntilValue
+          : typeof existingPaidUntilValue === "string" ? Date.parse(existingPaidUntilValue) : 0;
+        const safeExistingPaidUntil = Number.isFinite(existingPaidUntil) ? existingPaidUntil : 0;
+        const paidUntil = Math.max(currentTime, safeExistingPaidUntil) + 30 * DAY_MS;
         const subscriptionFields = {
           uid: stringValue(merchantUid),
           status: stringValue("paid"),
@@ -126,6 +138,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
           lastPaymentReference: stringValue(current.reference || ""),
           lastPaymentAmount: integerValue(current.amount),
           lastPaymentCurrency: stringValue(current.currency),
+          billingCurrency: stringValue(current.currency),
           lastPaymentConfirmedBy: stringValue(principal.uid)
         };
         if (subscriptionDocument) {
@@ -180,6 +193,14 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
         updateMask: requestMask,
         transforms: requestTransforms
       });
+      if (decision === "confirm_manual" || decision === "reject") {
+        if (billingLockDocument) writes.push({ type: "delete", path: billingLockPath });
+      } else if (billingLockDocument) {
+        writes.push({ type: "update", path: billingLockPath,
+          fields: { status: stringValue("awaiting_provider_confirmation") },
+          updateMask: ["status"],
+          transforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }] });
+      }
       writes.push({
         type: "create",
         path: "creatorAuditLog/" + auditId,
@@ -200,7 +221,7 @@ export function createComptivaPaymentReviewHandler(dependencies = {}) {
       const merchantUidForNotice = current.merchantUid;
       if (safeId(merchantUidForNotice)) {
         const notice = decision === "confirm_manual"
-          ? { event: "payment_verified", title: "Paiement vérifié", message: "Votre paiement a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours." }
+          ? { event: "payment_verified", title: "Paiement vérifié", message: "Votre paiement de " + current.amount.toLocaleString("fr-FR") + " " + (current.currency === "XOF" ? "FCFA" : "GNF") + " a été vérifié manuellement. Votre abonnement COMPTIVA est activé pour 30 jours." }
           : decision === "reject"
             ? { event: "payment_rejected", title: "Demande de paiement refusée", message: "Votre demande de paiement a été refusée après vérification. Consultez le motif dans votre espace COMPTIVA." }
             : { event: "payment_review_pending", title: "Vérification complémentaire", message: "Votre demande nécessite une vérification complémentaire. Votre abonnement n’est pas activé pour le moment." };

@@ -10,7 +10,8 @@ service cloud.firestore {
     function isCreator() {
       return signedIn()
         && (request.auth.uid == "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2"
-          || (request.auth.token.email_verified == true
+          || (('email_verified' in request.auth.token)
+            && request.auth.token.email_verified == true
             && request.auth.token.email == "mamadoumalald214@gmail.com"));
     }
 
@@ -35,6 +36,15 @@ service cloud.firestore {
           && request.time < sub.data.paidUntil
         )
       );
+    }
+
+    // Une migration historique terminée ferme uniquement l'ancien document global.
+    // Le marqueur est écrit par la callable Admin SDK à la fin de la migration atomique.
+    function legacyMainMigrationCompleted(userId) {
+      let subscriptionPath = /databases/$(database)/documents/merchantSubscriptions/$(userId);
+      return exists(subscriptionPath)
+        && get(subscriptionPath).data.keys().hasAny(['legacyMigrationStatus'])
+        && get(subscriptionPath).data.legacyMigrationStatus == 'completed';
     }
 
     // Organisation multi-magasins : adhésion vérifiée depuis Firestore.
@@ -219,13 +229,16 @@ service cloud.firestore {
           allow read: if isOrganizationOwner(orgId);
           allow write: if canManageOrganization(orgId);
         }
+        // Les écritures d'achats et de dépenses passent par des opérations serveur
+        // transactionnelles. Le SDK navigateur ne peut ni créer, ni modifier, ni effacer
+        // directement le registre financier. Les Cloud Functions Admin SDK restent autorisées.
         match /purchases/{purchaseId} {
           allow read: if isOrganizationOwner(orgId);
-          allow write: if canManageOrganization(orgId);
+          allow write: if false;
         }
         match /expenses/{expenseId} {
           allow read: if isOrganizationOwner(orgId);
-          allow write: if canManageOrganization(orgId);
+          allow write: if false;
         }
       }
     }
@@ -236,48 +249,29 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Données privées de chaque commerçant.
-    match /users/{userId}/{document=**} {
-      allow read: if signedIn()
-        && request.auth.uid == userId;
-
-      allow write: if signedIn()
-        && request.auth.uid == userId
+    // Données privées de chaque commerçant. Les chemins clients utilisés sont
+    // déclarés explicitement pour que le document legacy main puisse être isolé
+    // sans qu'une règle récursive plus large réautorise ses écritures.
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow write: if signedIn() && request.auth.uid == userId
         && (isCreator() || hasActiveSubscription(userId));
     }
+    match /users/{userId}/{collection}/{docId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow write: if signedIn()
+        && request.auth.uid == userId
+        && (isCreator() || hasActiveSubscription(userId))
+        && (collection != 'comptivaData' || docId != 'main'
+          || !legacyMainMigrationCompleted(userId));
+    }
 
-    // Annuaire des commerçants.
+    // Annuaire des commerçants : création et mise à jour exclusivement
+    // par le Worker/Admin SDK, dans la même transaction que l'essai initial.
+    // Le navigateur ne peut pas précréer le document et bloquer l'éligibilité.
     match /merchantDirectory/{merchantUid} {
       allow read, delete: if isCreator();
-
-      allow create: if signedIn()
-        && request.auth.uid == merchantUid
-        && request.resource.data.keys().hasOnly([
-          'uid', 'email', 'displayName',
-          'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.keys().hasAll([
-          'uid', 'email', 'displayName', 'updatedAt'
-        ])
-        && request.resource.data.uid == merchantUid
-        && request.resource.data.email is string
-        && request.resource.data.displayName is string
-        && request.resource.data.updatedAt == request.time
-        && (
-          !('createdAt' in request.resource.data)
-          || request.resource.data.createdAt == request.time
-        );
-
-      allow update: if signedIn()
-        && request.auth.uid == merchantUid
-        && request.resource.data.diff(resource.data)
-          .affectedKeys().hasOnly([
-            'email', 'displayName', 'updatedAt'
-          ])
-        && request.resource.data.uid == merchantUid
-        && request.resource.data.email is string
-        && request.resource.data.displayName is string
-        && request.resource.data.updatedAt == request.time;
+      allow create, update: if false;
     }
 
     // Demandes de paiement : lecture et écriture exclusivement via Cloud Functions.
@@ -304,7 +298,7 @@ service cloud.firestore {
       allow get: if signedIn()
         && (request.auth.uid == merchantUid || isCreator());
 
-      // Les essais sont créés exclusivement par la callable serveur startMerchantTrial.
+      // Les essais sont créés exclusivement par le service serveur sécurisé start-trial.
       // Aucun client ne choisit ses propres dates ni ne crée directement son abonnement.
       allow create: if false;
 

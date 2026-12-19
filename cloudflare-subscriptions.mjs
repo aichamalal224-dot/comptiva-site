@@ -10,7 +10,7 @@ import {
   rollbackFirestoreTransaction
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
-import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
+import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
 const CREATOR_UID = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const CREATOR_EMAIL = "mamadoumalald214@gmail.com";
@@ -51,22 +51,35 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
 
   async function startTrial(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
-    if (!isSupportedComptivaEnvironment(env)) {
-      return json({ error: "Service d'abonnement indisponible pour cet environnement." }, 503);
+    if (!isComptivaFirebaseEnvironment(env)) {
+      return json({ error: "Service d'abonnement TEST non configuré." }, 503);
     }
+    let body;
+    try {
+      const raw = await request.text();
+      if (raw.length > 2048) return json({ error: "Demande trop volumineuse." }, 413);
+      body = JSON.parse(raw);
+    } catch (_) { return json({ error: "Format de demande invalide." }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some(key => key !== "displayName")) {
+      return json({ error: "Informations d'inscription invalides." }, 400);
+    }
+    const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+    if (displayName.length > 80) return json({ error: "Nom du commerçant invalide." }, 400);
+
     let principal;
     try { principal = await authenticate(request, env.FIREBASE_PROJECT_ID); }
-    catch (_) { return json({ error: "Authentification requise." }, 401); }
+    catch (_) { return json({ error: "Compte commerçant non autorisé." }, 403); }
     if (!principal || !safeId(principal.uid) || !principal.claims ||
         principal.claims.sub !== principal.uid || isCreator(principal)) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
+    // A free trial is a merchant benefit: do not create the merchant directory
+    // or start the 14-day clock until Firebase confirms the email address.
+    if (principal.claims.email_verified !== true) {
+      return json({ error: "Vérifie ton adresse e-mail avant d’activer l’essai gratuit de 14 jours." }, 403);
+    }
     const uid = principal.uid;
-    const email = typeof principal.claims.email === "string"
-      ? principal.claims.email.trim().toLowerCase().slice(0, 254) : "";
-    const displayName = typeof principal.claims.name === "string" && principal.claims.name.trim()
-      ? principal.claims.name.trim().slice(0, 120)
-      : (email ? email.split("@")[0].slice(0, 120) : "Commerçant");
     let transaction = null, committed = false;
     try {
       transaction = await begin(env);
@@ -80,43 +93,48 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
       if (existingSubscription) {
         // Never restart, extend or replace an existing trial/subscription.
         return directory
-          ? json({ created: false, uid, status: existingSubscription.status || "existing" }, 200)
+          ? json({ ok: true, created: false, uid, status: existingSubscription.status || "existing" }, 200)
           : json({ error: "Dossier d'abonnement incohérent. Assistance COMPTIVA requise." }, 409);
       }
       // A pre-existing merchant directory without a subscription is not a new signup.
       // Refuse to grant a late trial to an old account.
-      if (directory) return json({ error: "Ce compte commerçant est déjà initialisé ; aucun nouvel essai ne peut être accordé." }, 409);
+      if (directory) {
+        return json({ error: "Ce compte commerçant est déjà initialisé ; aucun nouvel essai ne peut être accordé." }, 409);
+      }
       const start = now();
       if (!Number.isFinite(start)) return json({ error: "Horloge serveur indisponible." }, 500);
       const trialEnd = start + TRIAL_MS;
-      const writes = [];
-      if (!directory) writes.push({
-        type: "create",
-        path: "merchantDirectory/" + uid,
-        fields: { uid: s(uid), email: s(email), displayName: s(displayName) },
-        transforms: [
-          { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
-          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
-        ]
-      });
-      writes.push({
-        type: "create",
-        path: "merchantSubscriptions/" + uid,
-        fields: {
-          uid: s(uid),
-          status: s("trial"),
-          trialStart: ts(start),
-          trialEnd: ts(trialEnd)
+      const email = typeof principal.claims.email === "string"
+        ? principal.claims.email.trim().toLowerCase().slice(0, 254) : "";
+      const name = displayName ||
+        (typeof principal.claims.name === "string" ? principal.claims.name.trim().slice(0, 80) : "") ||
+        (email ? email.split("@")[0].slice(0, 80) : "Commerçant");
+      await commit(env, transaction, [
+        {
+          type: "create",
+          path: "merchantDirectory/" + uid,
+          fields: { uid: s(uid), email: s(email), displayName: s(name) },
+          transforms: [
+            { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+            { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+          ]
         },
-        transforms: [
-          { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
-          { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
-        ]
-      });
-      await commit(env, transaction, writes);
+        {
+          type: "create",
+          path: "merchantSubscriptions/" + uid,
+          fields: {
+            uid: s(uid), status: s("trial"),
+            trialStart: ts(start), trialEnd: ts(trialEnd)
+          },
+          transforms: [
+            { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
+            { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+          ]
+        }
+      ]);
       committed = true;
       return json({
-        created: true, uid, status: "trial",
+        ok: true, created: true, uid, status: "trial",
         trialStart: new Date(start).toISOString(),
         trialEnd: new Date(trialEnd).toISOString()
       }, 201);
@@ -131,8 +149,8 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
 
   async function setMultiStoreEntitlement(request, env) {
     if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
-    if (!isSupportedComptivaEnvironment(env)) {
-      return json({ error: "Service d'abonnement indisponible pour cet environnement." }, 503);
+    if (!isComptivaFirebaseEnvironment(env)) {
+      return json({ error: "Service d'abonnement TEST non configuré." }, 503);
     }
     let body;
     try {
