@@ -91,13 +91,23 @@ test("shared debt repayments append an inflow ledger event and verify it on retr
 test("owner cancellation UI loads eligible sales and invokes the server callable", () => {
   assert.match(htmlSource, /id="multiStoreOwnerCancellableSale"/);
   assert.match(appSource, /callComptivaStoreQueryOperation\(organization\.id,storeId,'cancellable-credit-sales'\)/);
-  assert.match(appSource, /callComptivaTaskFunction\('cancelUnpaidStoreCreditSale'/);
+  assert.match(appSource, /callComptivaStoreWriteOperation\(organization\.id,storeId,'credit-sale-cancel'/);
   assert.match(appSource, /pendingOperation\('multiStoreOwnerCancelSaleButton'/);
 });
 
-test("owner expense form uses the server callable and not the local database", () => {
+test("owner expense form uses the transactional Worker route and not the local database", () => {
   assert.match(htmlSource, /id="multiStoreOwnerExpenseCard"/);
   assert.match(htmlSource, /function openForm\(kind,extra=\{\}\)\{if\(kind==='expense'&&window\.comptivaOwnerStoreMode\)/);
-  assert.match(appSource, /callComptivaTaskFunction\('recordStoreExpense'/);
+  assert.match(appSource, /callComptivaStoreWriteOperation\(organization\.id,storeId,'expense-record'/);
   assert.match(appSource, /pendingOperation\('multiStoreOwnerExpenseButton'/);
+});
+
+
+test("supplier return UI uses the transactional Worker route", () => {
+  assert.match(appSource, /callComptivaStoreWriteOperation\(organization\.id,storeId,'supplier-return'/);
+  assert.doesNotMatch(appSource, /callComptivaTaskFunction\('recordSupplierReturn'/);
+});
+
+test("customer return UI preserves Orange Money as a supported refund method", () => {
+  assert.match(appSource, /\['Espèces','Orange Money','Mobile Money','Avoir client'\]\.includes\(method\)/);
 });

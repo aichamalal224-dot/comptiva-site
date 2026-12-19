@@ -159,6 +159,22 @@
     if(!response.ok)throw new Error(result.error||('Opération refusée (HTTP '+response.status+').'));
     return result;
   }
+  async function callComptivaStoreWriteOperation(orgId,storeId,operation,data){
+    if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||
+       !['expense-record','credit-sale-cancel','supplier-return'].includes(operation))throw new Error('Opération financière invalide.');
+    const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
+      ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
+    if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
+    const token=await krediUser.getIdToken();
+    const response=await fetch(api+'/api/stores/'+encodeURIComponent(orgId)+'/'+encodeURIComponent(storeId)+'/'+operation,{
+      method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||('Opération refusée (HTTP '+response.status+').'));
+    return result.data||{};
+  }
   async function callComptivaStoreReadOperation(orgId,storeId,operation){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||operation!=='sale-catalog')
@@ -562,9 +578,8 @@
     statusNode.textContent='Vérification de la pièce d’achat, du stock et du remboursement côté serveur…';
     let success=false;
     try{
-      const result=await callComptivaTaskFunction('recordSupplierReturn',{
-        orgId:organization.id,storeId,purchaseId,returnId:'supplier_return_'+pending.id,
-        idempotencyKey:pending.id,quantity,method,reason
+      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'supplier-return',{
+        purchaseId,returnId:'supplier_return_'+pending.id,idempotencyKey:pending.id,quantity,method,reason
       });
       statusNode.textContent=result.alreadyApplied?'Retour fournisseur déjà confirmé ; aucun second mouvement créé.':
         'Retour fournisseur enregistré côté serveur : '+result.refundAmount+' '+result.currency+' · '+method+'.';
@@ -641,7 +656,7 @@
     const remaining=Number(selected?.dataset.remaining);
     if(!storeId||!saleId||!Number.isFinite(quantity)||quantity<=0||
        Math.round(quantity*100)!==quantity*100||!Number.isFinite(remaining)||quantity>remaining||
-       !['Espèces','Mobile Money','Avoir client'].includes(method)||reason.length<3||reason.length>500){
+       !['Espèces','Orange Money','Mobile Money','Avoir client'].includes(method)||reason.length<3||reason.length>500){
       if(statusNode)statusNode.textContent='Vérifiez la vente, la quantité restante, le mode de remboursement et le motif.';
       return;
     }
@@ -943,7 +958,7 @@
     statusNode.textContent='Validation serveur et écriture transactionnelle du registre financier…';
     let success=false;
     try{
-      const result=await callComptivaTaskFunction('recordStoreExpense',{
+      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'expense-record',{
         orgId:organization.id,storeId,expenseId:'expense_'+pending.id,idempotencyKey:pending.id,
         category,description,amount,currency,date,method,note
       });
@@ -989,7 +1004,7 @@
     button.disabled=true;statusNode.textContent='Vérification de la dette, des remboursements et du stock côté serveur…';
     let success=false;
     try{
-      const result=await callComptivaTaskFunction('cancelUnpaidStoreCreditSale',{
+      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'credit-sale-cancel',{
         orgId:organization.id,storeId,saleId,idempotencyKey:pending.id
       });
       statusNode.textContent=result.alreadyApplied?'Cette annulation avait déjà été appliquée. Aucun second mouvement créé.':'Vente annulée côté serveur ; dette clôturée et stock restauré une seule fois.';
