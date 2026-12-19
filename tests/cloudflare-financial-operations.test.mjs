@@ -171,7 +171,7 @@ test("customer return Worker operation refuses sellers and inconsistent debt", a
       organizationId:"org1",storeId:"store1",productId:"product1",quantity:0
     })],
     ["organizations/org1/stores/store1/debts/debt_sale1",doc({
-      organizationId:"org1",storeId:"store1",saleId:"sale1",clientId:"client1",amount:4000,paidAmount:0,remaining:4000
+      organizationId:"org1",storeId:"store1",saleId:"sale1",clientId:"client1",amount:3000,paidAmount:0,remaining:3000
     })]
   ]);
   const ops=createComptivaFinancialOperations({
