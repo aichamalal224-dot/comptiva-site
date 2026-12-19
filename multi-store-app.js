@@ -612,7 +612,7 @@
     let success=false;
     try{
       const result=await callComptivaStoreWriteOperation(organization.id,storeId,'customer-credit-apply',{
-        orgId:organization.id,storeId,debtId,creditId,paymentId:pending.id,
+        debtId,creditId,paymentId:pending.id,
         idempotencyKey:pending.id+'_key',amount
       });
       statusNode.textContent='Avoir appliqué au registre : '+result.amount+' · aucune entrée de caisse créée.';
@@ -668,7 +668,7 @@
     let success=false;
     try{
       const result=await callComptivaStoreWriteOperation(organization.id,storeId,'customer-return',{
-        orgId:organization.id,storeId,saleId,returnId:'customer_return_'+pending.id,
+        saleId,returnId:'customer_return_'+pending.id,
         idempotencyKey:pending.id,quantity,method,reason
       });
       statusNode.textContent=result.alreadyApplied?'Retour client déjà confirmé ; aucun second mouvement créé.':
