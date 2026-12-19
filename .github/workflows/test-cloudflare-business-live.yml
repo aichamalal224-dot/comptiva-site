@@ -2,6 +2,15 @@ name: COMPTIVA live business integration TEST
 
 on:
   workflow_dispatch:
+    inputs:
+      test_branch:
+        description: "Branche COMPTIVA à certifier sur le Worker TEST"
+        required: true
+        type: choice
+        default: feat/server-authoritative-debt-payments-test
+        options:
+          - feat/server-authoritative-debt-payments-test
+          - test/cloudflare-firebase-foundation
   pull_request:
     branches:
       - main
@@ -20,11 +29,13 @@ permissions:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/cloudflare-firebase-foundation') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/feat/server-authoritative-debt-payments-test')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout TEST branch
+      - name: Checkout selected TEST branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.test_branch || github.ref }}
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -61,10 +72,4 @@ jobs:
           COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
         run: node test-cloudflare-business-live.integration.mjs
 
-# Re-run after fixing public TEST Firebase API key extraction in the live integration harness.
-
-# Re-run with disposable Firebase Auth REST identities; no Auth Admin permission is required.
-
-# Re-run after normalizing line breaks in the integration test harness.
-
-# Re-run with bounded HTTP requests and visible per-operation progress.
+# Manual runs from main can certify a selected feature branch without accidentally testing main.
