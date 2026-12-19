@@ -5,7 +5,7 @@
  */
 import {
   beginFirestoreTransaction, getFirestoreDocumentInTransaction,
-  commitFirestoreTransaction, rollbackFirestoreTransaction
+  commitFirestoreTransaction, rollbackFirestoreTransaction, firestoreCollectionQuery
 } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
 import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
@@ -134,6 +134,117 @@ export function createComptivaFinancialOperations(deps = {}) {
           ]);
           committed = true;
           return { ok: true, expenseId: body.expenseId, alreadyApplied: false };
+        } finally {
+          if (transaction && !committed) { try { await rollback(env, transaction); } catch (_) {} }
+        }
+      }
+    })
+,
+
+    "credit-sale-cancel": Object.freeze({
+      action: "sales:cancel",
+      execute: async ({ request, env, orgId, storeId, access }) => {
+        if (!isTest(env)) throw error("Opération financière indisponible hors TEST.", "permission-denied");
+        if (!access || access.role !== "owner" || access.orgId !== orgId ||
+            access.storeId !== storeId || typeof access.uid !== "string") {
+          throw error("Seul le patron peut annuler une vente à crédit.", "permission-denied");
+        }
+        const body = await bodyOf(request);
+        if (!body || typeof body !== "object" || Array.isArray(body) ||
+            Object.keys(body).some(k => !["saleId", "idempotencyKey"].includes(k)) ||
+            !SAFE_ID.test(body.saleId || "") || !SAFE_ID.test(body.idempotencyKey || "")) {
+          throw error("Référence d’annulation invalide.", "invalid-argument");
+        }
+        const root = "organizations/" + orgId;
+        const storePath = root + "/stores/" + storeId;
+        let transaction = null, committed = false;
+        try {
+          transaction = await begin(env);
+          const salePath = storePath + "/sales/" + body.saleId;
+          const saleDoc = await get(env, salePath, transaction);
+          if (!saleDoc || !saleDoc.fields) throw error("Vente introuvable.", "not-found");
+          const sale = decodeFields(saleDoc.fields);
+          if (!SAFE_ID.test(sale.debtId || "") || !SAFE_ID.test(sale.productId || "") ||
+              sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== body.saleId ||
+              sale.saleType !== "credit" || sale.paidAmount !== 0 || sale.cancelledAt ||
+              !SAFE_ID.test(sale.clientId || "") || !Number.isSafeInteger(sale.total) || sale.total <= 0 ||
+              sale.creditAmount !== sale.total || typeof sale.quantity !== "number" ||
+              !Number.isFinite(sale.quantity) || sale.quantity <= 0 ||
+              !Number.isSafeInteger(Math.round(sale.quantity * 100)) ||
+              Math.abs(sale.quantity * 100 - Math.round(sale.quantity * 100)) > 1e-8) {
+            throw error("Seule une vente à crédit entièrement impayée et non annulée peut être annulée.");
+          }
+          const debtPath = storePath + "/debts/" + sale.debtId;
+          const productPath = storePath + "/products/" + sale.productId;
+          const idemPath = root + "/saleCancellationIdempotency/" + body.idempotencyKey;
+          const movementPath = root + "/stockMovements/sale_cancel_" + body.saleId;
+          const ledgerPath = root + "/financialLedger/sale_cancellation_" + body.saleId;
+          const paymentsPath = storePath + "/payments";
+          const [debtDoc, productDoc, idemDoc, movementDoc, ledgerDoc, payments] = await Promise.all([
+            get(env, debtPath, transaction), get(env, productPath, transaction),
+            get(env, idemPath, transaction), get(env, movementPath, transaction),
+            get(env, ledgerPath, transaction),
+            firestoreCollectionQuery(env, paymentsPath, { where: {
+              fieldPath: "debtId", op: "EQUAL", value: { stringValue: sale.debtId }
+            }, limit: 100, transaction })
+          ]);
+          if (payments.length >= 100) throw error("Historique des paiements trop volumineux : vérification paginée nécessaire.", "resource-exhausted");
+          const debt = debtDoc && debtDoc.fields ? decodeFields(debtDoc.fields) : {};
+          const product = productDoc && productDoc.fields ? decodeFields(productDoc.fields) : {};
+          const idem = idemDoc && idemDoc.fields ? decodeFields(idemDoc.fields) : {};
+          const movement = movementDoc && movementDoc.fields ? decodeFields(movementDoc.fields) : {};
+          const ledger = ledgerDoc && ledgerDoc.fields ? decodeFields(ledgerDoc.fields) : {};
+          const signature = JSON.stringify({ orgId, storeId, saleId: body.saleId });
+          if (idemDoc || movementDoc || ledgerDoc) {
+            const matches = idem.signature === signature && sale.cancelledAt &&
+              debt.status === "cancelled" && debt.cancellationId === "sale_cancel_" + body.saleId &&
+              sale.cancellationId === "sale_cancel_" + body.saleId &&
+              movement.movementType === "sale_cancellation" && movement.operationId === body.saleId &&
+              movement.quantityDelta === sale.quantity &&
+              ledger.operationType === "sale_cancellation" && ledger.operationId === body.saleId &&
+              ledger.direction === "reversal" && ledger.amount === sale.creditAmount;
+            if (matches && debtDoc && productDoc && movementDoc && ledgerDoc) {
+              return { ok: true, saleId: body.saleId, alreadyApplied: true };
+            }
+            throw error("Annulation déjà référencée mais historique financier ou stock incohérent.", "data-loss");
+          }
+          if (!debtDoc || !productDoc) throw error("Dette ou produit lié introuvable.", "failed-precondition");
+          if (debt.organizationId !== orgId || debt.storeId !== storeId || debt.saleId !== body.saleId ||
+              debt.amount !== sale.creditAmount || debt.clientId !== sale.clientId || debt.paidAmount !== 0 ||
+              debt.remaining !== debt.amount || debt.status !== "unpaid" ||
+              product.organizationId !== orgId || product.storeId !== storeId ||
+              (product.productId && product.productId !== sale.productId) ||
+              typeof product.quantity !== "number" || !Number.isFinite(product.quantity) || product.quantity < 0 ||
+              !Number.isSafeInteger(Math.round(product.quantity * 100)) ||
+              Math.abs(product.quantity * 100 - Math.round(product.quantity * 100)) > 1e-8) {
+            throw error("Dette ou stock incohérent : annulation refusée.");
+          }
+          if (payments.length) throw error("Des remboursements existent pour cette dette : annulation refusée.");
+          const restoredUnits = Math.round(product.quantity * 100) + Math.round(sale.quantity * 100);
+          if (!Number.isSafeInteger(restoredUnits)) throw error("Le stock restauré dépasserait la limite représentable.");
+          await commit(env, transaction, [
+            { type: "update", path: productPath, fields: fields({ quantity: restoredUnits / 100 }),
+              updateMask: ["quantity"], transforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }] },
+            { type: "update", path: debtPath, fields: fields({ status: "cancelled", remaining: 0,
+              cancellationId: "sale_cancel_" + body.saleId }),
+              updateMask: ["status", "remaining", "cancellationId"],
+              transforms: [{ fieldPath: "cancelledAt", setToServerValue: "REQUEST_TIME" }, { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }] },
+            { type: "update", path: salePath, fields: fields({ cancellationId: "sale_cancel_" + body.saleId,
+              cancellationReason: "unpaid_credit_sale" }), updateMask: ["cancellationId", "cancellationReason"],
+              transforms: [{ fieldPath: "cancelledAt", setToServerValue: "REQUEST_TIME" }, { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }] },
+            { type: "create", path: movementPath, fields: fields({ id: "sale_cancel_" + body.saleId,
+              organizationId: orgId, storeId, productId: sale.productId, movementType: "sale_cancellation",
+              operationId: body.saleId, quantityDelta: sale.quantity, idempotencyKey: "sale_cancel_" + body.idempotencyKey,
+              createdBy: access.uid }), transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] },
+            { type: "create", path: ledgerPath, fields: fields({ id: "sale_cancellation_" + body.saleId,
+              organizationId: orgId, storeId, operationType: "sale_cancellation", operationId: body.saleId,
+              direction: "reversal", amount: sale.creditAmount, currency: sale.currency || null,
+              createdBy: access.uid }), transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] },
+            { type: "create", path: idemPath, fields: fields({ saleId: body.saleId, signature, createdBy: access.uid }),
+              transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }] }
+          ]);
+          committed = true;
+          return { ok: true, saleId: body.saleId, stockRestored: sale.quantity, alreadyApplied: false };
         } finally {
           if (transaction && !committed) { try { await rollback(env, transaction); } catch (_) {} }
         }
