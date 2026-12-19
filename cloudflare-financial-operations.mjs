@@ -397,7 +397,7 @@ export function createComptivaFinancialOperations(deps = {}) {
           const debtPath = debtId ? store + "/debts/" + debtId : null;
           const history = await query(env, store + "/customerReturns", {where:{fieldPath:"saleId",op:"EQUAL",value:{stringValue:body.saleId}},limit:100,transaction});
           if (history.length >= 100) throw error("Historique des retours trop volumineux : vérification paginée nécessaire.","resource-exhausted");
-          const paymentHistory = debtId ? await query(env, store + "/payments", {
+          const paymentHistory = debtId ? await query(env, root + "/payments", {
             where:[{fieldPath:"organizationId",op:"EQUAL",value:{stringValue:orgId}},{fieldPath:"debtId",op:"EQUAL",value:{stringValue:debtId}}],
             limit:100,transaction,allDescendants:true
           }) : [];
