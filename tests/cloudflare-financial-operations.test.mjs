@@ -161,10 +161,10 @@ test("customer return Worker operation restores stock and writes return, movemen
   assert.equal(rollback,0);
 });
 
-test("customer return Worker operation refuses sellers and returns beyond the paid amount", async () => {
+test("customer return Worker operation refuses sellers and inconsistent debt", async () => {
   const docs=new Map([
     ["organizations/org1/stores/store1/sales/sale1",doc({
-      id:"sale1",organizationId:"org1",storeId:"store1",productId:"product1",quantity:1,
+      id:"sale1",organizationId:"org1",storeId:"store1",productId:"product1",clientId:"client1",quantity:1,
       unitPrice:5000,total:5000,paidAmount:1000,creditAmount:4000,currency:"GNF"
     })],
     ["organizations/org1/stores/store1/products/product1",doc({
@@ -184,7 +184,7 @@ test("customer return Worker operation refuses sellers and returns beyond the pa
     saleId:"sale1",returnId:"return1",idempotencyKey:"idem1",quantity:1,method:"Espèces",reason:"Produit défectueux"
   })});
   await assert.rejects(ops["customer-return"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access:{...access,role:"seller"}}),/patron/i);
-  await assert.rejects(ops["customer-return"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access}),/encaissées/i);
+  await assert.rejects(ops["customer-return"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access}),/dette liée à la vente incohérente/i);
 });
 
 test("customer credit application Worker operation atomically consumes credit and updates debt without cash inflow", async () => {
@@ -240,4 +240,44 @@ test("customer credit application Worker operation refuses seller role and insuf
   })});
   await assert.rejects(ops["customer-credit-apply"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access:{...access,role:"seller"}}),/patron/i);
   await assert.rejects(ops["customer-credit-apply"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access}),/solde disponible/i);
+});
+
+
+test("customer return Worker operation reduces debt before refund and validates payments from another store", async () => {
+  const docs=new Map([
+    ["organizations/org1/stores/store1/sales/sale1",doc({
+      id:"sale1",organizationId:"org1",storeId:"store1",productId:"product1",clientId:"client1",quantity:2,
+      unitPrice:5000,total:10000,paidAmount:4000,creditAmount:6000,currency:"GNF",
+      returnedQuantity:0,refundedPaidAmount:0,returnedGrossAmount:0,debtReducedAmount:0
+    })],
+    ["organizations/org1/stores/store1/products/product1",doc({
+      organizationId:"org1",storeId:"store1",productId:"product1",quantity:3
+    })],
+    ["organizations/org1/stores/store1/debts/debt_sale1",doc({
+      organizationId:"org1",storeId:"store1",saleId:"sale1",clientId:"client1",amount:6000,paidAmount:2000,remaining:4000,status:"partially_paid"
+    })]
+  ]);
+  const payment={name:"projects/comptiva-test/databases/(default)/documents/organizations/org1/stores/store2/payments/payment2",fields:doc({
+    organizationId:"org1",storeId:"store2",debtStoreId:"store1",debtId:"debt_sale1",clientId:"client1",
+    id:"payment2",idempotencyKey:"payment-idem",amount:2000,createdBy:"owner1",status:"posted"
+  }).fields};
+  let writes=null,querySeen=null;
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,begin:async()=>"tx",
+    getInTransaction:async(_e,path)=>docs.get(path)||null,
+    query:async(_e,path,options)=>{if(path==="organizations/org1/payments"){querySeen=options;return [payment];}return [];},
+    commit:async(_e,_tx,items)=>{writes=items;},rollback:async()=>{}
+  });
+  const access={role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"};
+  const request=new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    saleId:"sale1",returnId:"return2",idempotencyKey:"idem2",quantity:1,method:"Espèces",reason:"Produit défectueux"
+  })});
+  const result=await ops["customer-return"].execute({request,env:{},orgId:"org1",storeId:"store1",access});
+  assert.equal(result.grossReturnAmount,5000);
+  assert.equal(result.debtReductionAmount,4000);
+  assert.equal(result.refundAmount,1000);
+  assert.equal(querySeen.allDescendants,true);
+  assert.equal(querySeen.transaction,"tx");
+  assert.equal(writes.find(w=>w.path.endsWith("/debts/debt_sale1")).fields.amount.integerValue,"2000");
+  assert.equal(writes.find(w=>w.path.endsWith("/financialLedger/customer_return_return2")).fields.refundAmount.integerValue,"1000");
 });
