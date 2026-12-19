@@ -184,7 +184,7 @@ test("customer return Worker operation refuses sellers and inconsistent debt", a
     saleId:"sale1",returnId:"return1",idempotencyKey:"idem1",quantity:1,method:"Espèces",reason:"Produit défectueux"
   })});
   await assert.rejects(ops["customer-return"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access:{...access,role:"seller"}}),/patron/i);
-  await assert.rejects(ops["customer-return"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access}),/dette liée à la vente incohérente/i);
+  await assert.rejects(ops["customer-return"].execute({request:make(),env:{},orgId:"org1",storeId:"store1",access}),/solde de la dette ne correspond pas/i);
 });
 
 test("customer credit application Worker operation atomically consumes credit and updates debt without cash inflow", async () => {
