@@ -122,7 +122,27 @@ jobs:
           test -n "$WORKER_URL"
           curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
-          node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length!==38 || !r.enabledOperations.includes("manual-subscription-activation") || !r.enabledOperations.includes("creator-audit-log") || !r.enabledOperations.includes("store-currency-config") || !r.enabledOperations.includes("product-prices-update")) process.exit(1); console.log("Worker TEST OK —",r.enabledOperations.length,"points d’accès déclarés, activation manuelle, lecture audit Créateur et configuration GNF/XOF et gestion des prix produits incluses.");'
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const health = JSON.parse(readFileSync("/tmp/comptiva-worker-health.json", "utf8"));
+          const expected = ["sale-catalog","open-debts","incoming-transfers","transfer-products","seller-presence","payment-request","payment-config","payment-review","manual-subscription-activation","start-trial","multi-store-entitlement","payment-requests-list","support-send","support-tickets","support-conversation","seller-patron-tasks","create-patron-task","create-supplier-order","transition-supplier-order","receive-supplier-order","create-stock-transfer","dispatch-stock-transfer","receive-stock-transfer","record-sale","product-prices-update","store-currency-config","transition-patron-task","patron-dashboard","create-organization-store","record-shared-debt-payment","process-subscription-reminders","notifications-mark-read","preview-legacy-migration","migrate-legacy-data","creator-audit-log","supplier-returnable-purchases","customer-returnable-sales","cancellable-credit-sales","expense-record","credit-sale-cancel","supplier-return","customer-return","customer-credit-apply"];
+          const actual = Array.isArray(health.enabledOperations) ? health.enabledOperations : [];
+          const same = actual.length === expected.length &&
+            new Set(actual).size === actual.length &&
+            expected.every(operation => actual.includes(operation));
+          if (health.ok !== true || health.environment !== "test" || !same) {
+            console.error("Worker TEST health contract mismatch", {
+              ok: health.ok,
+              environment: health.environment,
+              expectedCount: expected.length,
+              actualCount: actual.length,
+              missing: expected.filter(operation => !actual.includes(operation)),
+              unexpected: actual.filter(operation => !expected.includes(operation))
+            });
+            process.exit(1);
+          }
+          console.log("Worker TEST OK —", actual.length, "opérations exactes, uniques et vérifiées.");
+          NODE
 
 # Re-deploy the isolated TEST Worker after route and transaction coverage updates.
 
