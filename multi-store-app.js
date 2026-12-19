@@ -162,7 +162,7 @@
   async function callComptivaStoreWriteOperation(orgId,storeId,operation,data){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||
-       !['expense-record','credit-sale-cancel'].includes(operation))throw new Error('Opération financière invalide.');
+       !['expense-record','credit-sale-cancel','supplier-return'].includes(operation))throw new Error('Opération financière invalide.');
     const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
       ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
     if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
@@ -578,9 +578,8 @@
     statusNode.textContent='Vérification de la pièce d’achat, du stock et du remboursement côté serveur…';
     let success=false;
     try{
-      const result=await callComptivaTaskFunction('recordSupplierReturn',{
-        orgId:organization.id,storeId,purchaseId,returnId:'supplier_return_'+pending.id,
-        idempotencyKey:pending.id,quantity,method,reason
+      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'supplier-return',{
+        purchaseId,returnId:'supplier_return_'+pending.id,idempotencyKey:pending.id,quantity,method,reason
       });
       statusNode.textContent=result.alreadyApplied?'Retour fournisseur déjà confirmé ; aucun second mouvement créé.':
         'Retour fournisseur enregistré côté serveur : '+result.refundAmount+' '+result.currency+' · '+method+'.';
