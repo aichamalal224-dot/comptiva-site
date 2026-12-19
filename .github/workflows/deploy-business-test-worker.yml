@@ -7,6 +7,7 @@ on:
       - fix/creator-notification-identity-test
       - feat/financial-ledger-offline-outbox
       - feat/server-authoritative-sales-test
+      - feat/server-authoritative-debt-payments-test
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -20,7 +21,7 @@ permissions:
 
 jobs:
   deploy-test:
-    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/financial-ledger-offline-outbox","refs/heads/feat/server-authoritative-sales-test"]'), github.ref)
+    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/financial-ledger-offline-outbox","refs/heads/feat/server-authoritative-sales-test","refs/heads/feat/server-authoritative-debt-payments-test"]'), github.ref)
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
@@ -126,7 +127,7 @@ jobs:
             -H "Origin: $COMPTIVA_ALLOWED_ORIGIN" "$WORKER_URL/health" -o /tmp/comptiva-worker-health.json
           node -e 'const r=JSON.parse(require("node:fs").readFileSync("/tmp/comptiva-worker-health.json","utf8")); if(r.ok!==true || r.environment!=="test" || !Array.isArray(r.enabledOperations) || r.enabledOperations.length<32 || r.enabledOperations.length>50 || new Set(r.enabledOperations).size!==r.enabledOperations.length || !r.enabledOperations.includes("process-subscription-reminders") || !r.enabledOperations.includes("financial-ledger-entry")) { console.error("Worker TEST health invalid", {ok:r.ok,environment:r.environment,count:r.enabledOperations?.length,error:r.error||null}); process.exit(1); } console.log("Worker TEST OK —",r.enabledOperations.length,"opérations uniques, registre financier sécurisé et rappels planifiés disponibles.");'
 
-# Re-deploy the isolated TEST Worker after route and transaction coverage updates.
+# Re-deploy the isolated TEST Worker after route, transaction, and debt-history fixes.
 
 
   live-integration:

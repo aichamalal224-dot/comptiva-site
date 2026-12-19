@@ -206,3 +206,42 @@ test("refuse une vente qui dépasse le stock ou présente un total incohérent",
  const invalid={...record,id:"sale-invalid-2",total:6999};
  assert.equal((await harness().handler(req({operationId:invalid.id,type:"sale",record:invalid}),env)).status,400);
 });
+
+
+test("enregistre un paiement partiel de dette atomiquement et calcule le solde restant",async()=>{
+ const db=baseDb();db.clients.push({id:"client-1",name:"Client"});
+ db.debts.push({id:"debt-1",clientId:"client-1",amount:3000,date:"2026-12-17"});
+ const record={id:"payment-1",debtId:"debt-1",amount:1000,date:"2026-12-17",method:"Espèces"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"debtPayment",record}),env);
+ assert.equal(response.status,201);
+ assert.deepEqual(await response.json(),{ok:true,operationId:"payment-1",alreadyApplied:false,appliedAmount:1000,surplus:0,remainingAfter:2000});
+ assert.equal(h.writes.length,2);
+ assert.equal(h.writes[1].path,"merchantFinancialOperations/merchant-1/entries/payment-1");
+});
+
+test("convertit uniquement le trop-perçu en avoir client sans surpayer la dette",async()=>{
+ const db=baseDb();db.clients.push({id:"client-1",name:"Client"});
+ db.debts.push({id:"debt-1",clientId:"client-1",amount:3000,date:"2026-12-17"});
+ const record={id:"payment-2",debtId:"debt-1",amount:3500,date:"2026-12-17",method:"Orange Money"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"debtPayment",record}),env);
+ assert.equal(response.status,201);
+ assert.deepEqual(await response.json(),{ok:true,operationId:"payment-2",alreadyApplied:false,appliedAmount:3000,surplus:500,remainingAfter:0});
+ assert.equal(h.writes.length,2);
+});
+
+test("applique un avoir uniquement au même client et dans la limite du crédit et de la dette",async()=>{
+ const db=baseDb();db.clients.push({id:"client-1",name:"Client"},{id:"client-2",name:"Autre"});
+ db.debts.push({id:"debt-1",clientId:"client-1",amount:3000,date:"2026-12-17"});
+ db.customerCredits=[{id:"credit-1",clientId:"client-1",type:"issued",amount:1500,date:"2026-12-17"}];
+ const record={id:"credit-apply-1",debtId:"debt-1",creditId:"credit-1",amount:1000,date:"2026-12-17"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"creditApply",record}),env);
+ assert.equal(response.status,201);
+ assert.deepEqual(await response.json(),{ok:true,operationId:"credit-apply-1",alreadyApplied:false,appliedAmount:1000,remainingAfter:2000,creditRemaining:500});
+ const wrong={...record,id:"credit-apply-2",creditId:"other-client-credit"};
+ assert.equal((await harness({main:mainSnapshot(db)}).handler(req({operationId:wrong.id,type:"creditApply",record:wrong}),env)).status,409);
+ const excessive={...record,id:"credit-apply-3",amount:2000};
+ assert.equal((await harness({main:mainSnapshot(db)}).handler(req({operationId:excessive.id,type:"creditApply",record:excessive}),env)).status,409);
+});
