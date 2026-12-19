@@ -162,7 +162,7 @@
   async function callComptivaStoreWriteOperation(orgId,storeId,operation,data){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||
-       !['expense-record'].includes(operation))throw new Error('Opération financière invalide.');
+       !['expense-record','credit-sale-cancel'].includes(operation))throw new Error('Opération financière invalide.');
     const api=window.COMPTIVA_ENV_CONFIG&&typeof window.COMPTIVA_ENV_CONFIG.businessApiUrl==='string'
       ?window.COMPTIVA_ENV_CONFIG.businessApiUrl.replace(/\/+$/,''):'';
     if(!/^https:\/\//.test(api))throw new Error('Service métier sécurisé TEST indisponible.');
@@ -1005,7 +1005,7 @@
     button.disabled=true;statusNode.textContent='Vérification de la dette, des remboursements et du stock côté serveur…';
     let success=false;
     try{
-      const result=await callComptivaTaskFunction('cancelUnpaidStoreCreditSale',{
+      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'credit-sale-cancel',{
         orgId:organization.id,storeId,saleId,idempotencyKey:pending.id
       });
       statusNode.textContent=result.alreadyApplied?'Cette annulation avait déjà été appliquée. Aucun second mouvement créé.':'Vente annulée côté serveur ; dette clôturée et stock restauré une seule fois.';
