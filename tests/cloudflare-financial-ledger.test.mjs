@@ -245,3 +245,40 @@ test("applique un avoir uniquement au même client et dans la limite du crédit 
  const excessive={...record,id:"credit-apply-3",amount:2000};
  assert.equal((await harness({main:mainSnapshot(db)}).handler(req({operationId:excessive.id,type:"creditApply",record:excessive}),env)).status,409);
 });
+
+
+test("refuse les identifiants de paiement déjà présents dans l'historique",async()=>{
+ const db=baseDb();
+ db.debts.push({id:"debt-1",clientId:"client-1",amount:3000,date:"2026-12-17"});
+ db.debts.push({id:"debt-2",clientId:"client-1",amount:2000,date:"2026-12-17"});
+ db.payments.push({id:"payment-duplicate",debtId:"debt-2",amount:500,date:"2026-12-17",method:"Espèces"});
+ const record={id:"payment-duplicate",debtId:"debt-1",amount:1000,date:"2026-12-17",method:"Espèces"};
+ const h=harness({main:mainSnapshot(db)});
+ const response=await h.handler(req({operationId:record.id,type:"debtPayment",record}),env);
+ assert.equal(response.status,409);
+ assert.equal(h.writes,null);
+});
+
+test("refuse un avoir utilisé avant son émission ou avec une date invalide",async()=>{
+ const db=baseDb();
+ db.debts.push({id:"debt-1",clientId:"client-1",amount:3000,date:"2026-12-17"});
+ db.customerCredits=[{id:"credit-future",clientId:"client-1",type:"issued",amount:1500,date:"2026-12-18"}];
+ const record={id:"credit-apply-future",debtId:"debt-1",creditId:"credit-future",amount:500,date:"2026-12-17"};
+ const early=harness({main:mainSnapshot(db)});
+ assert.equal((await early.handler(req({operationId:record.id,type:"creditApply",record}),env)).status,409);
+ assert.equal(early.writes,null);
+ db.customerCredits[0].date="date-invalide";
+ const invalid=harness({main:mainSnapshot(db)});
+ assert.equal((await invalid.handler(req({operationId:record.id,type:"creditApply",record}),env)).status,409);
+ assert.equal(invalid.writes,null);
+});
+
+test("refuse une collision avec l'identifiant de l'avoir généré par un trop-perçu",async()=>{
+ const db=baseDb();
+ db.debts.push({id:"debt-1",clientId:"client-1",amount:1000,date:"2026-12-17"});
+ db.customerCredits=[{id:"payment-surplus_credit",clientId:"client-1",type:"issued",amount:200,date:"2026-12-17"}];
+ const record={id:"payment-surplus",debtId:"debt-1",amount:1200,date:"2026-12-17",method:"Espèces"};
+ const h=harness({main:mainSnapshot(db)});
+ assert.equal((await h.handler(req({operationId:record.id,type:"debtPayment",record}),env)).status,409);
+ assert.equal(h.writes,null);
+});
