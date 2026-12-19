@@ -638,6 +638,7 @@ export function createComptivaFinancialOperations(deps = {}) {
             {type:"update",path:debtPath,fields:fields({paidAmount:paidAfter,remaining,status:remaining===0?"paid":"partially_paid"}),
               updateMask:["paidAmount","remaining","status"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]}
           ]);
+          committed=true;
           return {ok:true,paymentId:body.paymentId,amount:body.amount,method:"Avoir client",alreadyApplied:false};
         } finally {if(transaction&&!committed){try{await rollback(env,transaction);}catch(_){}}}
       }
