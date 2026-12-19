@@ -101,3 +101,9 @@ test("owner expense form uses the transactional Worker route and not the local d
   assert.match(appSource, /callComptivaStoreWriteOperation\(organization\.id,storeId,'expense-record'/);
   assert.match(appSource, /pendingOperation\('multiStoreOwnerExpenseButton'/);
 });
+
+
+test("supplier return UI uses the transactional Worker route", () => {
+  assert.match(appSource, /callComptivaStoreWriteOperation\(organization\.id,storeId,'supplier-return'/);
+  assert.doesNotMatch(appSource, /callComptivaTaskFunction\('recordSupplierReturn'/);
+});
