@@ -107,3 +107,7 @@ test("supplier return UI uses the transactional Worker route", () => {
   assert.match(appSource, /callComptivaStoreWriteOperation\(organization\.id,storeId,'supplier-return'/);
   assert.doesNotMatch(appSource, /callComptivaTaskFunction\('recordSupplierReturn'/);
 });
+
+test("customer return UI preserves Orange Money as a supported refund method", () => {
+  assert.match(appSource, /\['Espèces','Orange Money','Mobile Money','Avoir client'\]\.includes\(method\)/);
+});
