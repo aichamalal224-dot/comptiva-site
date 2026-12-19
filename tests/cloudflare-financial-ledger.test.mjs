@@ -95,7 +95,7 @@ test("owner cancellation UI loads eligible sales and invokes the server callable
   assert.match(appSource, /pendingOperation\('multiStoreOwnerCancelSaleButton'/);
 });
 
-test("owner expense form uses the server callable and not the local database", () => {
+test("owner expense form uses the transactional Worker route and not the local database", () => {
   assert.match(htmlSource, /id="multiStoreOwnerExpenseCard"/);
   assert.match(htmlSource, /function openForm\(kind,extra=\{\}\)\{if\(kind==='expense'&&window\.comptivaOwnerStoreMode\)/);
   assert.match(appSource, /callComptivaTaskFunction\('recordStoreExpense'/);
