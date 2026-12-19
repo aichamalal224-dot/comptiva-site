@@ -20,18 +20,18 @@ function fixture(payments = []) {
     [store + "/products/product1", doc({ organizationId:"org1", storeId:"store1",
       productId:"product1", quantity:3 })]
   ]);
-  let writes = [], rollbacks = 0;
+  let writes = [], rollbacks = 0, queryOptions = null;
   const ops = createComptivaFinancialOperations({
     isTestEnvironment:()=>true, begin:async()=>"tx",
     getInTransaction:async(_e,path)=>docs.get(path)||null,
-    query:async()=>payments,
+    query:async(_env,_path,options)=>{queryOptions=options;return payments;},
     commit:async(_e,_tx,items)=>{writes=items;},
     rollback:async()=>{rollbacks++;}
   });
   const access={role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"};
   const request=()=>new Request("https://worker.test",{method:"POST",
     body:JSON.stringify({saleId:"sale1",idempotencyKey:"cancel1"})});
-  return {ops,access,request,get writes(){return writes;},get rollbacks(){return rollbacks;}};
+  return {ops,access,request,get writes(){return writes;},get rollbacks(){return rollbacks;},get queryOptions(){return queryOptions;}};
 }
 
 test("unpaid credit sale cancellation restores stock and writes debt, sale, movement, ledger and idempotency atomically",async()=>{
@@ -42,6 +42,7 @@ test("unpaid credit sale cancellation restores stock and writes debt, sale, move
   assert.equal(f.writes[0].fields.quantity.integerValue,"5");
   assert.equal(f.writes[1].fields.status.stringValue,"cancelled");
   assert.equal(f.writes[2].fields.cancellationReason.stringValue,"unpaid_credit_sale");
+  assert.equal(f.queryOptions.allDescendants,true,"les paiements doivent être recherchés dans tout le groupe de collections");
 });
 
 test("unpaid credit sale cancellation refuses seller role and any debt repayment",async()=>{
