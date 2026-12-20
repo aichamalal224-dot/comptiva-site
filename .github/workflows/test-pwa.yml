@@ -11,6 +11,9 @@ on:
       - "comptiva-icon.svg"
       - "multi-store-app.js"
       - "multi-store-model.js"
+      - "comptiva-financial-outbox.mjs"
+      - "comptiva-financial-outbox-bridge.js"
+      - "tests/comptiva-financial-outbox.test.mjs"
       - "tests/service-worker.test.js"
       - "tests/check-inline-scripts.js"
       - "package.json"
@@ -25,6 +28,9 @@ on:
       - "comptiva-icon.svg"
       - "multi-store-app.js"
       - "multi-store-model.js"
+      - "comptiva-financial-outbox.mjs"
+      - "comptiva-financial-outbox-bridge.js"
+      - "tests/comptiva-financial-outbox.test.mjs"
       - "tests/service-worker.test.js"
       - "tests/check-inline-scripts.js"
       - "package.json"
@@ -39,12 +45,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
-      - name: Installer Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/checkout@v5
+      - name: Installer Node.js 24.12
+        uses: actions/setup-node@v5
         with:
-          node-version: "24"
+          node-version: "24.12.0"
       - name: Vérifier la syntaxe et les contrôles d'intégration
         run: npm run test:syntax
+      - name: Tester la file financière hors connexion et ses accusés serveur
+        run: node --test tests/comptiva-financial-outbox.test.mjs
       - name: Vérifier le manifeste, les icônes et le fonctionnement du cache hors ligne
         run: npm run test:service-worker
