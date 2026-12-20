@@ -32,6 +32,7 @@ test('merchant currency profile fields pass structural validation only with vali
   assert.ok(validator.includes("['GNF_ONLY','XOF_ONLY','GNF_AND_XOF']"), 'currency mode must be constrained');
   assert.ok(validator.includes("['GNF','XOF']"), 'primary currency must be constrained');
   assert.ok(validator.includes('normalizeStoreCurrencyConfig'), 'mode and primary currency must be validated together');
+  assert.ok(validator.includes('(data.profile.currencyMode===undefined)!==(data.profile.primaryCurrency===undefined)'), 'mode and primary currency must be present together');
 });
 
 test('currency profile survives local hydration and backup restoration validation', () => {
@@ -41,6 +42,7 @@ test('currency profile survives local hydration and backup restoration validatio
   const localValidator = index.slice(localStart, localEnd);
   assert.ok(localValidator.includes("'currencyMode','primaryCurrency'"));
   assert.ok(localValidator.includes("['GNF_ONLY','XOF_ONLY','GNF_AND_XOF']"));
+  assert.ok(localValidator.includes('(db.profile.currencyMode===undefined)!==(db.profile.primaryCurrency===undefined)'), 'local profile must reject a partial currency pair');
   const restoreStart = index.indexOf("if(restored.profile!==undefined");
   const restoreEnd = index.indexOf("throw new Error('invalid-profile');", restoreStart);
   assert.ok(restoreStart >= 0 && restoreEnd > restoreStart, 'backup restore profile validator should be present');
@@ -48,4 +50,5 @@ test('currency profile survives local hydration and backup restoration validatio
   assert.ok(restoreValidator.includes("'currencyMode','primaryCurrency'"));
   assert.ok(restoreValidator.includes("['GNF','XOF']"));
   assert.ok(restoreValidator.includes('normalizeStoreCurrencyConfig'));
+  assert.ok(restoreValidator.includes('(restored.profile.currencyMode===undefined)!==(restored.profile.primaryCurrency===undefined)'), 'backup must reject a partial currency pair');
 });
