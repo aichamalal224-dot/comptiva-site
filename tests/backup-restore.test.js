@@ -23,6 +23,11 @@ const runtime = vm.runInNewContext([
 
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
+const restoreIdRuntime = vm.runInNewContext([
+  section('function krediRestoreUniqueIds(', 'function restoreData('),
+  ';({ krediRestoreUniqueIds })'
+].join('\n'));
+
 const reminderRuntime = vm.runInNewContext([
   section('function krediSubscriptionReminderMessage(', 'function renderSubscriptionReminder('),
   ';({ krediSubscriptionReminderMessage })'
@@ -103,6 +108,15 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.match(backup, /backupUid=krediUser\?\.uid/);
     assert.match(backup, /recoveryCopies/);
     assert.match(backup, /25\*1024\*1024/);
+  });
+
+  it('rejects missing, blank, non-string and duplicate IDs in restored rows', function () {
+    const valid = [{ id: 'row-1' }, { id: 'row-2' }];
+    assert.equal(restoreIdRuntime.krediRestoreUniqueIds(valid), true);
+    assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ name: 'missing' }]), false);
+    assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: '' }]), false);
+    assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 12 }]), false);
+    assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 'same' }, { id: 'same' }]), false);
   });
 
   it('validates restore ownership and financial references before changing stored data', function () {
