@@ -303,7 +303,7 @@ try {
   });
   await db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId).set({
     organizationId: orgId, storeId, productId, name: "Produit temporaire TEST",
-    sku: "TEST-" + runId.slice(0, 8), quantity: 10, salePrice: 1000, alertAt: 2
+    sku: "TEST-" + runId.slice(0, 8), quantity: 10, salePrice: 1000, salePrices: { GNF: 1000, XOF: 700 }, alertAt: 2
   });
   await db.doc("organizations/" + orgId + "/stores/" + storeId + "/clients/" + clientId).set({
     organizationId: orgId, storeId, name: "Client temporaire TEST"
