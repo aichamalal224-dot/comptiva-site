@@ -37,6 +37,17 @@ if (!html.includes("creatorSetMultiStoreEntitlement('+htmlJsArg(x.merchant.uid)+
 if (!html.includes("creatorReviewMerchantPaymentRequest('+htmlJsArg(x.id)+','+htmlJsArg(x.currency)+',")) {
   throw new Error('Creator payment actions must serialize request IDs and currency with the HTML-safe JavaScript argument helper.');
 }
+
+for (const supportAction of [
+  "openSupportConversation('+htmlJsArg(t.id)+')",
+  "replySupportMessage('+htmlJsArg(ticketId)+')",
+  "openCreatorSupportConversation('+htmlJsArg(t.id)+')",
+  "creatorReplySupportMessage('+htmlJsArg(ticketId)+')"
+]) {
+  if (!html.includes(supportAction)) {
+    throw new Error('Support conversation actions must serialize dynamic ticket IDs with htmlJsArg: ' + supportAction);
+  }
+}
 if (!html.includes('function htmlJsArg(value)')) {
   throw new Error('Dynamic JavaScript arguments in double-quoted HTML attributes must use the dedicated HTML-safe serializer.');
 }
