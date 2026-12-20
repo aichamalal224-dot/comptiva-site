@@ -167,7 +167,7 @@ export function createComptivaFinancialOperations(deps = {}) {
           const sale = decodeFields(saleDoc.fields);
           if (!SAFE_ID.test(sale.debtId || "") || !SAFE_ID.test(sale.productId || "") ||
               sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== body.saleId ||
-              sale.saleType !== "credit" || sale.paidAmount !== 0 || sale.cancelledAt ||
+              sale.saleType !== "credit" || sale.paidAmount !== 0 ||
               !SAFE_ID.test(sale.clientId || "") || !Number.isSafeInteger(sale.total) || sale.total <= 0 ||
               sale.creditAmount !== sale.total || typeof sale.quantity !== "number" ||
               !Number.isFinite(sale.quantity) || sale.quantity <= 0 ||
@@ -209,6 +209,9 @@ export function createComptivaFinancialOperations(deps = {}) {
             }
             throw error("Annulation déjà référencée mais historique financier ou stock incohérent.", "data-loss");
           }
+          // Vérifier d'abord les marqueurs d'idempotence : une vente déjà annulée
+          // doit permettre un rejeu identique sans répéter la mutation.
+          if (sale.cancelledAt) throw error("Cette vente est déjà annulée.", "failed-precondition");
           if (!debtDoc || !productDoc) throw error("Dette ou produit lié introuvable.", "failed-precondition");
           if (debt.organizationId !== orgId || debt.storeId !== storeId || debt.saleId !== body.saleId ||
               debt.amount !== sale.creditAmount || debt.clientId !== sale.clientId || debt.paidAmount !== 0 ||
