@@ -2,15 +2,14 @@ name: COMPTIVA live business integration TEST
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - test/cloudflare-firebase-foundation
-    paths:
-      - "functions/test-cloudflare-business-live.integration.mjs"
-      - ".github/workflows/test-cloudflare-business-live.yml"
 
 permissions:
   contents: read
+
+# Manual live checks share the same lock as deploy + integration.
+concurrency:
+  group: comptiva-business-worker-test
+  cancel-in-progress: false
 
 jobs:
   live-test:
@@ -19,9 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '24.12.0'
       - name: Install isolated Firebase TEST dependencies
@@ -65,14 +64,17 @@ jobs:
             "notifications-mark-read", "preview-legacy-migration", "migrate-legacy-data", "supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales", "expense-record", "credit-sale-cancel", "supplier-return", "customer-return", "customer-credit-apply"
           ];
           const actualOperations = Array.isArray(body.enabledOperations)
-            ? [...body.enabledOperations].sort()
+            ? body.enabledOperations
             : [];
+          const uniqueOperations = new Set(actualOperations);
           const expectedSorted = [...expectedOperations].sort();
-          if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              JSON.stringify(actualOperations) !== JSON.stringify(expectedSorted)) {
-            throw new Error(`Worker TEST health check failed: HTTP ${r.status}; environment=${body.environment}; operations=${actualOperations.length}`);
+          const actualSorted = [...actualOperations].sort();
+          if (!r.ok || body.ok !== true || body.service !== "COMPTIVA business API" ||
+              body.environment !== "test" || uniqueOperations.size !== actualOperations.length ||
+              JSON.stringify(actualSorted) !== JSON.stringify(expectedSorted)) {
+            throw new Error(`Worker TEST health check failed: HTTP ${r.status}; service=${body.service}; environment=${body.environment}; operations=${actualOperations.length}; duplicates=${actualOperations.length - uniqueOperations.size}`);
           }
-          console.log(`Worker TEST health OK — ${actualOperations.length} opérations attendues et vérifiées.`);
+          console.log(`Worker TEST health OK — service, environnement TEST et ${actualOperations.length} opérations exactes vérifiés sans doublon.`);
           NODE
       - name: Test real Firebase identities and disposable business data against Worker TEST
         working-directory: functions
