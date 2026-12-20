@@ -282,3 +282,20 @@ test("refuse une collision avec l'identifiant de l'avoir généré par un trop-p
  assert.equal((await h.handler(req({operationId:record.id,type:"debtPayment",record}),env)).status,409);
  assert.equal(h.writes,null);
 });
+
+
+test("refuse un paiement si la date de dette est invalide ou si son client est absent",async()=>{
+ const base=baseDb();
+ base.debts.push({id:"debt-invalid-date",clientId:"client-1",amount:3000,date:"date-invalide"});
+ const payment={id:"payment-invalid-debt-date",debtId:"debt-invalid-date",amount:500,date:"2026-12-17",method:"Espèces"};
+ const invalidDate=harness({main:mainSnapshot(base)});
+ assert.equal((await invalidDate.handler(req({operationId:payment.id,type:"debtPayment",record:payment}),env)).status,409);
+ assert.equal(invalidDate.writes,null);
+
+ const orphan=baseDb();
+ orphan.debts.push({id:"debt-orphan",clientId:"client-absent",amount:3000,date:"2026-12-17"});
+ const orphanPayment={...payment,id:"payment-orphan-debt",debtId:"debt-orphan"};
+ const missingClient=harness({main:mainSnapshot(orphan)});
+ assert.equal((await missingClient.handler(req({operationId:orphanPayment.id,type:"debtPayment",record:orphanPayment}),env)).status,409);
+ assert.equal(missingClient.writes,null);
+});
