@@ -19,7 +19,7 @@ on:
       - "package.json"
       - ".github/workflows/test-pwa.yml"
   pull_request:
-    branches: [main]
+    branches: [main, fix/server-financial-ledger-test]
     paths:
       - "index.html"
       - "manifest.webmanifest"
