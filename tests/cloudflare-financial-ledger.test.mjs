@@ -341,3 +341,23 @@ test("refuse un identifiant de retour fournisseur déjà utilisé et une date an
  assert.equal((await earlyRun.handler(req({operationId:early.id,type:"supplierReturn",record:early}),env)).status,409);
  assert.equal(earlyRun.writes,null);
 });
+
+
+
+test("refuse un retour client ou fournisseur antidaté par rapport à un retour déjà enregistré",async()=>{
+ const saleDb=baseDb();
+ saleDb.sales.push({id:"sale-order-1",product:"Riz",stockProductId:"product-1",quantity:2,unitPrice:7000,total:14000,date:"2026-12-14",saleType:"paid",clientId:"client-1"});
+ saleDb.saleReturns.push({id:"return-first",saleId:"sale-order-1",quantity:0.5,amount:3500,date:"2026-12-16"});
+ const saleReturn={id:"return-second",saleId:"sale-order-1",quantity:0.5,date:"2026-12-15",reason:"Test",restock:false,settlement:"Espèces"};
+ const saleRun=harness({main:mainSnapshot(saleDb)});
+ assert.equal((await saleRun.handler(req({operationId:saleReturn.id,type:"saleReturn",record:saleReturn}),env)).status,409);
+ assert.equal(saleRun.writes,null);
+
+ const supplierDb=baseDb();
+ supplierDb.purchases.push({id:"purchase-order-1",item:"Riz",supplier:"Fournisseur",productId:"product-1",quantity:4,amount:20000,date:"2026-12-14"});
+ supplierDb.supplierReturns.push({id:"supplier-return-first",purchaseId:"purchase-order-1",quantity:1,amount:5000,date:"2026-12-16"});
+ const supplierReturn={id:"supplier-return-second",purchaseId:"purchase-order-1",quantity:1,date:"2026-12-15",reason:"Test",settlement:"Avoir fournisseur"};
+ const supplierRun=harness({main:mainSnapshot(supplierDb)});
+ assert.equal((await supplierRun.handler(req({operationId:supplierReturn.id,type:"supplierReturn",record:supplierReturn}),env)).status,409);
+ assert.equal(supplierRun.writes,null);
+});
