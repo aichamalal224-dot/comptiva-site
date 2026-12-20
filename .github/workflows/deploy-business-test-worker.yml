@@ -185,6 +185,14 @@ jobs:
           COMPTIVA_ALLOWED_ORIGIN: ${{ vars.COMPTIVA_TEST_ALLOWED_ORIGIN }}
           COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
         run: node test-cloudflare-business-live.integration.mjs
+      - name: Certifier les cinq opérations financières sur le Worker TEST déployé
+        working-directory: functions
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+        run: node test-financial-ledger-live.integration.mjs
+
       - name: Verify real Creator audit route and access boundaries in Firebase TEST
         working-directory: functions
         env:
