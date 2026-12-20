@@ -110,13 +110,15 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.match(backup, /25\*1024\*1024/);
   });
 
-  it('rejects missing, blank, non-string and duplicate IDs in restored rows', function () {
-    const valid = [{ id: 'row-1' }, { id: 'row-2' }];
-    assert.equal(restoreIdRuntime.krediRestoreUniqueIds(valid), true);
-    assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ name: 'missing' }]), false);
-    assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: '' }]), false);
-    assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 12 }]), false);
-    assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 'same' }, { id: 'same' }]), false);
+  it('rejects missing, blank, non-string and duplicate IDs in every restored table', function () {
+    const tables = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
+    for (const table of tables) {
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: table + '-1' }]), true, table + ' valid ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ name: 'missing' }]), false, table + ' missing ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: '' }]), false, table + ' blank ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 12 }]), false, table + ' non-string ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 'same' }, { id: 'same' }]), false, table + ' duplicate ID');
+    }
   });
 
   it('validates restore ownership and financial references before changing stored data', function () {
@@ -128,9 +130,7 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.match(restore, /preRestoreArchive/);
     assert.match(restore, /krediRestoreInProgress=true/);
     assert.match(restore, /invalid-stable-record-ids/);
-    for (const table of ['clients', 'customerCredits', 'products']) {
-      assert.ok(restore.includes(`!krediRestoreUniqueIds(restored[table])`), `restore must reject ${table} rows without stable IDs`);
-    }
+    assert.match(restore, /if\\(tables\\.some\\(table=>!krediRestoreUniqueIds\\(restored\\[table\\]\\)\\)\\)throw new Error\\('invalid-stable-record-ids'\\)/);
     assert.ok(restore.indexOf('if(!saveDB())') < restore.indexOf('krediQueueCloudSave()'));
     assert.match(restore, /krediRestoreInProgress=false;krediQueueCloudSave\(\)/);
   });
