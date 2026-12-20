@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
 const PROJECT = "comptiva-test";
+const WORKER = process.env.COMPTIVA_TEST_WORKER_URL || "https://comptiva-business-test.aichamalal224.workers.dev";
 const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST;
 if (process.env.FIREBASE_PROJECT_ID !== PROJECT || !serviceAccountJson) {
   throw new Error("Identifiants Firebase TEST absents ou projet incorrect.");
@@ -14,161 +15,289 @@ if (serviceAccount.project_id !== PROJECT ||
   throw new Error("Le compte de service ne correspond pas à Firebase TEST.");
 }
 const app = getApps()[0] || initializeApp({ credential: cert(serviceAccount), projectId: PROJECT });
+const auth = getAuth(app);
 const db = getFirestore(app);
-const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const html = await (await import("node:fs/promises")).readFile(new URL("../index.html", import.meta.url), "utf8");
 const apiKey = html.match(/apiKey:\s*"([^"]+)"/)?.[1];
 if (!apiKey) throw new Error("Clé Web publique Firebase TEST introuvable.");
 const runId = randomUUID().replace(/-/g, "");
-const orgId = "finlive_" + runId.slice(0, 16);
+const orgId = "finlive_" + runId.slice(0, 18);
 const storeId = "store_main";
+const clientId = "client_" + runId.slice(0, 10);
+const productId = "product_" + runId.slice(0, 10);
 const headers = token => ({ Authorization: "Bearer " + token, "Content-Type": "application/json" });
-const assert = (condition, message) => { if (!condition) throw new Error(message); };
-let uid = "", idToken = "";
+const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const report = [];
+const identities = [];
+let ownerUid = "";
+let sellerUid = "";
+let ownerToken = "";
+let sellerToken = "";
+
+async function createIdentity(label) {
+  const email = "comptiva-financial-" + runId + "-" + label + "@example.com";
+  const password = randomUUID() + "Aa1!";
+  const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + encodeURIComponent(apiKey), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const result = await response.json().catch(() => ({}));
+  assert(response.ok && result.localId && result.idToken,
+    "Création identité Firebase TEST impossible (HTTP " + response.status + ").");
+  identities.push({ uid: result.localId, idToken: result.idToken });
+  return { uid: result.localId, email, idToken: result.idToken };
+}
+
+async function call(operation, token, body) {
+  const response = await fetch(WORKER + "/api/stores/" + orgId + "/" + storeId + "/" + operation, {
+    method: "POST", headers: headers(token), body: JSON.stringify(body),
+    signal: AbortSignal.timeout(25000)
+  });
+  const data = await response.json().catch(() => ({}));
+  return { status: response.status, data };
+}
+
 async function check(name, fn) {
   await fn();
   report.push(name);
   console.log("PASS — " + name);
 }
-async function callable(name, data) {
-  const response = await fetch("https://europe-west9-comptiva-test.cloudfunctions.net/" + name, {
-    method: "POST", headers: headers(idToken), body: JSON.stringify({ data }),
-    signal: AbortSignal.timeout(20000)
-  });
-  const result = await response.json().catch(() => ({}));
-  return { status: response.status, payload: result.result ?? result.data ?? result };
-}
+
 async function cleanup() {
-  if (orgId) await db.recursiveDelete(db.doc("organizations/" + orgId)).catch(() => {});
-  if (uid) {
-    await db.doc("merchantDirectory/" + uid).delete().catch(() => {});
-    await db.doc("merchantSubscriptions/" + uid).delete().catch(() => {});
+  await db.recursiveDelete(db.doc("organizations/" + orgId)).catch(() => {});
+  for (const uid of [ownerUid, sellerUid].filter(Boolean)) {
+    await Promise.all([
+      db.doc("merchantDirectory/" + uid).delete().catch(() => {}),
+      db.doc("merchantSubscriptions/" + uid).delete().catch(() => {})
+    ]);
   }
-  if (idToken) {
+  for (const identity of identities) {
     const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + encodeURIComponent(apiKey), {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken }), signal: AbortSignal.timeout(15000)
+      body: JSON.stringify({ idToken: identity.idToken }), signal: AbortSignal.timeout(15000)
     });
-    if (!response.ok) throw new Error("Nettoyage de l'identité TEST impossible (HTTP " + response.status + ").");
+    if (!response.ok) throw new Error("Suppression d'une identité Firebase TEST impossible (HTTP " + response.status + ").");
   }
+  const [org, directory, subscription] = ownerUid ? await Promise.all([
+    db.doc("organizations/" + orgId).get(),
+    db.doc("merchantDirectory/" + ownerUid).get(),
+    db.doc("merchantSubscriptions/" + ownerUid).get()
+  ]) : [];
+  if (ownerUid && (org.exists || directory.exists || subscription.exists)) {
+    throw new Error("Le nettoyage des fixtures financières TEST n'a pas été confirmé.");
+  }
+  console.log("NETTOYAGE FINANCIER TEST CONFIRMÉ — identités temporaires et organisation supprimées.");
 }
+
 try {
-  const email = "comptiva-financial-" + runId + "@example.com";
-  const password = randomUUID() + "Aa1!";
-  const signup = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + encodeURIComponent(apiKey), {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password, returnSecureToken: true }),
-    signal: AbortSignal.timeout(20000)
-  });
-  const identity = await signup.json().catch(() => ({}));
-  assert(signup.ok && identity.localId && identity.idToken, "Création d'identité temporaire Firebase TEST impossible.");
-  uid = identity.localId;
-  idToken = identity.idToken;
+  const owner = await createIdentity("owner");
+  const seller = await createIdentity("seller");
+  ownerUid = owner.uid;
+  sellerUid = seller.uid;
+  ownerToken = owner.idToken;
+  sellerToken = seller.idToken;
+
   const future = Timestamp.fromMillis(Date.now() + 30 * 86400000);
-  await db.doc("merchantDirectory/" + uid).set({ uid, email, displayName: "COMPTIVA financial TEST " + runId });
-  await db.doc("merchantSubscriptions/" + uid).set({ uid, status: "paid", paidUntil: future });
-  await db.doc("organizations/" + orgId).set({ ownerUid: uid, status: "active", storeCount: 1, testRunId: runId });
-  await db.doc("organizations/" + orgId + "/stores/" + storeId).set({ name: "Magasin financier TEST", status: "active" });
-  const productId = "product_" + runId.slice(0, 12);
+  await db.doc("merchantDirectory/" + ownerUid).set({ uid: ownerUid, email: owner.email, displayName: "COMPTIVA finance TEST" });
+  await db.doc("merchantSubscriptions/" + ownerUid).set({ uid: ownerUid, status: "paid", paidUntil: future });
+  await db.doc("organizations/" + orgId).set({ ownerUid, status: "active", storeCount: 1, testRunId: runId });
+  await db.doc("organizations/" + orgId + "/stores/" + storeId).set({
+    name: "Magasin financier TEST", status: "active", currencyMode: "GNF_ONLY", primaryCurrency: "GNF"
+  });
+  await db.doc("organizations/" + orgId + "/members/" + sellerUid).set({
+    uid: sellerUid, role: "seller", status: "active", storeIds: [storeId], permissions: []
+  });
   const productRef = db.doc("organizations/" + orgId + "/stores/" + storeId + "/products/" + productId);
-  await productRef.set({ organizationId: orgId, storeId, productId, name: "Produit financier TEST",
-    quantity: 10, salePrice: 1000, sku: "FIN-" + runId.slice(0, 8) });
+  await productRef.set({ organizationId: orgId, storeId, productId, name: "Produit financier TEST", quantity: 10, salePrice: 1000 });
 
-  let saleId = "sale_" + runId.slice(0, 16);
-  await check("vente mixte à crédit créée par callable serveur", async () => {
-    const r = await callable("recordStoreSale", { orgId, storeId, saleId,
-      idempotencyKey: "sale_key_" + runId.slice(0, 16), productId, quantity: 2,
-      method: "Mixte", cashAmount: 500, mobileAmount: 0,
-      clientName: "Client financier TEST", clientPhone: "" });
-    assert(r.status === 200 && r.payload?.ok === true, "Création de vente refusée : " + JSON.stringify(r.payload));
-    const sale = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + saleId).get()).data();
-    assert(sale.total === 2000 && sale.paidAmount === 500 && sale.creditAmount === 1500 && sale.debtId === "debt_" + saleId,
-      "Ventilation vente encaissé/crédit incorrecte.");
-  });
-
-  const debtId = "debt_" + saleId;
-  await check("paiement de dette postérieur à la vente rapproché", async () => {
-    const r = await callable("recordSharedDebtPayment", { orgId, storeId, debtId,
-      paymentId: "payment_" + runId.slice(0, 16), idempotencyKey: "payment_key_" + runId.slice(0, 16),
-      amount: 200, method: "Espèces" });
-    assert(r.status === 200 && r.payload?.ok === true, "Paiement de dette refusé : " + JSON.stringify(r.payload));
-  });
-
-  const firstReturn = "return_a_" + runId.slice(0, 12);
-  await check("deux retours clients concurrents respectent atomiquement dette, remboursement, stock et journal", async () => {
-    const [first, second] = await Promise.all([
-      callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
-        returnId: firstReturn, idempotencyKey: "return_key_a_" + runId.slice(0, 12),
-        quantity: 1, method: "Espèces", reason: "Retour TEST — réduction de dette" }),
-      callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
-        returnId: secondReturn, idempotencyKey: "return_key_b_" + runId.slice(0, 12),
-        quantity: 1, method: "Mobile Money", reason: "Retour TEST — remboursement net" })
+  // 1 — Expense recording: server authorization, validated GNF record, ledger and idempotent retry.
+  const expenseBody = {
+    expenseId: "expense_" + runId.slice(0, 12), idempotencyKey: "expensekey_" + runId.slice(0, 12),
+    category: "Transport", description: "Dépense automatisée de certification TEST",
+    amount: 1200, currency: "GNF", date: new Date().toISOString().slice(0, 10), method: "Espèces", note: "TEST uniquement"
+  };
+  await check("dépense — écriture atomique Firestore et registre financier", async () => {
+    const r = await call("expense-record", ownerToken, expenseBody);
+    assert(r.status === 200 && r.data.ok === true, "Dépense refusée : " + JSON.stringify(r.data));
+    const [expense, ledger] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/expenses/" + expenseBody.expenseId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/expense_" + expenseBody.expenseId).get()
     ]);
-    assert(first.status === 200 && first.payload?.ok === true &&
-      second.status === 200 && second.payload?.ok === true,
-      "Un retour concurrent a échoué : " + JSON.stringify({ first: first.payload, second: second.payload }));
-    const outcomes = [first.payload, second.payload];
-    assert(outcomes.every(x => x.grossReturnAmount === 1000) &&
-      outcomes.reduce((sum, x) => sum + x.debtReductionAmount, 0) === 1300 &&
-      outcomes.reduce((sum, x) => sum + x.refundAmount, 0) === 700 &&
-      outcomes.map(x => x.debtReductionAmount).sort((a, b) => a - b).join(",") === "300,1000" &&
-      outcomes.map(x => x.refundAmount).sort((a, b) => a - b).join(",") === "0,700",
-      "Ventilation concurrente brute/dette/remboursement incorrecte : " + JSON.stringify(outcomes));
-    const debt = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + debtId).get()).data();
-    const sale = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + saleId).get()).data();
-    const stock = (await productRef.get()).data().quantity;
-    assert(debt.amount === 200 && debt.paidAmount === 200 && debt.remaining === 0 &&
-      sale.returnedQuantity === 2 && sale.refundedPaidAmount === 700 && stock === 10,
-      "Rapprochement dette/vente/stock après retours concurrents incorrect.");
-    for (const returnId of [firstReturn, secondReturn]) {
-      const ledger = await db.doc("organizations/" + orgId + "/financialLedger/customer_return_" + returnId).get();
-      assert(ledger.exists && ledger.data().grossReturnAmount === 1000 &&
-        Number.isSafeInteger(ledger.data().debtReductionAmount) &&
-        Number.isSafeInteger(ledger.data().refundAmount) &&
-        ledger.data().debtReductionAmount + ledger.data().refundAmount === 1000,
-        "Écriture du registre financier incomplète pour " + returnId);
+    assert(expense.exists && expense.data().amount === 1200 && expense.data().currency === "GNF" &&
+      ledger.exists && ledger.data().operationType === "expense" && ledger.data().amount === 1200,
+      "Dépense ou écriture de journal absente/incohérente.");
+  });
+  await check("dépense — rejeu idempotent sans double écriture", async () => {
+    const r = await call("expense-record", ownerToken, expenseBody);
+    assert(r.status === 200 && r.data.data?.alreadyApplied === true, "Rejeu dépense non reconnu.");
+    const snap = await db.collection("organizations/" + orgId + "/stores/" + storeId + "/expenses").get();
+    assert(snap.size === 1, "Le rejeu a créé une seconde dépense.");
+  });
+
+  // 2 — Cancel an entirely unpaid credit sale; verify debt, stock, reversal ledger and idempotency.
+  const cancelSaleId = "cancel_sale_" + runId.slice(0, 10);
+  const cancelDebtId = "cancel_debt_" + runId.slice(0, 10);
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + cancelSaleId).set({
+    id: cancelSaleId, organizationId: orgId, storeId, productId, clientId, debtId: cancelDebtId,
+    saleType: "credit", quantity: 2, unitPrice: 1000, total: 2000, paidAmount: 0, creditAmount: 2000
+  });
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + cancelDebtId).set({
+    organizationId: orgId, storeId, saleId: cancelSaleId, clientId, amount: 2000, paidAmount: 0, remaining: 2000, status: "unpaid"
+  });
+  await check("annulation crédit — annulation atomique dette/vente, stock et journal de contrepassation", async () => {
+    const body = { saleId: cancelSaleId, idempotencyKey: "cancelkey_" + runId.slice(0, 12) };
+    const r = await call("credit-sale-cancel", ownerToken, body);
+    assert(r.status === 200 && r.data.data?.ok === true, "Annulation refusée : " + JSON.stringify(r.data));
+    const [sale, debt, product, movement, ledger] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + cancelSaleId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + cancelDebtId).get(),
+      productRef.get(),
+      db.doc("organizations/" + orgId + "/stockMovements/sale_cancel_" + cancelSaleId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/sale_cancellation_" + cancelSaleId).get()
+    ]);
+    assert(!!sale.data().cancelledAt && debt.data().status === "cancelled" &&
+      debt.data().remaining === 0 && product.data().quantity === 12 &&
+      movement.exists && movement.data().quantityDelta === 2 &&
+      ledger.exists && ledger.data().direction === "reversal" && ledger.data().amount === 2000,
+      "Annulation, dette, stock ou journal incohérent.");
+  });
+  await check("annulation crédit — rejeu idempotent", async () => {
+    const r = await call("credit-sale-cancel", ownerToken, {
+      saleId: cancelSaleId, idempotencyKey: "cancelkey_" + runId.slice(0, 12)
+    });
+    assert(r.status === 200 && r.data.data?.alreadyApplied === true, "Rejeu annulation non reconnu.");
+  });
+
+  // 3 — Supplier return: refund capped by amount actually paid, stock/purchase/history/ledger consistent.
+  const purchaseId = "purchase_" + runId.slice(0, 12);
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/purchases/" + purchaseId).set({
+    id: purchaseId, organizationId: orgId, storeId, productId, item: "Produit financier TEST",
+    supplier: "Fournisseur TEST", quantity: 2, unitPrice: 500, amount: 1000,
+    paidAmount: 1000, currency: "GNF", method: "Espèces"
+  });
+  const supplierReturnBody = {
+    purchaseId, returnId: "supplier_return_" + runId.slice(0, 10),
+    idempotencyKey: "supplierkey_" + runId.slice(0, 10), quantity: 1,
+    method: "Espèces", reason: "Retour fournisseur certification TEST"
+  };
+  await check("retour fournisseur — remboursement plafonné, stock et journal cohérents", async () => {
+    const r = await call("supplier-return", ownerToken, supplierReturnBody);
+    assert(r.status === 200 && r.data.data?.refundAmount === 500, "Retour fournisseur refusé : " + JSON.stringify(r.data));
+    const [purchase, product, returned, movement, ledger] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/purchases/" + purchaseId).get(),
+      productRef.get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/supplierReturns/" + supplierReturnBody.returnId).get(),
+      db.doc("organizations/" + orgId + "/stockMovements/supplier_return_" + supplierReturnBody.returnId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/supplier_return_" + supplierReturnBody.returnId).get()
+    ]);
+    assert(purchase.data().returnedQuantity === 1 && purchase.data().returnedAmount === 500 &&
+      product.data().quantity === 11 && returned.exists && returned.data().refundAmount === 500 &&
+      movement.exists && movement.data().quantityDelta === -1 &&
+      ledger.exists && ledger.data().direction === "inflow" && ledger.data().amount === 500,
+      "Retour fournisseur, stock ou journal incohérent.");
+  });
+  await check("retour fournisseur — rejeu idempotent sans nouvelle baisse de stock", async () => {
+    const before = (await productRef.get()).data().quantity;
+    const r = await call("supplier-return", ownerToken, supplierReturnBody);
+    assert(r.status === 200 && r.data.data?.alreadyApplied === true &&
+      (await productRef.get()).data().quantity === before, "Rejeu retour fournisseur incorrect.");
+  });
+
+  // 4 — Customer return creates an actual customer credit; verify gross/refund/stock/ledger.
+  const returnSaleId = "return_sale_" + runId.slice(0, 10);
+  const returnId = "customer_return_" + runId.slice(0, 10);
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + returnSaleId).set({
+    id: returnSaleId, organizationId: orgId, storeId, productId, clientId,
+    quantity: 2, unitPrice: 1000, total: 2000, paidAmount: 2000, creditAmount: 0, currency: "GNF"
+  });
+  const returnBody = {
+    saleId: returnSaleId, returnId, idempotencyKey: "customerkey_" + runId.slice(0, 10),
+    quantity: 1, method: "Avoir client", reason: "Retour client certification TEST"
+  };
+  await check("retour client — avoir émis, stock restauré et journal non monétaire", async () => {
+    const r = await call("customer-return", ownerToken, returnBody);
+    assert(r.status === 200 && r.data.data?.grossReturnAmount === 1000 &&
+      r.data.data?.refundAmount === 1000 && r.data.data?.creditId === "return_" + returnId,
+      "Retour client refusé ou ventilation incorrecte : " + JSON.stringify(r.data));
+    const [sale, product, returned, credit, movement, ledger] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + returnSaleId).get(),
+      productRef.get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/customerReturns/" + returnId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/customerCredits/return_" + returnId).get(),
+      db.doc("organizations/" + orgId + "/stockMovements/customer_return_" + returnId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/customer_return_" + returnId).get()
+    ]);
+    assert(sale.data().returnedQuantity === 1 && product.data().quantity === 12 &&
+      returned.exists && returned.data().grossReturnAmount === 1000 &&
+      credit.exists && credit.data().type === "issued" && credit.data().amount === 1000 &&
+      movement.exists && movement.data().quantityDelta === 1 &&
+      ledger.exists && ledger.data().direction === "non_cash" && ledger.data().operationType === "customer_return_credit",
+      "Avoir, vente, stock ou journal de retour client incohérent.");
+  });
+  await check("retour client — rejeu idempotent sans double émission d'avoir ni mouvement", async () => {
+    const before = (await productRef.get()).data().quantity;
+    const r = await call("customer-return", ownerToken, returnBody);
+    assert(r.status === 200 && r.data.data?.alreadyApplied === true &&
+      (await productRef.get()).data().quantity === before, "Rejeu retour client incorrect.");
+    const credits = await db.collection("organizations/" + orgId + "/stores/" + storeId + "/customerCredits").get();
+    assert(credits.size === 1, "Le rejeu a émis un second avoir.");
+  });
+
+  // 5 — Apply part of the issued credit to a different open debt.
+  const applyDebtId = "apply_debt_" + runId.slice(0, 10);
+  const applyCreditId = "return_" + returnId;
+  const paymentId = "credit_payment_" + runId.slice(0, 10);
+  const creditApplyBody = {
+    debtId: applyDebtId, creditId: applyCreditId, paymentId,
+    idempotencyKey: "applykey_" + runId.slice(0, 10), amount: 600
+  };
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + applyDebtId).set({
+    organizationId: orgId, storeId, clientId, amount: 800, paidAmount: 0, remaining: 800, status: "unpaid"
+  });
+  await check("application avoir — paiement non monétaire, dette et registre mis à jour atomiquement", async () => {
+    const r = await call("customer-credit-apply", ownerToken, creditApplyBody);
+    assert(r.status === 200 && r.data.data?.ok === true &&
+      r.data.data?.method === "Avoir client" && r.data.data?.amount === 600,
+      "Application d'avoir refusée : " + JSON.stringify(r.data));
+    const [debt, payment, applied, credit, ledger] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + applyDebtId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/payments/" + paymentId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/customerCredits/applied_" + paymentId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/customerCredits/" + applyCreditId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/customer_credit_applied_" + paymentId).get()
+    ]);
+    assert(debt.data().paidAmount === 600 && debt.data().remaining === 200 &&
+      payment.exists && payment.data().status === "posted" && payment.data().method === "Avoir client" &&
+      applied.exists && applied.data().sourceCreditId === applyCreditId && applied.data().amount === 600 &&
+      credit.exists && ledger.exists && ledger.data().direction === "non_cash" &&
+      ledger.data().amount === 600 && ledger.data().method === "Avoir client",
+      "Paiement avoir, solde dette ou journal financier incohérent.");
+  });
+  await check("application avoir — rejeu idempotent sans second paiement", async () => {
+    const r = await call("customer-credit-apply", ownerToken, creditApplyBody);
+    assert(r.status === 200 && r.data.data?.alreadyApplied === true, "Rejeu application avoir non reconnu.");
+    const payments = await db.collection("organizations/" + orgId + "/stores/" + storeId + "/payments")
+      .where("debtId", "==", applyDebtId).get();
+    assert(payments.size === 1, "Le rejeu a créé un second paiement.");
+  });
+
+  // Owner-only policy: seller must be denied by the deployed Worker for every financial mutation.
+  const cases = [
+    ["expense-record", expenseBody],
+    ["credit-sale-cancel", { saleId: cancelSaleId, idempotencyKey: "seller_cancel_" + runId.slice(0, 8) }],
+    ["supplier-return", { ...supplierReturnBody, returnId: "seller_supplier_" + runId.slice(0, 8), idempotencyKey: "seller_supplier_key_" + runId.slice(0, 8) }],
+    ["customer-return", { ...returnBody, returnId: "seller_return_" + runId.slice(0, 8), idempotencyKey: "seller_return_key_" + runId.slice(0, 8) }],
+    ["customer-credit-apply", { ...creditApplyBody, paymentId: "seller_payment_" + runId.slice(0, 8), idempotencyKey: "seller_apply_" + runId.slice(0, 8) }]
+  ];
+  await check("sécurité — vendeur refusé sur les cinq opérations financières", async () => {
+    for (const [operation, body] of cases) {
+      const r = await call(operation, sellerToken, body);
+      assert(r.status === 403, "Le vendeur a été autorisé sur " + operation + " (HTTP " + r.status + ").");
     }
   });
 
-  await check("rejeu idempotent du retour sans double mouvement de stock", async () => {
-    const before = (await productRef.get()).data().quantity;
-    const r = await callable("recordStoreCustomerReturn", { orgId, storeId, saleId,
-      returnId: firstReturn, idempotencyKey: "return_key_a_" + runId.slice(0, 12),
-      quantity: 1, method: "Espèces", reason: "Retour TEST — réduction de dette" });
-    assert(r.status === 200 && r.payload?.alreadyApplied === true,
-      "Le rejeu du retour n'a pas été reconnu : " + JSON.stringify(r.payload));
-    assert((await productRef.get()).data().quantity === before, "Le rejeu a modifié le stock une seconde fois.");
-  });
-
-  const purchaseId = "purchase_" + runId.slice(0, 16);
-  await check("retour fournisseur en espèces contrôlé par le serveur", async () => {
-    await productRef.update({ quantity: 12 });
-    await db.doc("organizations/" + orgId + "/stores/" + storeId + "/purchases/" + purchaseId).set({
-      id: purchaseId, organizationId: orgId, storeId, productId, item: "Produit financier TEST",
-      supplier: "Fournisseur TEST", quantity: 2, unitPrice: 500, amount: 1000,
-      paidAmount: 1000, currency: "GNF", method: "Espèces"
-    });
-    const returnId = "supplier_return_" + runId.slice(0, 12);
-    const r = await callable("recordSupplierReturn", { orgId, storeId, purchaseId,
-      returnId, idempotencyKey: "supplier_return_key_" + runId.slice(0, 12),
-      quantity: 1, method: "Espèces", reason: "Retour fournisseur TEST" });
-    assert(r.status === 200 && r.payload?.refundAmount === 500,
-      "Retour fournisseur refusé ou montant incorrect : " + JSON.stringify(r.payload));
-    const purchase = (await db.doc("organizations/" + orgId + "/stores/" + storeId + "/purchases/" + purchaseId).get()).data();
-    assert((await productRef.get()).data().quantity === 11 && purchase.returnedQuantity === 1,
-      "Stock ou pièce d'achat non mis à jour atomiquement.");
-  });
-
-  await check("retour fournisseur interdit sur un avoir ou une dette fournisseur", async () => {
-    const r = await callable("recordSupplierReturn", { orgId, storeId, purchaseId,
-      returnId: "supplier_return_bad_" + runId.slice(0, 8),
-      idempotencyKey: "supplier_return_bad_key_" + runId.slice(0, 8),
-      quantity: 0.5, method: "Avoir fournisseur", reason: "Doit être refusé" });
-    assert(r.status === 400, "Le serveur a accepté un mode de retour fournisseur interdit (HTTP " + r.status + ").");
-  });
-
-  console.log("BILAN FINANCIER FIREBASE TEST RÉEL : " + report.length + " contrôles réussis ; 0 ignoré.");
+  console.log("BILAN FINANCIER WORKER TEST RÉEL : " + report.length + " contrôles réussis ; 0 ignoré.");
 } finally {
   await cleanup();
-  console.log("NETTOYAGE FINANCIER TEST : identité temporaire, organisation, magasins, ventes, dettes, paiements, achats, retours, mouvements et journal supprimés.");
 }
