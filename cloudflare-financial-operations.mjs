@@ -12,6 +12,11 @@ import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const METHODS = new Set(["Espèces", "Orange Money", "Mobile Money", "Autre"]);
+function validIsoDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
 
 function error(message, code = "failed-precondition") {
   const value = new Error(message);
@@ -272,6 +277,10 @@ export function createComptivaFinancialOperations(deps = {}) {
             !["Espèces","Orange Money","Mobile Money"].includes(body.method) ||
             typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500)
           throw error("Retour fournisseur invalide.", "invalid-argument");
+        const operationNow = clock();
+        if (!(operationNow instanceof Date) || !Number.isFinite(operationNow.getTime()))
+          throw error("Horloge serveur indisponible.");
+        const returnDate = operationNow.toISOString().slice(0, 10);
         const root = "organizations/" + orgId, storePath = root + "/stores/" + storeId;
         const purchasePath = storePath + "/purchases/" + body.purchaseId;
         const returnPath = storePath + "/supplierReturns/" + body.returnId;
@@ -289,7 +298,8 @@ export function createComptivaFinancialOperations(deps = {}) {
           if(!purchaseDoc || !purchaseDoc.fields) throw error("Pièce d’achat fournisseur introuvable.","not-found");
           const purchase=decodeFields(purchaseDoc.fields);
           const q=v=>Math.round(v*100);
-          if(purchase.organizationId!==orgId||purchase.storeId!==storeId||purchase.id!==body.purchaseId||
+          if ((purchase.date !== undefined && (!validIsoDate(purchase.date) || returnDate < purchase.date)) ||
+              purchase.organizationId!==orgId||purchase.storeId!==storeId||purchase.id!==body.purchaseId||
              !SAFE_ID.test(purchase.productId||"")||typeof purchase.quantity!=="number"||!Number.isFinite(purchase.quantity)||purchase.quantity<=0||
              !Number.isSafeInteger(Math.round(purchase.quantity*100))||!Number.isSafeInteger(purchase.unitPrice)||purchase.unitPrice<=0||
              !Number.isSafeInteger(purchase.amount)||purchase.amount!==Math.round(purchase.quantity*purchase.unitPrice)||
@@ -299,6 +309,16 @@ export function createComptivaFinancialOperations(deps = {}) {
             (["Espèces","Orange Money","Mobile Money"].includes(purchase.method)?purchase.amount:0):purchase.paidAmount;
           if(!Number.isSafeInteger(paid)||paid<=0||paid>purchase.amount) throw error("Aucun montant payé vérifiable sur cette pièce d’achat.");
           if(history.length>=100) throw error("Historique des retours fournisseur trop volumineux : vérification paginée nécessaire.","resource-exhausted");
+          const duplicatePaths = [
+            storePath+"/customerReturns/"+body.returnId,
+            storePath+"/customerCredits/"+body.returnId,
+            storePath+"/payments/"+body.returnId,
+            storePath+"/sales/"+body.returnId,
+            storePath+"/purchases/"+body.returnId,
+            storePath+"/expenses/"+body.returnId
+          ];
+          const duplicateDocs = await Promise.all(duplicatePaths.map(path=>get(env,path,transaction)));
+          if (duplicateDocs.some(Boolean)) throw error("Identifiant de retour déjà utilisé dans une autre opération financière.", "already-exists");
           const productPath=storePath+"/products/"+purchase.productId;
           const productDoc=await get(env,productPath,transaction);
           const product=productDoc&&productDoc.fields?decodeFields(productDoc.fields):{};
@@ -325,7 +345,9 @@ export function createComptivaFinancialOperations(deps = {}) {
             if(row.id!==id||row.organizationId!==orgId||row.storeId!==storeId||row.purchaseId!==body.purchaseId||
                row.productId!==purchase.productId||typeof row.quantity!=="number"||row.quantity<=0||
                !Number.isSafeInteger(row.refundAmount)||row.refundAmount!==Math.round(row.quantity*purchase.unitPrice)||
-               row.currency!==(purchase.currency||"GNF")||seen.has(id)) throw error("Historique des retours fournisseur incohérent.");
+               row.currency!==(purchase.currency||"GNF")||seen.has(id)||
+               (row.date !== undefined && (!validIsoDate(row.date) || row.date < (purchase.date || row.date) || row.date > returnDate)))
+              throw error("Historique des retours fournisseur incohérent.");
             seen.add(id);historyQty+=q(row.quantity);historyAmount+=row.refundAmount;
           }
           const returned=purchase.returnedQuantity===undefined?0:purchase.returnedQuantity;
@@ -340,7 +362,7 @@ export function createComptivaFinancialOperations(deps = {}) {
           await commit(env,transaction,[
             {type:"update",path:productPath,fields:fields({quantity:(q(product.quantity)-q(body.quantity))/100}),updateMask:["quantity"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]},
             {type:"update",path:purchasePath,fields:fields({returnedQuantity:next/100,returnedAmount:recorded+refund}),updateMask:["returnedQuantity","returnedAmount"],transforms:[{fieldPath:"updatedAt",setToServerValue:"REQUEST_TIME"}]},
-            {type:"create",path:returnPath,fields:fields({id:body.returnId,organizationId:orgId,storeId,purchaseId:body.purchaseId,productId:purchase.productId,supplierName:purchase.supplier||"",quantity:body.quantity,refundAmount:refund,currency:purchase.currency||"GNF",method:body.method,reason:body.reason.trim(),createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+            {type:"create",path:returnPath,fields:fields({id:body.returnId,organizationId:orgId,storeId,purchaseId:body.purchaseId,productId:purchase.productId,supplierName:purchase.supplier||"",quantity:body.quantity,refundAmount:refund,currency:purchase.currency||"GNF",method:body.method,reason:body.reason.trim(),date:returnDate,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
             {type:"create",path:movementPath,fields:fields({id:"supplier_return_"+body.returnId,organizationId:orgId,storeId,productId:purchase.productId,movementType:"supplier_return",operationId:body.returnId,quantityDelta:-body.quantity,idempotencyKey:"supplier_return_"+body.idempotencyKey,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
             {type:"create",path:ledgerPath,fields:fields({id:"supplier_return_"+body.returnId,organizationId:orgId,storeId,operationType:"supplier_return",operationId:body.returnId,direction:"inflow",amount:refund,currency:purchase.currency||"GNF",method:body.method,purchaseId:body.purchaseId,supplierName:purchase.supplier||"",idempotencyKey:body.idempotencyKey,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
             {type:"create",path:idemPath,fields:fields({returnId:body.returnId,signature,purchaseId:body.purchaseId,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
@@ -366,6 +388,10 @@ export function createComptivaFinancialOperations(deps = {}) {
             !["Espèces","Orange Money","Mobile Money","Avoir client"].includes(body.method) ||
             typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500)
           throw error("Retour client invalide : quantité, mode ou motif incorrect.", "invalid-argument");
+        const operationNow = clock();
+        if (!(operationNow instanceof Date) || !Number.isFinite(operationNow.getTime()))
+          throw error("Horloge serveur indisponible.");
+        const returnDate = operationNow.toISOString().slice(0, 10);
         const qtyUnits = Math.round(body.quantity * 100);
         const qty = qtyUnits / 100;
         const root = "organizations/" + orgId, store = root + "/stores/" + storeId;
@@ -384,7 +410,8 @@ export function createComptivaFinancialOperations(deps = {}) {
           const sale = decodeFields(saleDoc.fields);
           const salePaid = sale.paidAmount === undefined ? 0 : sale.paidAmount;
           const originalCredit = sale.creditAmount === undefined ? Math.max(0, sale.total - salePaid) : sale.creditAmount;
-          if (sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== body.saleId ||
+          if ((sale.date !== undefined && (!validIsoDate(sale.date) || returnDate < sale.date)) ||
+              sale.organizationId !== orgId || sale.storeId !== storeId || sale.id !== body.saleId ||
               sale.cancelledAt || !SAFE_ID.test(sale.productId || "") ||
               !Number.isFinite(sale.quantity) || sale.quantity <= 0 ||
               !Number.isSafeInteger(sale.unitPrice) || sale.unitPrice <= 0 ||
@@ -400,6 +427,16 @@ export function createComptivaFinancialOperations(deps = {}) {
           const debtPath = debtId ? store + "/debts/" + debtId : null;
           const history = await query(env, store + "/customerReturns", {where:{fieldPath:"saleId",op:"EQUAL",value:{stringValue:body.saleId}},limit:100,transaction});
           if (history.length >= 100) throw error("Historique des retours trop volumineux : vérification paginée nécessaire.","resource-exhausted");
+          const duplicatePaths = [
+            store + "/supplierReturns/" + body.returnId,
+            store + "/customerCredits/" + body.returnId,
+            store + "/payments/" + body.returnId,
+            store + "/sales/" + body.returnId,
+            store + "/purchases/" + body.returnId,
+            store + "/expenses/" + body.returnId
+          ];
+          const duplicateDocs = await Promise.all(duplicatePaths.map(path=>get(env,path,transaction)));
+          if (duplicateDocs.some(Boolean)) throw error("Identifiant de retour déjà utilisé dans une autre opération financière.", "already-exists");
           const paymentHistory = debtId ? await query(env, root + "/payments", {
             where:[{fieldPath:"organizationId",op:"EQUAL",value:{stringValue:orgId}},{fieldPath:"debtId",op:"EQUAL",value:{stringValue:debtId}}],
             limit:100,transaction,allDescendants:true
@@ -450,7 +487,8 @@ export function createComptivaFinancialOperations(deps = {}) {
                 !Number.isFinite(prior.quantity) || prior.quantity<=0 || !Number.isSafeInteger(gross) || gross<=0 ||
                 !Number.isSafeInteger(prior.refundAmount) || prior.refundAmount<0 ||
                 !Number.isSafeInteger(reduction) || reduction<0 || gross!==Math.round(prior.quantity*sale.unitPrice) ||
-                prior.refundAmount+reduction!==gross || !["Espèces","Orange Money","Mobile Money","Avoir client"].includes(prior.method))
+                prior.refundAmount+reduction!==gross || !["Espèces","Orange Money","Mobile Money","Avoir client"].includes(prior.method) ||
+                (prior.date !== undefined && (!validIsoDate(prior.date) || prior.date < (sale.date || prior.date) || prior.date > returnDate)))
               throw error("Historique des retours client incohérent.");
             returnedUnits+=Math.round(prior.quantity*100); refundedPaid+=prior.refundAmount;
             grossReturned+=gross; priorDebtReductions+=reduction;
@@ -521,7 +559,7 @@ export function createComptivaFinancialOperations(deps = {}) {
             {type:"create",path:returnPath,fields:fields({id:body.returnId,organizationId:orgId,storeId,saleId:body.saleId,
               productId:sale.productId,clientId:sale.clientId||null,quantity:qty,grossReturnAmount:grossReturn,
               debtReductionAmount:debtReduction,refundAmount:refund,currency,method:body.method,
-              reason:body.reason.trim(),signature,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
+              reason:body.reason.trim(),signature,date:returnDate,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
             {type:"create",path:movementPath,fields:fields({id:"customer_return_"+body.returnId,organizationId:orgId,storeId,
               productId:sale.productId,movementType:"customer_return",operationId:body.returnId,quantityDelta:qty,
               idempotencyKey:"customer_return_"+body.idempotencyKey,createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
@@ -533,7 +571,7 @@ export function createComptivaFinancialOperations(deps = {}) {
               createdBy:access.uid}),transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]},
             ...(body.method==="Avoir client"&&refund>0?[{type:"create",path:store+"/customerCredits/return_"+body.returnId,
               fields:fields({id:"return_"+body.returnId,organizationId:orgId,storeId,clientId:sale.clientId,type:"issued",
-                amount:refund,currency,date:clock().toISOString().slice(0,10),sourceReturnId:body.returnId,createdBy:access.uid}),
+                amount:refund,currency,date:returnDate,sourceReturnId:body.returnId,createdBy:access.uid}),
               transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}]:[]),
             {type:"create",path:idemPath,fields:fields({returnId:body.returnId,signature,createdBy:access.uid}),
               transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
