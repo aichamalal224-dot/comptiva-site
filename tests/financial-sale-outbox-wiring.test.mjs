@@ -18,3 +18,11 @@ test("une vente à crédit conserve le même identifiant de dette local et serve
   assert.match(html, /id:sale\.debtId,[^}]*saleId:sale\.id/);
   assert.match(ledger, /safeId\(record\.debtId\)/);
 });
+
+test("la vente est ajoutée au snapshot local avant son envoi dans la file", () => {
+  const localIndex = html.indexOf("db.sales.push(sale);");
+  const queueIndex = html.indexOf("financialOperationForOutbox={operationId:sale.id,type:'sale',record:sale}");
+  assert.notEqual(localIndex, -1);
+  assert.notEqual(queueIndex, -1);
+  assert.ok(localIndex < queueIndex, "la vente doit être persistée localement avant la mise en file");
+});
