@@ -130,11 +130,16 @@ function applyToSnapshot(type, record, current, nowIso) {
     if (sale.cancelledAt || sale.saleType !== "paid" ||
         !Number.isSafeInteger(Number(sale.unitPrice)) || sale.unitPrice <= 0 ||
         !qtyOk(sale.quantity) || sale.quantity <= 0 || !Number.isSafeInteger(Number(sale.total)) ||
-        Number(sale.total) !== Math.round(Number(sale.unitPrice) * Number(sale.quantity)))
-      return { error:"sale-not-returnable" };
+        Number(sale.total) !== Math.round(Number(sale.unitPrice) * Number(sale.quantity)) ||
+        !validDate(sale.date,today) || record.date < sale.date)
+      return { error:"sale-not-returnable-or-date-invalid" };
+    if ([...next.saleReturns,...next.supplierReturns,...next.customerCredits,...next.payments,
+      ...next.sales,...next.purchases,...next.expenses].some(item => item && item.id === record.id))
+      return { error:"return-id-duplicate" };
     const prior = next.saleReturns.filter(item => item && item.saleId === record.saleId);
     if (prior.some(item => !qtyOk(item.quantity) || item.quantity <= 0 ||
-        !Number.isSafeInteger(item.amount) || item.amount <= 0)) return { error:"return-history-invalid" };
+        !Number.isSafeInteger(item.amount) || item.amount <= 0 ||
+        !validDate(item.date,today) || item.date < sale.date)) return { error:"return-history-invalid" };
     const alreadyReturned = prior.reduce((sum,item) => sum + item.quantity,0);
     const remaining = Math.round(Number(sale.quantity)*100)-Math.round(alreadyReturned*100);
     const requested = Math.round(Number(record.quantity)*100);
@@ -171,11 +176,16 @@ function applyToSnapshot(type, record, current, nowIso) {
     if (matches.length !== 1) return { error:"purchase-not-unique" };
     const purchase = matches[0];
     if (!purchase.productId || !qtyOk(purchase.quantity) || purchase.quantity <= 0 ||
-        !Number.isSafeInteger(Number(purchase.amount)) || purchase.amount <= 0)
-      return { error:"purchase-stock-untracked" };
+        !Number.isSafeInteger(Number(purchase.amount)) || purchase.amount <= 0 ||
+        !validDate(purchase.date,today) || record.date < purchase.date)
+      return { error:"purchase-stock-untracked-or-date-invalid" };
+    if ([...next.saleReturns,...next.supplierReturns,...next.customerCredits,...next.payments,
+      ...next.sales,...next.purchases,...next.expenses].some(item => item && item.id === record.id))
+      return { error:"return-id-duplicate" };
     const prior = next.supplierReturns.filter(item => item && item.purchaseId === record.purchaseId);
     if (prior.some(item => !qtyOk(item.quantity) || item.quantity <= 0 ||
-        !Number.isSafeInteger(item.amount) || item.amount <= 0)) return { error:"return-history-invalid" };
+        !Number.isSafeInteger(item.amount) || item.amount <= 0 ||
+        !validDate(item.date,today) || item.date < purchase.date)) return { error:"return-history-invalid" };
     const alreadyReturned = prior.reduce((sum,item) => sum + item.quantity,0);
     const remaining = Math.round(Number(purchase.quantity)*100)-Math.round(alreadyReturned*100);
     const requested = Math.round(Number(record.quantity)*100);

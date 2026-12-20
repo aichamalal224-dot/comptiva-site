@@ -10,7 +10,7 @@ const req=(body,method="POST")=>new Request("https://worker.test/api/financial/e
 const firestoreValue=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="number"?(Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v}):typeof v==="boolean"?{booleanValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(firestoreValue)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,firestoreValue(x)]))}};
 const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,firestoreValue(v)]))});
 const stable=v=>Array.isArray(v)?"["+v.map(stable).join(",")+"]":v&&typeof v==="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}":JSON.stringify(v);
-const baseDb=()=>({products:[{id:"product-1",name:"Riz",quantity:3.25,purchasePrice:5000,salePrice:7000}],purchases:[],expenses:[],sales:[],clients:[{id:"client-1",name:"Client"}],debts:[],payments:[]});
+const baseDb=()=>({products:[{id:"product-1",name:"Riz",quantity:3.25,purchasePrice:5000,salePrice:7000}],purchases:[],expenses:[],sales:[],saleReturns:[],supplierReturns:[],customerCredits:[],clients:[{id:"client-1",name:"Client"}],debts:[],payments:[]});
 const mainSnapshot=db=>({fields:{db:firestoreValue(db)}});
 function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,main=mainSnapshot(baseDb()),extraReads={},auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
  const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing,"users/merchant-1/comptivaData/main":main,...extraReads};
@@ -308,4 +308,36 @@ test("refuse un paiement antidaté par rapport à une dette créée dans le futu
  const h=harness({main:mainSnapshot(db)});
  assert.equal((await h.handler(req({operationId:record.id,type:"debtPayment",record}),env)).status,409);
  assert.equal(h.writes,null);
+});
+
+
+
+test("refuse un identifiant de retour client déjà utilisé et une date antérieure à la vente",async()=>{
+ const db=baseDb();
+ db.sales.push({id:"sale-date-1",product:"Riz",stockProductId:"product-1",quantity:2,unitPrice:7000,total:14000,date:"2026-12-17",saleType:"paid",clientId:"client-1"});
+ db.saleReturns.push({id:"return-used",saleId:"another-sale",quantity:0.5,amount:3500,date:"2026-12-17"});
+ const duplicate={id:"return-used",saleId:"sale-date-1",quantity:0.5,date:"2026-12-17",reason:"Test",restock:false,settlement:"Espèces"};
+ const duplicateRun=harness({main:mainSnapshot(db)});
+ assert.equal((await duplicateRun.handler(req({operationId:duplicate.id,type:"saleReturn",record:duplicate}),env)).status,409);
+ assert.equal(duplicateRun.writes,null);
+ const early={...duplicate,id:"return-early",date:"2026-12-16"};
+ const earlyDb=baseDb();earlyDb.sales.push({id:"sale-date-1",product:"Riz",quantity:2,unitPrice:7000,total:14000,date:"2026-12-17",saleType:"paid",clientId:"client-1"});
+ const earlyRun=harness({main:mainSnapshot(earlyDb)});
+ assert.equal((await earlyRun.handler(req({operationId:early.id,type:"saleReturn",record:early}),env)).status,409);
+ assert.equal(earlyRun.writes,null);
+});
+
+test("refuse un identifiant de retour fournisseur déjà utilisé et une date antérieure à l'achat",async()=>{
+ const db=baseDb();
+ db.purchases.push({id:"purchase-date-1",item:"Riz",supplier:"Fournisseur",productId:"product-1",quantity:4,amount:20000,date:"2026-12-17"});
+ db.supplierReturns.push({id:"return-used-supplier",purchaseId:"other-purchase",quantity:1,amount:5000,date:"2026-12-17"});
+ const duplicate={id:"return-used-supplier",purchaseId:"purchase-date-1",quantity:1,date:"2026-12-17",reason:"Test",settlement:"Avoir fournisseur"};
+ const duplicateRun=harness({main:mainSnapshot(db)});
+ assert.equal((await duplicateRun.handler(req({operationId:duplicate.id,type:"supplierReturn",record:duplicate}),env)).status,409);
+ assert.equal(duplicateRun.writes,null);
+ const early={...duplicate,id:"return-supplier-early",date:"2026-12-16"};
+ const earlyDb=baseDb();earlyDb.purchases.push({id:"purchase-date-1",item:"Riz",supplier:"Fournisseur",productId:"product-1",quantity:4,amount:20000,date:"2026-12-17"});
+ const earlyRun=harness({main:mainSnapshot(earlyDb)});
+ assert.equal((await earlyRun.handler(req({operationId:early.id,type:"supplierReturn",record:early}),env)).status,409);
+ assert.equal(earlyRun.writes,null);
 });
