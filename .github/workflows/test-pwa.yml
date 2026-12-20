@@ -6,6 +6,7 @@ on:
     paths:
       - "index.html"
       - "manifest.webmanifest"
+      - "robots.txt"
       - "sw.js"
       - "comptiva-icon-*"
       - "comptiva-icon.svg"
@@ -20,6 +21,7 @@ on:
     paths:
       - "index.html"
       - "manifest.webmanifest"
+      - "robots.txt"
       - "sw.js"
       - "comptiva-icon-*"
       - "comptiva-icon.svg"
