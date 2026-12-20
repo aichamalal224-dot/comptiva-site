@@ -5,7 +5,7 @@
  */
 const SAFE_UID = /^[A-Za-z0-9_-]{1,128}$/;
 const SAFE_OPERATION = /^[A-Za-z0-9_-]{1,128}$/;
-const TYPES = new Set(["purchase", "expense", "sale", "saleReturn", "supplierReturn"]);
+const TYPES = new Set(["purchase", "expense", "sale", "saleReturn", "supplierReturn", "debtPayment", "creditApply"]);
 
 function readQueue(storage, key) {
   const raw = storage.getItem(key);
