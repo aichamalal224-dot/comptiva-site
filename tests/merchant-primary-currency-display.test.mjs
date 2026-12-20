@@ -4,8 +4,8 @@ import fs from 'node:fs';
 const index = fs.readFileSync('index.html', 'utf8');
 
 test('dashboard totals use the merchant primary currency formatter', () => {
-  assert.match(index, /formatCurrencyTotals\(totals,classicCurrencyConfig\(\)\.primaryCurrency\)/);
-  assert.match(index, /formatCurrencyTotals\(totals,classicCurrencyConfig\(\)\.primaryCurrency,true\)/);
+  assert.match(index, /formatCurrencyTotals\\(totals,config\\.primaryCurrency\\)/);
+  assert.match(index, /formatCurrencyTotals\\(totals,config\\.primaryCurrency,true\\)/);
 });
 
 test('initial financial placeholders do not falsely label every merchant as GNF', () => {
