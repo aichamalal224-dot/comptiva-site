@@ -15,6 +15,7 @@ on:
       - "tests/seller-presence-indicator.test.mjs"
       - "tests/service-worker.test.js"
       - "tests/check-inline-scripts.js"
+      - "tests/backup-restore.test.js"
       - "package.json"
       - ".github/workflows/test-pwa.yml"
   pull_request:
@@ -49,6 +50,8 @@ jobs:
           node-version: "20"
       - name: Vérifier la syntaxe et les contrôles d'intégration
         run: npm run test:syntax
+      - name: Vérifier les protections de sauvegarde, restauration et fusion multi-appareils
+        run: npm run test:backup-restore
       - name: Vérifier les indicateurs de présence Patron/Vendeur
         run: node --test tests/seller-presence-indicator.test.mjs
       - name: Vérifier le manifeste, les icônes et le fonctionnement du cache hors ligne
