@@ -15,7 +15,7 @@ function harness(overrides={},access={uid:"seller-1",role:"seller",permissions:[
  return {handler,reads,get writes(){return writes;},get rolled(){return rolled;}};
 }
 test("records paid sale, stock decrement, movement and idempotency atomically",async()=>{
- const h=harness();const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,debtId:null,alreadyApplied:false});
+ const h=harness();const res=await h.handler(req(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,currency:"GNF",debtId:null,alreadyApplied:false});
  assert.equal(h.writes.length,4);assert.equal(h.writes[0].fields.quantity.integerValue,"8");assert.equal(h.writes[1].fields.saleType.stringValue,"paid");assert.equal(h.writes[2].fields.movementType.stringValue,"sale");assert.equal(h.writes[3].fields.signature.stringValue.includes('"qtyUnits":200'),true);
 });
 test("creates client and debt for partial payment",async()=>{
@@ -27,14 +27,34 @@ test("rejects insufficient stock and overpayment",async()=>{
  const h2=harness();assert.equal((await h2.handler(req({...body,method:"Mixte",cashAmount:9000,mobileAmount:2000}),env)).status,400);
 });
 test("replay requires matching signature and both sale and movement",async()=>{
- const signature=JSON.stringify({orgId:"org-1",storeId:"store-1",saleId:"sale-1",productId:"rice-1",qtyUnits:200,method:"Espèces",cashAmount:0,mobileAmount:0,clientName:"",clientPhone:""});
+ const signature=JSON.stringify({orgId:"org-1",storeId:"store-1",saleId:"sale-1",productId:"rice-1",qtyUnits:200,method:"Espèces",cashAmount:0,mobileAmount:0,clientName:"",clientPhone:"",currency:"GNF"});
  const idem={fields:{signature:s(signature),total:i(10000),debtId:{nullValue:null}}};
  const sale={fields:{id:s("sale-1")}},movement={fields:{id:s("sale_sale-1")}};
  const h=harness({"organizations/org-1/saleIdempotency/idem-1":idem,"organizations/org-1/stores/store-1/sales/sale-1":sale,"organizations/org-1/stockMovements/sale_sale-1":movement});
- const res=await h.handler(req(),env);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,debtId:null,alreadyApplied:true});assert.equal(h.writes,undefined);assert.equal(h.rolled,true);
+ const res=await h.handler(req(),env);assert.deepEqual(await res.json(),{ok:true,saleId:"sale-1",total:10000,currency:"GNF",debtId:null,alreadyApplied:true});assert.equal(h.writes,undefined);assert.equal(h.rolled,true);
 });
 test("rejects production environment and missing debt permission",async()=>{
  assert.equal((await createComptivaRecordSaleHandler()(req(),{COMPTIVA_ENVIRONMENT:"production",FIREBASE_PROJECT_ID:"comptiva"})).status,503);
  const h=harness({}, {uid:"seller-1",role:"seller",permissions:[]});
  assert.equal((await h.handler(req({...body,method:"Crédit client",clientName:"Client"}),env)).status,403);
+});
+
+test("records an XOF sale using the XOF price and stores its currency",async()=>{
+ const xofProduct={fields:{...product.fields,salePrices:{mapValue:{fields:{GNF:i(5000),XOF:i(700)}}}}};
+ const access={uid:"seller-1",role:"seller",permissions:["debts:create"],store:{currencyMode:"GNF_AND_XOF",acceptedCurrencies:["GNF","XOF"]}};
+ const h=harness({"organizations/org-1/stores/store-1/products/rice-1":xofProduct},access);
+ const res=await h.handler(req({...body,currency:"XOF"}),env);
+ assert.equal(res.status,200);
+ const out=await res.json();
+ assert.equal(out.total,1400);
+ assert.equal(out.currency,"XOF");
+ assert.equal(h.writes[1].fields.currency.stringValue,"XOF");
+ assert.equal(h.writes[1].fields.unitPrice.integerValue,"700");
+});
+test("rejects XOF sale when store accepts only GNF without writing",async()=>{
+ const access={uid:"seller-1",role:"seller",permissions:["debts:create"],store:{currencyMode:"GNF_ONLY",acceptedCurrencies:["GNF"]}};
+ const h=harness({},access);
+ const res=await h.handler(req({...body,currency:"XOF"}),env);
+ assert.equal(res.status,409);
+ assert.equal(h.writes,undefined);
 });
