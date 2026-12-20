@@ -139,7 +139,7 @@ function applyToSnapshot(type, record, current, nowIso) {
     const prior = next.saleReturns.filter(item => item && item.saleId === record.saleId);
     if (prior.some(item => !qtyOk(item.quantity) || item.quantity <= 0 ||
         !Number.isSafeInteger(item.amount) || item.amount <= 0 ||
-        !validDate(item.date,today) || item.date < sale.date)) return { error:"return-history-invalid" };
+        !validDate(item.date,today) || item.date < sale.date || item.date > record.date)) return { error:"return-history-invalid" };
     const alreadyReturned = prior.reduce((sum,item) => sum + item.quantity,0);
     const remaining = Math.round(Number(sale.quantity)*100)-Math.round(alreadyReturned*100);
     const requested = Math.round(Number(record.quantity)*100);
@@ -185,7 +185,7 @@ function applyToSnapshot(type, record, current, nowIso) {
     const prior = next.supplierReturns.filter(item => item && item.purchaseId === record.purchaseId);
     if (prior.some(item => !qtyOk(item.quantity) || item.quantity <= 0 ||
         !Number.isSafeInteger(item.amount) || item.amount <= 0 ||
-        !validDate(item.date,today) || item.date < purchase.date)) return { error:"return-history-invalid" };
+        !validDate(item.date,today) || item.date < purchase.date || item.date > record.date)) return { error:"return-history-invalid" };
     const alreadyReturned = prior.reduce((sum,item) => sum + item.quantity,0);
     const remaining = Math.round(Number(purchase.quantity)*100)-Math.round(alreadyReturned*100);
     const requested = Math.round(Number(record.quantity)*100);
