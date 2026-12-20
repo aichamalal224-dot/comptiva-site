@@ -1931,7 +1931,7 @@ function krediRemoteDBIsStructurallyValid(data){
   // Keep the cloud snapshot contract aligned with restoreData(): core ledgers are mandatory.
   if(!Array.isArray(data.clients)||!Array.isArray(data.sales)||!Array.isArray(data.debts))return false;
   if(data.customerCredits!==undefined&&!Array.isArray(data.customerCredits))return false;
-  if(data.profile!==undefined&&(!data.profile||typeof data.profile!=='object'||Array.isArray(data.profile)||Object.keys(data.profile).some(key=>!['name','phone','address','updatedAt'].includes(key))||['name','phone','address','updatedAt'].some(key=>data.profile[key]!==undefined&&typeof data.profile[key]!=='string')))return false;
+  if(data.profile!==undefined&&(!data.profile||typeof data.profile!=='object'||Array.isArray(data.profile)||Object.keys(data.profile).some(key=>!['name','phone','address','updatedAt','currencyMode','primaryCurrency'].includes(key))||['name','phone','address','updatedAt'].some(key=>data.profile[key]!==undefined&&typeof data.profile[key]!=='string')||(data.profile.currencyMode!==undefined&&!['GNF_ONLY','XOF_ONLY','GNF_AND_XOF'].includes(data.profile.currencyMode))||(data.profile.primaryCurrency!==undefined&&!['GNF','XOF'].includes(data.profile.primaryCurrency))||(data.profile.currencyMode!==undefined&&data.profile.primaryCurrency!==undefined&&!window.ComptivaCurrencyModel?.normalizeStoreCurrencyConfig({mode:data.profile.currencyMode,primaryCurrency:data.profile.primaryCurrency})?.valid)))return false;
   const base=krediEmptyDB();
   for(const key of Object.keys(base)){
     if(data[key]!==undefined&&!Array.isArray(data[key]))return false;
