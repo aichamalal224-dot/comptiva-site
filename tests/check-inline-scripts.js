@@ -31,10 +31,10 @@ for (let i = 0; i < scripts.length; i++) {
 }
 if (!checked) throw new Error('No inline JavaScript blocks were checked.');
 
-if (!/creatorSetMultiStoreEntitlement\\('\+htmlJsArg\\(x\\.merchant\\.uid\\)\\+'/.test(html)) {
+if (!html.includes("creatorSetMultiStoreEntitlement('+htmlJsArg(x.merchant.uid)+,")) {
   throw new Error('Creator multi-store actions must serialize merchant IDs with the HTML-safe JavaScript argument helper.');
 }
-if (!/creatorReviewMerchantPaymentRequest\\('\+htmlJsArg\\(x\\.id\\)\\+','\\+htmlJsArg\\(x\\.currency\\)/.test(html)) {
+if (!html.includes("creatorReviewMerchantPaymentRequest('+htmlJsArg(x.id)+','+htmlJsArg(x.currency)+,")) {
   throw new Error('Creator payment actions must serialize request IDs and currency with the HTML-safe JavaScript argument helper.');
 }
 if (!html.includes('function htmlJsArg(value)')) {
