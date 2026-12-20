@@ -135,3 +135,13 @@ test("accepte les ventes dans la file financière durable",()=>{
  outbox.enqueue("merchant-a",{operationId:sale.id,type:"sale",record:sale});
  assert.equal(outbox.count("merchant-a"),1);
 });
+
+
+test("accepte les paiements de dette et les utilisations d'avoir dans la file durable",()=>{
+ const storage=memoryStorage(),outbox=createFinancialOutbox({storage,send:async()=>({status:201})});
+ const payment={id:"payment-queued",debtId:"debt-1",amount:1000,date:"2026-12-17",method:"Espèces"};
+ const application={id:"credit-apply-queued",debtId:"debt-1",creditId:"credit-1",amount:500,date:"2026-12-17"};
+ outbox.enqueue("merchant-a",{operationId:payment.id,type:"debtPayment",record:payment});
+ outbox.enqueue("merchant-a",{operationId:application.id,type:"creditApply",record:application});
+ assert.equal(outbox.count("merchant-a"),2);
+});
