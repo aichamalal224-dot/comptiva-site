@@ -113,6 +113,18 @@ test("détecte une signature altérée dans une file persistée",()=>{
 });
 
 
+test("accepte une vente et la conserve jusqu'à confirmation du serveur",async()=>{
+ const storage=memoryStorage(),sale={id:"sale-1",product:"Riz",quantity:2,unitPrice:5000,total:10000,date:"2026-12-20",saleType:"paid"};
+ const sent=[];
+ const outbox=createFinancialOutbox({storage,send:async item=>{sent.push(item);return{status:201,result:{operationId:item.operationId,stockUpdated:true}};}});
+ assert.deepEqual(outbox.enqueue("merchant-a",{operationId:sale.id,type:"sale",record:sale}),{queued:true,duplicate:false,count:1});
+ assert.equal(outbox.count("merchant-a"),1);
+ const result=await outbox.flush("merchant-a");
+ assert.equal(sent.length,1);assert.equal(sent[0].type,"sale");
+ assert.equal(result.sent,1);assert.equal(result.remaining,0);assert.deepEqual(result.confirmed,[{operationId:"sale-1",stockUpdated:true}]);
+ assert.equal(outbox.count("merchant-a"),0);
+});
+
 test("accepte et conserve les deux catégories de retours dans la file hors connexion",()=>{
  const storage=memoryStorage(),outbox=createFinancialOutbox({storage,send:async()=>({status:201})});
  outbox.enqueue("merchant-a",{operationId:saleReturn.id,type:"saleReturn",record:saleReturn});
