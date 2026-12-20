@@ -31,6 +31,44 @@ for (let i = 0; i < scripts.length; i++) {
 }
 if (!checked) throw new Error('No inline JavaScript blocks were checked.');
 
+if (!html.includes("creatorSetMultiStoreEntitlement('+htmlJsArg(x.merchant.uid)+',")) {
+  throw new Error('Creator multi-store actions must serialize merchant IDs with the HTML-safe JavaScript argument helper.');
+}
+if (!html.includes("creatorReviewMerchantPaymentRequest('+htmlJsArg(x.id)+','+htmlJsArg(x.currency)+',")) {
+  throw new Error('Creator payment actions must serialize request IDs and currency with the HTML-safe JavaScript argument helper.');
+}
+
+for (const supportAction of [
+  "openSupportConversation('+htmlJsArg(t.id)+')",
+  "replySupportMessage('+htmlJsArg(ticketId)+')",
+  "openCreatorSupportConversation('+htmlJsArg(t.id)+')",
+  "creatorReplySupportMessage('+htmlJsArg(ticketId)+')"
+]) {
+  if (!html.includes(supportAction)) {
+    throw new Error('Support conversation actions must serialize dynamic ticket IDs with htmlJsArg: ' + supportAction);
+  }
+}
+if (!html.includes('function htmlJsArg(value)')) {
+  throw new Error('Dynamic JavaScript arguments in double-quoted HTML attributes must use the dedicated HTML-safe serializer.');
+}
+const argumentHelperStart = html.indexOf('function jsStringArg(value)');
+const argumentHelperEnd = html.indexOf('\nfunction money(', argumentHelperStart);
+if (argumentHelperStart < 0 || argumentHelperEnd < 0) throw new Error('JavaScript argument escaping helpers are missing.');
+const argumentHelperContext = {};
+vm.runInNewContext(html.slice(argumentHelperStart, argumentHelperEnd) + '; this.htmlJsArg = htmlJsArg;', argumentHelperContext);
+const hostileTicketId = `ticket');globalThis.injected=true;//"&<`;
+const encodedTicketId = argumentHelperContext.htmlJsArg(hostileTicketId);
+if (encodedTicketId.includes('"') || !encodedTicketId.includes('&quot;')) {
+  throw new Error('HTML attribute serializer must encode all double quotes while preserving a valid JavaScript string literal.');
+}
+const decodedTicketArgument = encodedTicketId.replace(/&quot;/g, '"');
+const argumentExecutionContext = { injected: false, capture: value => value };
+const capturedTicketId = vm.runInNewContext('capture(' + decodedTicketArgument + ')', argumentExecutionContext);
+if (capturedTicketId !== hostileTicketId || argumentExecutionContext.injected) {
+  throw new Error('Ticket IDs must remain inert data after HTML entity decoding and JavaScript execution.');
+}
+
+
 const trialStart = html.indexOf('async function startTrial(){');
 const trialEnd = html.indexOf('\nfunction copyMerchantMessage()', trialStart);
 if (trialStart < 0 || trialEnd < 0) throw new Error('Secure merchant trial UI handler is missing.');

@@ -2,7 +2,7 @@ name: Vérifier la PWA COMPTIVA
 
 on:
   push:
-    branches: [main, test/cloudflare-firebase-foundation]
+    branches: [main, test/cloudflare-firebase-foundation, fix/support-argument-escaping-test-rebased]
     paths:
       - "index.html"
       - "manifest.webmanifest"
@@ -11,7 +11,6 @@ on:
       - "comptiva-icon.svg"
       - "multi-store-app.js"
       - "multi-store-model.js"
-      - "tests/seller-presence-indicator.test.mjs"
       - "tests/seller-presence-indicator.test.mjs"
       - "tests/service-worker.test.js"
       - "tests/check-inline-scripts.js"
