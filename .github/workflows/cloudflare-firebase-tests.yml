@@ -15,7 +15,7 @@ on:
       - "functions/package.json"
       - ".github/workflows/cloudflare-firebase-tests.yml"
   pull_request:
-    branches: [main, test/cloudflare-firebase-foundation]
+    branches: [main, test/cloudflare-firebase-foundation, feat/server-authoritative-debt-payments-test]
     paths:
       - "cloudflare-firebase.mjs"
       - "cloudflare-authorization.mjs"
