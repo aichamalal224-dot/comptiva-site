@@ -54,7 +54,7 @@ jobs:
           const body = await r.json();
           const operations = body.enabledOperations;
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              !Array.isArray(operations) || operations.length < 31 ||
+              !Array.isArray(operations) || operations.length < 31 || operations.length > 50 ||
               new Set(operations).size !== operations.length || !operations.includes("process-subscription-reminders")) {
             console.error("Worker TEST health invalid:", { status: r.status, ok: body.ok, environment: body.environment,
               operationCount: Array.isArray(operations) ? operations.length : null, error: body.error || null });
