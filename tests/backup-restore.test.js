@@ -130,7 +130,7 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.match(restore, /preRestoreArchive/);
     assert.match(restore, /krediRestoreInProgress=true/);
     assert.match(restore, /invalid-stable-record-ids/);
-    assert.match(restore, /if\\(tables\\.some\\(table=>!krediRestoreUniqueIds\\(restored\\[table\\]\\)\\)\\)throw new Error\\('invalid-stable-record-ids'\\)/);
+    assert.ok(restore.includes("if(tables.some(table=>!krediRestoreUniqueIds(restored[table])))throw new Error('invalid-stable-record-ids')"));
     assert.ok(restore.indexOf('if(!saveDB())') < restore.indexOf('krediQueueCloudSave()'));
     assert.match(restore, /krediRestoreInProgress=false;krediQueueCloudSave\(\)/);
   });
