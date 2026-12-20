@@ -123,6 +123,20 @@ function summarizeFinancialRecords(records, kind, dateFilter) {
   return { valid: true, totals, counts };
 }
 /** Refunds stay in the original operation's currency and cannot exceed its remaining amount. */
+/** Display totals in the merchant's primary currency first. Keep a non-zero
+ * secondary-currency balance visible; never combine unlike currencies. */
+function formatCurrencyTotals(totals, primaryCurrency = 'GNF', signed = false) {
+  const primary = normalizeCurrencyCode(primaryCurrency);
+  if (!primary || !totals || typeof totals !== 'object' || Array.isArray(totals)) return 'À vérifier';
+  for (const code of ['GNF', 'XOF']) {
+    if (!Number.isSafeInteger(totals[code]) || (!signed && totals[code] < 0)) return 'À vérifier';
+  }
+  const secondary = primary === 'GNF' ? 'XOF' : 'GNF';
+  const parts = [formatCurrencyAmount(totals[primary], primary)];
+  if (totals[secondary] !== 0) parts.push(formatCurrencyAmount(totals[secondary], secondary));
+  return parts.join(' · ');
+}
+
 function validateRefundCurrency(original, refund, alreadyRefunded = 0) {
   if (!original || typeof original !== 'object' || !refund || typeof refund !== 'object' ||
       !Number.isSafeInteger(original.amount) || original.amount <= 0 ||
@@ -138,7 +152,7 @@ function validateRefundCurrency(original, refund, alreadyRefunded = 0) {
 
 const api = Object.freeze({ CURRENCIES, STORE_CURRENCY_MODES, normalizeCurrencyCode,
   normalizeStoreCurrencyConfig, isCurrencyAccepted, resolveRecordCurrency,
-  validateCurrencyAmount, validateTransactionCurrency, formatCurrencyAmount, sumByCurrency, calculateDebtBalance, validateFinancialRecord, summarizeFinancialRecords, validateRefundCurrency });
+  validateCurrencyAmount, validateTransactionCurrency, formatCurrencyAmount, sumByCurrency, calculateDebtBalance, validateFinancialRecord, summarizeFinancialRecords, validateRefundCurrency, formatCurrencyTotals });
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') Object.defineProperty(window, 'ComptivaCurrencyModel', {
   value: api, configurable: false, enumerable: false, writable: false
