@@ -181,3 +181,16 @@ test("unverified account cannot impersonate Creator by email",async()=>{
  assert.equal(response.status,403);
  assert.equal(committed,false);
 });
+
+
+test("support ticket endpoints reject unauthenticated requests",async()=>{
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>{throw new Error("invalid token");}
+ });
+ const listResponse=await handlers.tickets(req("https://worker.test/api/support/tickets"),env);
+ const conversationResponse=await handlers.conversation(req("https://worker.test/api/support/conversation?ticketId=t-1"),env);
+ const sendResponse=await handlers.send(post("https://worker.test/api/support/messages",{subject:"Stock",category:"Assistance",body:"Bonjour"}),env);
+ assert.equal(listResponse.status,401);
+ assert.equal(conversationResponse.status,401);
+ assert.equal(sendResponse.status,401);
+});
