@@ -221,7 +221,7 @@ test("enregistre un paiement partiel de dette atomiquement et calcule le solde r
 });
 
 test("convertit uniquement le trop-perçu en avoir client sans surpayer la dette",async()=>{
- const db=baseDb();db.clients.push({id:"client-1",name:"Client"});
+ const db=baseDb();
  db.debts.push({id:"debt-1",clientId:"client-1",amount:3000,date:"2026-12-17"});
  const record={id:"payment-2",debtId:"debt-1",amount:3500,date:"2026-12-17",method:"Orange Money"};
  const h=harness({main:mainSnapshot(db)});
