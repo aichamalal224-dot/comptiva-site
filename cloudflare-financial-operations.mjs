@@ -187,7 +187,7 @@ export function createComptivaFinancialOperations(deps = {}) {
             get(env, ledgerPath, transaction),
             query(env, paymentsPath, { where: {
               fieldPath: "debtId", op: "EQUAL", value: { stringValue: sale.debtId }
-            }, limit: 100, transaction, allDescendants: true })
+            }, limit: 100, transaction })
           ]);
           if (payments.length >= 100) throw error("Historique des paiements trop volumineux : vérification paginée nécessaire.", "resource-exhausted");
           const debt = debtDoc && debtDoc.fields ? decodeFields(debtDoc.fields) : {};

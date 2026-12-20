@@ -42,7 +42,7 @@ test("unpaid credit sale cancellation restores stock and writes debt, sale, move
   assert.equal(f.writes[0].fields.quantity.integerValue,"5");
   assert.equal(f.writes[1].fields.status.stringValue,"cancelled");
   assert.equal(f.writes[2].fields.cancellationReason.stringValue,"unpaid_credit_sale");
-  assert.equal(f.queryOptions.allDescendants,true,"les paiements doivent être recherchés dans tout le groupe de collections");
+  assert.equal(f.queryOptions.allDescendants,undefined,"la recherche des paiements doit rester limitée au magasin de la vente");
 });
 
 test("unpaid credit sale cancellation refuses seller role and any debt repayment",async()=>{
