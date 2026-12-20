@@ -6,6 +6,11 @@ on:
 permissions:
   contents: read
 
+# Manual live checks share the same lock as deploy + integration.
+concurrency:
+  group: comptiva-business-worker-test
+  cancel-in-progress: false
+
 jobs:
   live-test:
     timeout-minutes: 8
