@@ -10,7 +10,7 @@ const req=(body,method="POST")=>new Request("https://worker.test/api/financial/e
 const firestoreValue=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="number"?(Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v}):typeof v==="boolean"?{booleanValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(firestoreValue)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,firestoreValue(x)]))}};
 const doc=value=>({fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,firestoreValue(v)]))});
 const stable=v=>Array.isArray(v)?"["+v.map(stable).join(",")+"]":v&&typeof v==="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}":JSON.stringify(v);
-const baseDb=()=>({products:[{id:"product-1",name:"Riz",quantity:3.25,purchasePrice:5000,salePrice:7000}],purchases:[],expenses:[],sales:[],clients:[],debts:[],payments:[]});
+const baseDb=()=>({products:[{id:"product-1",name:"Riz",quantity:3.25,purchasePrice:5000,salePrice:7000}],purchases:[],expenses:[],sales:[],clients:[{id:"client-1",name:"Client"}],debts:[],payments:[]});
 const mainSnapshot=db=>({fields:{db:firestoreValue(db)}});
 function harness({directory=doc({uid:"merchant-1"}),subscription=doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z")}),existing=null,main=mainSnapshot(baseDb()),extraReads={},auth=async()=>principal,clock=()=>Date.parse("2026-12-17T12:00:00Z")}={}) {
  const reads={"merchantDirectory/merchant-1":directory,"merchantSubscriptions/merchant-1":subscription,"merchantFinancialOperations/merchant-1/entries/purchase-1":existing,"merchantFinancialOperations/merchant-1/entries/expense-1":existing,"users/merchant-1/comptivaData/main":main,...extraReads};
@@ -173,9 +173,6 @@ test("retour fournisseur refuse de dépasser le stock disponible",async()=>{
  const h=harness({main:mainSnapshot(db)});
  const response=await h.handler(req({operationId:record.id,type:"supplierReturn",record}),env);
  assert.equal(response.status,409);assert.equal(h.writes,null);
-});
-
-rt.equal(h.writes,null);
 });
 
 test("enregistre une vente payée et déduit le stock atomiquement",async()=>{
