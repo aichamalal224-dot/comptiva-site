@@ -62,6 +62,13 @@ export async function dispatchComptivaStoreRequest(
     if (error && error.code === "permission-denied") {
       return json({ error: "Accès refusé." }, 403);
     }
+    // Diagnostic privé côté Worker : ne jamais exposer les détails internes au commerçant.
+    console.error("COMPTIVA_STORE_OPERATION_FAILED", JSON.stringify({
+      operation: operationName,
+      code: typeof error?.code === "string" ? error.code.slice(0, 80) : "unknown",
+      status: Number.isInteger(error?.status) ? error.status : null,
+      message: String(error?.message || "Erreur inconnue").replace(/[\\r\\n]+/g, " ").slice(0, 240)
+    }));
     return json({ error: "Opération impossible pour le moment." }, 500);
   }
 }
