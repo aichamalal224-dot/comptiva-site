@@ -1,7 +1,7 @@
 {
   "name": "COMPTIVA — Gestion de commerce",
   "short_name": "COMPTIVA",
-  "description": "Votre commerce, votre maîtrise. Le client, notre priorité.",
+  "description": "Votre commerce, votre maîtrise.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
