@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# Serialize deployment and live checks against the single shared TEST Worker.
+concurrency:
+  group: comptiva-business-worker-test
+  cancel-in-progress: false
+
 jobs:
   deploy-test:
     if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional'

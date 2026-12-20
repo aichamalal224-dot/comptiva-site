@@ -2,15 +2,14 @@ name: COMPTIVA live business integration TEST
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - test/cloudflare-firebase-foundation
-    paths:
-      - "functions/test-cloudflare-business-live.integration.mjs"
-      - ".github/workflows/test-cloudflare-business-live.yml"
 
 permissions:
   contents: read
+
+# Manual live checks share the lock with deployment and post-deploy integration.
+concurrency:
+  group: comptiva-business-worker-test
+  cancel-in-progress: false
 
 jobs:
   live-test:
