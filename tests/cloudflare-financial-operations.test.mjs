@@ -281,3 +281,62 @@ test("customer return Worker operation reduces debt before refund and validates 
   assert.equal(writes.find(w=>w.path.endsWith("/debts/debt_sale1")).fields.amount.integerValue,"2000");
   assert.equal(writes.find(w=>w.path.endsWith("/financialLedger/customer_return_return2")).fields.refundAmount.integerValue,"1000");
 });
+
+
+test("supplier return Worker rejects a return dated before its purchase using the server clock", async () => {
+  const docs=new Map([
+    ["organizations/org1/stores/store1/purchases/purchase1",doc({
+      id:"purchase1",organizationId:"org1",storeId:"store1",productId:"product1",
+      quantity:5,unitPrice:1000,amount:5000,paidAmount:5000,currency:"GNF",method:"Espèces",date:"2026-12-21"
+    })]
+  ]);
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,clock:()=>new Date("2026-12-20T12:00:00.000Z"),begin:async()=>"tx",
+    getInTransaction:async(_e,path)=>docs.get(path)||null,query:async()=>[],
+    commit:async()=>{throw new Error("commit must not happen");},rollback:async()=>{}
+  });
+  const request=new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    purchaseId:"purchase1",returnId:"return1",idempotencyKey:"idem1",quantity:1,method:"Espèces",reason:"Marchandise endommagée"
+  })});
+  await assert.rejects(ops["supplier-return"].execute({request,env:{},orgId:"org1",storeId:"store1",access:{role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"}}),/Pièce d’achat incohérente/i);
+});
+
+test("customer return Worker rejects a return dated before its sale using the server clock", async () => {
+  const docs=new Map([
+    ["organizations/org1/stores/store1/sales/sale1",doc({
+      id:"sale1",organizationId:"org1",storeId:"store1",productId:"product1",quantity:2,
+      unitPrice:5000,total:10000,paidAmount:10000,creditAmount:0,currency:"GNF",date:"2026-12-21"
+    })]
+  ]);
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,clock:()=>new Date("2026-12-20T12:00:00.000Z"),begin:async()=>"tx",
+    getInTransaction:async(_e,path)=>docs.get(path)||null,query:async()=>[],
+    commit:async()=>{throw new Error("commit must not happen");},rollback:async()=>{}
+  });
+  const request=new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    saleId:"sale1",returnId:"return1",idempotencyKey:"idem1",quantity:1,method:"Espèces",reason:"Produit défectueux"
+  })});
+  await assert.rejects(ops["customer-return"].execute({request,env:{},orgId:"org1",storeId:"store1",access:{role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"}}),/Vente ou ventilation/i);
+});
+
+test("customer return Worker refuses an ID already used by another financial collection", async () => {
+  const docs=new Map([
+    ["organizations/org1/stores/store1/sales/sale1",doc({
+      id:"sale1",organizationId:"org1",storeId:"store1",productId:"product1",quantity:2,
+      unitPrice:5000,total:10000,paidAmount:10000,creditAmount:0,currency:"GNF"
+    })],
+    ["organizations/org1/stores/store1/products/product1",doc({
+      organizationId:"org1",storeId:"store1",productId:"product1",quantity:3
+    })],
+    ["organizations/org1/stores/store1/payments/return-used",doc({id:"return-used",amount:1000})]
+  ]);
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,clock:()=>new Date("2026-12-20T12:00:00.000Z"),begin:async()=>"tx",
+    getInTransaction:async(_e,path)=>docs.get(path)||null,query:async()=>[],
+    commit:async()=>{throw new Error("commit must not happen");},rollback:async()=>{}
+  });
+  const request=new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    saleId:"sale1",returnId:"return-used",idempotencyKey:"idem1",quantity:1,method:"Espèces",reason:"Produit défectueux"
+  })});
+  await assert.rejects(ops["customer-return"].execute({request,env:{},orgId:"org1",storeId:"store1",access:{role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"}}),/Identifiant de retour déjà utilisé/i);
+});
