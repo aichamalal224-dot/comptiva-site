@@ -23,6 +23,11 @@ const runtime = vm.runInNewContext([
 
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
+const restoreIdRuntime = vm.runInNewContext([
+  section('function krediRestoreUniqueIds(', 'function restoreData('),
+  ';({ krediRestoreUniqueIds })'
+].join('\n'));
+
 const reminderRuntime = vm.runInNewContext([
   section('function krediSubscriptionReminderMessage(', 'function renderSubscriptionReminder('),
   ';({ krediSubscriptionReminderMessage })'
@@ -105,6 +110,17 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.match(backup, /25\*1024\*1024/);
   });
 
+  it('rejects missing, blank, non-string and duplicate IDs in every restored table', function () {
+    const tables = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
+    for (const table of tables) {
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: table + '-1' }]), true, table + ' valid ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ name: 'missing' }]), false, table + ' missing ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: '' }]), false, table + ' blank ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 12 }]), false, table + ' non-string ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 'same' }, { id: 'same' }]), false, table + ' duplicate ID');
+    }
+  });
+
   it('validates restore ownership and financial references before changing stored data', function () {
     const restore = section('function restoreData(event)', 'function exportCSV(');
     assert.match(restore, /parsed\.uid!==restoreUid/);
@@ -113,6 +129,8 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.match(restore, /payment-total-exceeded/);
     assert.match(restore, /preRestoreArchive/);
     assert.match(restore, /krediRestoreInProgress=true/);
+    assert.match(restore, /invalid-stable-record-ids/);
+    assert.ok(restore.includes("if(tables.some(table=>!krediRestoreUniqueIds(restored[table])))throw new Error('invalid-stable-record-ids')"));
     assert.ok(restore.indexOf('if(!saveDB())') < restore.indexOf('krediQueueCloudSave()'));
     assert.match(restore, /krediRestoreInProgress=false;krediQueueCloudSave\(\)/);
   });
