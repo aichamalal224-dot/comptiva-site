@@ -308,6 +308,12 @@ export function createComptivaFinancialLedgerHandler(deps={}) {
       if (!directory || directory.uid !== uid) return json({error:"Compte commerçant introuvable."},403);
       if (!activeSubscription(subscription, nowMs))
         return json({error:"Abonnement expiré ou inactif. Opération bloquée."},403);
+      // The legacy snapshot is not a store-scoped ledger. Never write it for
+      // merchants explicitly entitled to multiple stores: that would mix
+      // financial records across stores. Keep the operation blocked until a
+      // transactionally authorized organization/store ledger is mounted.
+      if (subscription.multiStoreEnabled === true)
+        return json({error:"Registre multi-magasins indisponible sur cette route historique. Aucune écriture n’a été effectuée."},409);
       if (!main || !main.db) return json({error:"Le registre cloud doit être initialisé avant cette opération."},409);
       const signature = stable({type:body.type,record:body.record});
       if (existing) {
