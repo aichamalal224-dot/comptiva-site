@@ -209,7 +209,7 @@ test("refuse une vente qui dépasse le stock ou présente un total incohérent",
 
 
 test("enregistre un paiement partiel de dette atomiquement et calcule le solde restant",async()=>{
- const db=baseDb();db.clients.push({id:"client-1",name:"Client"});
+ const db=baseDb();
  db.debts.push({id:"debt-1",clientId:"client-1",amount:3000,date:"2026-12-17"});
  const record={id:"payment-1",debtId:"debt-1",amount:1000,date:"2026-12-17",method:"Espèces"};
  const h=harness({main:mainSnapshot(db)});
@@ -232,7 +232,7 @@ test("convertit uniquement le trop-perçu en avoir client sans surpayer la dette
 });
 
 test("applique un avoir uniquement au même client et dans la limite du crédit et de la dette",async()=>{
- const db=baseDb();db.clients.push({id:"client-1",name:"Client"},{id:"client-2",name:"Autre"});
+ const db=baseDb();db.clients.push({id:"client-2",name:"Autre"});
  db.debts.push({id:"debt-1",clientId:"client-1",amount:3000,date:"2026-12-17"});
  db.customerCredits=[{id:"credit-1",clientId:"client-1",type:"issued",amount:1500,date:"2026-12-17"}];
  const record={id:"credit-apply-1",debtId:"debt-1",creditId:"credit-1",amount:1000,date:"2026-12-17"};
