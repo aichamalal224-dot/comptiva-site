@@ -10,6 +10,7 @@ on:
       - 'cloudflare-subscription-reminders.mjs'
       - 'functions/test-cloudflare-business-live.integration.mjs'
       - 'tests/cloudflare-subscription-reminders.test.mjs'
+      - 'index.html'
       - '.github/workflows/test-cloudflare-business-live.yml'
 
 permissions:
@@ -18,7 +19,7 @@ permissions:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/cloudflare-firebase-foundation') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/feat/server-authoritative-debt-payments-test')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
