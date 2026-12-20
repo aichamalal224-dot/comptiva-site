@@ -15,6 +15,7 @@ on:
       - "comptiva-financial-outbox-bridge.js"
       - "tests/comptiva-financial-outbox.test.mjs"
       - "tests/financial-sale-outbox-wiring.test.mjs"
+      - "tests/financial-sale-outbox-wiring.test.mjs"
       - "tests/service-worker.test.js"
       - "tests/check-inline-scripts.js"
       - "package.json"
