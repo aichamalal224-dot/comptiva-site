@@ -143,7 +143,7 @@ function createRestoreHarness(options = {}) {
     krediSaveTimer: null, console
   };
   const restoreSource = section('function restoreData(event)', 'function exportCSV(');
-  const restoreData = vm.runInNewContext(restoreSource + '\\nrestoreData;', context);
+  const restoreData = vm.runInNewContext(restoreSource + '\nrestoreData;', context);
   const backup = JSON.stringify({ uid: '', data: { clients: [], sales: [], debts: [] } });
   restoreData({ target: { files: [{ size: Buffer.byteLength(backup), content: backup }], value: 'selected-backup.json' } });
   return { context, storage, alerts, originalDB, queued: () => queued, rendered: () => rendered };
