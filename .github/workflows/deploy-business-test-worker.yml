@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# Serialize deploy + live integration as one unit; all branches share one TEST Worker.
+concurrency:
+  group: comptiva-business-worker-test
+  cancel-in-progress: false
+
 jobs:
   deploy-test:
     if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional'
@@ -168,7 +173,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: '24.12.0'
           package-manager-cache: false
       - name: Install Firebase Admin SDK
         working-directory: functions
