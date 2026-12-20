@@ -31,6 +31,7 @@ on:
       - "tests/seller-presence-indicator.test.mjs"
       - "tests/service-worker.test.js"
       - "tests/check-inline-scripts.js"
+      - "tests/backup-restore.test.js"
       - "package.json"
       - ".github/workflows/test-pwa.yml"
   workflow_dispatch:
