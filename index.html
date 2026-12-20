@@ -917,7 +917,7 @@ function saveDB(){if(!krediIsCreator()&&subscription.legacyMigrationStatus==='co
 function id(prefix){return prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
  function jsStringArg(value){return JSON.stringify(String(value??'')).replace(/[&<>\u0027\u2028\u2029]/g,c=>({'&':'\\u0026','<':'\\u003c','>':'\\u003e',"'":'\\u0027','\u2028':'\\u2028','\u2029':'\\u2029'}[c]))}
-function htmlJsArg(value){return jsStringArg(value).replace(/\\\"/g,'&quot;')}
+function htmlJsArg(value){return jsStringArg(value).replace(/"/g,'&quot;')}
 function money(n,currency='GNF'){let value=Number(n);if(!Number.isSafeInteger(value))return '—';const model=window.ComptivaCurrencyModel;if(model&&typeof model.formatCurrencyAmount==='function')return model.formatCurrencyAmount(value,currency);return value.toLocaleString('fr-FR')+(currency==='XOF'?' FCFA':' GNF')}
 function moneyByCurrency(totals){if(!totals||typeof totals!=='object')return 'À vérifier';const parts=[];for(const code of ['GNF','XOF']){const amount=totals[code];if(!Number.isSafeInteger(amount)||amount<0)return 'À vérifier';if(amount>0)parts.push(money(amount,code))}return parts.length?parts.join(' · '):'0 GNF · 0 FCFA'}
 function moneyByCurrencySigned(totals){if(!totals||typeof totals!=='object')return 'À vérifier';const parts=[];for(const code of ['GNF','XOF']){const amount=totals[code];if(!Number.isSafeInteger(amount))return 'À vérifier';if(amount!==0)parts.push(money(amount,code))}return parts.length?parts.join(' · '):'0 GNF · 0 FCFA'}
