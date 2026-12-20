@@ -13,6 +13,7 @@ on:
       - "multi-store-model.js"
       - "multi-currency-model.js"
       - "tests/multi-currency-model.test.js"
+      - "tests/merchant-primary-currency-display.test.mjs"
       - "tests/seller-presence-indicator.test.mjs"
       - "tests/service-worker.test.js"
       - "tests/check-inline-scripts.js"
@@ -52,6 +53,8 @@ jobs:
         run: npm run test:syntax
       - name: Vérifier les règles et l’affichage des devises
         run: npm run test:currency-model
+      - name: Vérifier l’intégration de la devise principale dans l’interface
+        run: node --test tests/merchant-primary-currency-display.test.mjs
       - name: Vérifier les indicateurs de présence Patron/Vendeur
         run: node --test tests/seller-presence-indicator.test.mjs
       - name: Vérifier le manifeste, les icônes et le fonctionnement du cache hors ligne
