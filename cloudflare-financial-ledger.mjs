@@ -76,8 +76,12 @@ function applyToSnapshot(type, record, current, nowIso) {
     const debts = next.debts.filter(item => item && item.id === record.debtId);
     if (debts.length !== 1) return { error:"debt-not-unique" };
     const debt = debts[0];
-    if (debt.cancelledAt || !Number.isSafeInteger(Number(debt.amount)) || debt.amount <= 0 ||
-        !safeId(debt.clientId) || record.date < debt.date) return { error:"debt-invalid" };
+    const linkedClients = (next.clients || []).filter(item => item && item.id === debt.clientId);
+    if (debt.cancelledAt || !safeId(debt.id) || !Number.isSafeInteger(Number(debt.amount)) || debt.amount <= 0 ||
+        !safeId(debt.clientId) || linkedClients.length !== 1 || !validDate(debt.date,today) ||
+        record.date < debt.date) return { error:"debt-invalid" };
+    if (next.payments.some(item => item && item.id === record.id))
+      return { error:"payment-id-duplicate" };
     const history = next.payments.filter(item => item && item.debtId === debt.id);
     let paid = 0, latestDate = debt.date;
     for (const payment of history) {
@@ -93,6 +97,8 @@ function applyToSnapshot(type, record, current, nowIso) {
     if (type === "debtPayment") {
       const appliedAmount = Math.min(record.amount, remaining);
       const surplus = record.amount - appliedAmount;
+      if (surplus > 0 && next.customerCredits.some(item => item && item.id === record.id+"_credit"))
+        return { error:"credit-id-duplicate" };
       next.payments.push({id:record.id,debtId:debt.id,amount:appliedAmount,
         receivedAmount:record.amount,creditAmount:surplus,date:record.date,method:record.method});
       if (surplus > 0) next.customerCredits.push({id:record.id+"_credit",clientId:debt.clientId,
@@ -102,6 +108,11 @@ function applyToSnapshot(type, record, current, nowIso) {
     const credits = next.customerCredits.filter(item => item && item.id === record.creditId && item.type === "issued");
     if (credits.length !== 1 || credits[0].clientId !== debt.clientId) return { error:"credit-client-mismatch" };
     const credit = credits[0];
+    if (!safeId(credit.id) || !safeId(credit.clientId) || !Number.isSafeInteger(credit.amount) ||
+        credit.amount <= 0 || !validDate(credit.date,today) || record.date < credit.date)
+      return { error:"credit-invalid-or-not-yet-issued" };
+    if (next.customerCredits.some(item => item && item.id === record.id+"_applied"))
+      return { error:"credit-application-id-duplicate" };
     const used = next.customerCredits.filter(item => item && item.type === "applied" && item.sourceCreditId === credit.id)
       .reduce((sum,item) => sum + (Number.isSafeInteger(item.amount) && item.amount > 0 ? item.amount : NaN),0);
     const available = credit.amount - used;
