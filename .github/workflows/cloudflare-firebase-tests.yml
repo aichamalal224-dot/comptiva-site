@@ -2,7 +2,7 @@ name: COMPTIVA Cloudflare Firebase foundation tests
 
 on:
   push:
-    branches: [test/cloudflare-business-worker-isolated-v2, test/cloudflare-firebase-foundation]
+    branches: [test/cloudflare-business-worker-isolated-v2, test/cloudflare-firebase-foundation, fix/debt-ledger-identity-credit-dates]
     paths:
       - "cloudflare-*.mjs"
       - "tests/cloudflare-*.mjs"
