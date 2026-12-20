@@ -76,8 +76,10 @@ function applyToSnapshot(type, record, current, nowIso) {
     const debts = next.debts.filter(item => item && item.id === record.debtId);
     if (debts.length !== 1) return { error:"debt-not-unique" };
     const debt = debts[0];
-    if (debt.cancelledAt || !Number.isSafeInteger(Number(debt.amount)) || debt.amount <= 0 ||
-        !safeId(debt.clientId) || record.date < debt.date) return { error:"debt-invalid" };
+    const linkedClients = (next.clients || []).filter(item => item && item.id === debt.clientId);
+    if (debt.cancelledAt || !safeId(debt.id) || !Number.isSafeInteger(Number(debt.amount)) || debt.amount <= 0 ||
+        !safeId(debt.clientId) || linkedClients.length !== 1 || !validDate(debt.date,today) ||
+        record.date < debt.date) return { error:"debt-invalid" };
     if (next.payments.some(item => item && item.id === record.id))
       return { error:"payment-id-duplicate" };
     const history = next.payments.filter(item => item && item.debtId === debt.id);
