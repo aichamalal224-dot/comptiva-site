@@ -23,3 +23,13 @@ test('currency formatting fails closed instead of showing both currencies when t
   assert.ok(index.includes("if(!model||typeof model.formatCurrencyTotals!=='function')return 'À vérifier'"));
   assert.ok(!index.includes("return parts.length?parts.join(' · '):'0 GNF · 0 FCFA'"));
 });
+test('merchant currency profile fields pass structural validation only with valid values', () => {
+  const validatorStart = index.indexOf('function krediRemoteDBIsStructurallyValid(data)');
+  const validatorEnd = index.indexOf('function krediSaleClientReferenceValid', validatorStart);
+  assert.ok(validatorStart >= 0 && validatorEnd > validatorStart, 'structural validator should be present');
+  const validator = index.slice(validatorStart, validatorEnd);
+  assert.ok(validator.includes("'currencyMode','primaryCurrency'"), 'currency settings must be in the allowed profile schema');
+  assert.ok(validator.includes("['GNF_ONLY','XOF_ONLY','GNF_AND_XOF']"), 'currency mode must be constrained');
+  assert.ok(validator.includes("['GNF','XOF']"), 'primary currency must be constrained');
+  assert.ok(validator.includes('normalizeStoreCurrencyConfig'), 'mode and primary currency must be validated together');
+});
