@@ -166,7 +166,7 @@ try {
     const r = await call("credit-sale-cancel", ownerToken, {
       saleId: cancelSaleId, idempotencyKey: "cancelkey_" + runId.slice(0, 12)
     });
-    assert(r.status === 200 && r.data.data?.alreadyApplied === true, "Rejeu annulation non reconnu.");
+    assert(r.status === 200 && r.data.data?.alreadyApplied === true, "Rejeu annulation non reconnu : " + JSON.stringify({ status: r.status, data: r.data }));
   });
 
   // 3 — Supplier return: refund capped by amount actually paid, stock/purchase/history/ledger consistent.
