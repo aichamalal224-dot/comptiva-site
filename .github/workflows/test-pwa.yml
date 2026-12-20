@@ -14,6 +14,7 @@ on:
       - "comptiva-financial-outbox.mjs"
       - "comptiva-financial-outbox-bridge.js"
       - "tests/comptiva-financial-outbox.test.mjs"
+      - "tests/financial-sale-outbox-wiring.test.mjs"
       - "tests/service-worker.test.js"
       - "tests/check-inline-scripts.js"
       - "package.json"
@@ -55,5 +56,7 @@ jobs:
         run: npm run test:syntax
       - name: Tester la file financière hors connexion et ses accusés serveur
         run: node --test tests/comptiva-financial-outbox.test.mjs
+      - name: Vérifier le raccordement des ventes au registre financier serveur
+        run: node --test tests/financial-sale-outbox-wiring.test.mjs
       - name: Vérifier le manifeste, les icônes et le fonctionnement du cache hors ligne
         run: npm run test:service-worker
