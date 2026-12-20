@@ -15,7 +15,7 @@ on:
       - "functions/package.json"
       - ".github/workflows/cloudflare-firebase-tests.yml"
   pull_request:
-    branches: [main, test/cloudflare-firebase-foundation]
+    branches: [main, test/cloudflare-firebase-foundation, fix/server-financial-ledger-test]
     paths:
       - "cloudflare-firebase.mjs"
       - "cloudflare-authorization.mjs"
@@ -36,6 +36,7 @@ on:
       - "cloudflare-stock-transfer-dispatch.mjs"
       - "cloudflare-stock-transfer-receive.mjs"
       - "cloudflare-sale-record.mjs"
+      - "cloudflare-financial-ledger.mjs"
       - "cloudflare-patron-task-transition.mjs"
       - "cloudflare-patron-dashboard.mjs"
       - "cloudflare-organization-store-create.mjs"
