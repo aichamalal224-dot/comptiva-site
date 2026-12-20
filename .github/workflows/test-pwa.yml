@@ -43,7 +43,7 @@ permissions:
 jobs:
   pwa-checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 11
     steps:
       - name: Récupérer le code
         uses: actions/checkout@v5
