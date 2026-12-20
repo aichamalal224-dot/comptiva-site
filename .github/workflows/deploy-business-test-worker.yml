@@ -8,7 +8,6 @@ on:
       - feat/financial-ledger-offline-outbox
       - feat/server-authoritative-sales-test
       - feat/server-authoritative-debt-payments-test
-      - fix/debt-ledger-identity-credit-dates
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -22,7 +21,7 @@ permissions:
 
 jobs:
   deploy-test:
-    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/financial-ledger-offline-outbox","refs/heads/feat/server-authoritative-sales-test","refs/heads/feat/server-authoritative-debt-payments-test","refs/heads/fix/debt-ledger-identity-credit-dates"]'), github.ref)
+    if: contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/financial-ledger-offline-outbox","refs/heads/feat/server-authoritative-sales-test","refs/heads/feat/server-authoritative-debt-payments-test"]'), github.ref)
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
