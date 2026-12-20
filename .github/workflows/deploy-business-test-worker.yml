@@ -4,38 +4,28 @@ on:
   push:
     branches:
       - test/cloudflare-firebase-foundation
-      - fix/creator-notification-identity-test
-      - feat/automatic-trial-on-signup
-      - fix/merchant-currency-onboarding
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
       - 'wrangler.business-test.toml'
       - 'functions/**'
       - 'cloudflare-*.mjs'
-  workflow_dispatch:
-    inputs:
-      test_branch:
-        description: Branche à déployer sur l'environnement TEST
-        required: true
-        type: choice
-        default: feat/server-authoritative-debt-payments-test
-        options:
-          - feat/server-authoritative-debt-payments-test
-          - test/cloudflare-firebase-foundation
 
 permissions:
   contents: read
 
+# Serialize deployment and live integration for the shared TEST Worker.
+concurrency:
+  group: comptiva-business-worker-test
+  cancel-in-progress: false
+
 jobs:
   deploy-test:
-    if: (github.event_name == 'push' && contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/automatic-trial-on-signup","refs/heads/fix/merchant-currency-onboarding","refs/heads/feat/server-authoritative-debt-payments-test"]'), github.ref)) || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["feat/server-authoritative-debt-payments-test","test/cloudflare-firebase-foundation"]'), inputs.test_branch))
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt TEST sélectionné
         uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.test_branch || github.ref }}
 
       - name: Vérifier les paramètres TEST
         env:
@@ -148,11 +138,10 @@ jobs:
       - name: Checkout TEST branch
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.test_branch || github.ref }}
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: '24.12.0'
           package-manager-cache: false
       - name: Install Firebase Admin SDK
         working-directory: functions
