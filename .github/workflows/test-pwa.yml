@@ -16,7 +16,7 @@ on:
       - "package.json"
       - ".github/workflows/test-pwa.yml"
   pull_request:
-    branches: [main, fix/server-financial-ledger-test]
+    branches: [main, fix/server-financial-ledger-test, feat/financial-ledger-offline-outbox, feat/server-authoritative-sales-test, feat/server-authoritative-debt-payments-test, fix/financial-return-id-date-integrity]
     paths:
       - "index.html"
       - "manifest.webmanifest"
@@ -39,11 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Installer Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: "24"
+          node-version: '24.12.0'
       - name: Vérifier la syntaxe et les contrôles d'intégration
         run: npm run test:syntax
       - name: Vérifier le manifeste, les icônes et le fonctionnement du cache hors ligne
