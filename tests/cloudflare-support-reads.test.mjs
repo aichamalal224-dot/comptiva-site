@@ -140,3 +140,57 @@ test("new support ticket returns 503 when merchant directory verification fails 
  assert.equal(response.status,503);
  assert.deepEqual(await response.json(),{error:"Vérification du compte commerçant temporairement indisponible."});
 });
+
+
+test("merchant cannot read another merchant's support conversation",async()=>{
+ let queried=false;
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>({uid:"merchant-2",claims:{sub:"merchant-2",email:"other@example.test"}}),
+  readDocument:async()=>({merchantUid:"merchant-1",subject:"Stock"}),
+  query:async()=>{queried=true;return[];}
+ });
+ const response=await handlers.conversation(req("https://worker.test/api/support/conversation?ticketId=t-1"),env);
+ assert.equal(response.status,403);
+ assert.equal(queried,false);
+});
+
+test("merchant cannot reply to another merchant's support ticket",async()=>{
+ let committed=false;
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>({uid:"merchant-2",claims:{sub:"merchant-2",email:"other@example.test"}}),
+  begin:async()=>"tx",
+  getTx:async()=>({fields:ticketFields}),
+  commit:async()=>{committed=true;},
+  rollback:async()=>{}
+ });
+ const response=await handlers.send(post("https://worker.test/api/support/messages",{ticketId:"ticket-1",body:"Message non autorisé"}),env);
+ assert.equal(response.status,403);
+ assert.equal(committed,false);
+});
+
+test("unverified account cannot impersonate Creator by email",async()=>{
+ let committed=false;
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>({uid:"intruder",claims:{sub:"intruder",email:"mamadoumalald214@gmail.com",email_verified:false}}),
+  begin:async()=>"tx",
+  getTx:async()=>({fields:ticketFields}),
+  commit:async()=>{committed=true;},
+  rollback:async()=>{}
+ });
+ const response=await handlers.send(post("https://worker.test/api/support/messages",{ticketId:"ticket-1",body:"Usurpation"}),env);
+ assert.equal(response.status,403);
+ assert.equal(committed,false);
+});
+
+
+test("support ticket endpoints reject unauthenticated requests",async()=>{
+ const handlers=createComptivaSupportHandlers({
+  authenticate:async()=>{throw new Error("invalid token");}
+ });
+ const listResponse=await handlers.tickets(req("https://worker.test/api/support/tickets"),env);
+ const conversationResponse=await handlers.conversation(req("https://worker.test/api/support/conversation?ticketId=t-1"),env);
+ const sendResponse=await handlers.send(post("https://worker.test/api/support/messages",{subject:"Stock",category:"Assistance",body:"Bonjour"}),env);
+ assert.equal(listResponse.status,401);
+ assert.equal(conversationResponse.status,401);
+ assert.equal(sendResponse.status,401);
+});
