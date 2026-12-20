@@ -1,7 +1,6 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
 const index = fs.readFileSync('index.html', 'utf8');
 
 test('dashboard totals use the merchant primary currency formatter', () => {
