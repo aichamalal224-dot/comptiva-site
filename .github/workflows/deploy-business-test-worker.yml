@@ -155,7 +155,7 @@ jobs:
           console.log("Worker TEST OK — contrat /health exact : 43 opérations attendues, sans doublon ni opération manquante.");
           NODE
 
-# Re-deploy the isolated TEST Worker after route and transaction coverage updates.
+# Keep the shared TEST Worker on the 43-operation baseline after isolated branch validation; never leave a stacked PR preview deployed.
 
 
   live-integration:
