@@ -60,6 +60,14 @@ test("rend les répétitions idempotentes et refuse la réutilisation conflictue
  assert.equal((await harness({existing:conflict}).handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env)).status,409);
 });
 
+test("bloque le registre historique pour un commerçant autorisé multi-magasins sans aucune écriture",async()=>{
+ const h=harness({subscription:doc({status:"trial",trialEnd:Date.parse("2026-12-31T00:00:00Z"),multiStoreEnabled:true})});
+ const response=await h.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env);
+ assert.equal(response.status,409);
+ assert.match((await response.json()).error,/multi-magasins/);
+ assert.equal(h.writes,null);
+});
+
 test("refuse un registre cloud absent ou un stock produit incohérent sans écriture",async()=>{
  const absent=harness({main:null});
  assert.equal((await absent.handler(req({operationId:purchase.id,type:"purchase",record:purchase}),env)).status,409);
