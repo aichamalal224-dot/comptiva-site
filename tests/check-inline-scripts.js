@@ -30,6 +30,9 @@ for (let i = 0; i < scripts.length; i++) {
   checked++;
 }
 if (!checked) throw new Error('No inline JavaScript blocks were checked.');
+if (!html.includes('creatorSetMultiStoreEntitlement('+htmlJsArg(x.merchant.uid)+',')) {
+  throw new Error('Creator multi-store actions must serialize merchant IDs with the HTML-safe JavaScript argument helper.');
+}
 if (!html.includes('function htmlJsArg(value)')) {
   throw new Error('Dynamic JavaScript arguments in double-quoted HTML attributes must use the dedicated HTML-safe serializer.');
 }
