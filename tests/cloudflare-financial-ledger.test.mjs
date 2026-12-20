@@ -299,3 +299,13 @@ test("refuse un paiement si la date de dette est invalide ou si son client est a
  assert.equal((await missingClient.handler(req({operationId:orphanPayment.id,type:"debtPayment",record:orphanPayment}),env)).status,409);
  assert.equal(missingClient.writes,null);
 });
+
+
+test("refuse un paiement antidaté par rapport à une dette créée dans le futur",async()=>{
+ const db=baseDb();
+ db.debts.push({id:"debt-future",clientId:"client-1",amount:3000,date:"2026-12-18"});
+ const record={id:"payment-before-debt",debtId:"debt-future",amount:500,date:"2026-12-17",method:"Espèces"};
+ const h=harness({main:mainSnapshot(db)});
+ assert.equal((await h.handler(req({operationId:record.id,type:"debtPayment",record}),env)).status,409);
+ assert.equal(h.writes,null);
+});
