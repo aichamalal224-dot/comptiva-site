@@ -23,3 +23,32 @@ test('currency formatting fails closed instead of showing both currencies when t
   assert.ok(index.includes("if(!model||typeof model.formatCurrencyTotals!=='function')return 'À vérifier'"));
   assert.ok(!index.includes("return parts.length?parts.join(' · '):'0 GNF · 0 FCFA'"));
 });
+test('merchant currency profile fields pass structural validation only with valid values', () => {
+  const validatorStart = index.indexOf('function krediRemoteDBIsStructurallyValid(data)');
+  const validatorEnd = index.indexOf('function krediSaleClientReferenceValid', validatorStart);
+  assert.ok(validatorStart >= 0 && validatorEnd > validatorStart, 'structural validator should be present');
+  const validator = index.slice(validatorStart, validatorEnd);
+  assert.ok(validator.includes("'currencyMode','primaryCurrency'"), 'currency settings must be in the allowed profile schema');
+  assert.ok(validator.includes("['GNF_ONLY','XOF_ONLY','GNF_AND_XOF']"), 'currency mode must be constrained');
+  assert.ok(validator.includes("['GNF','XOF']"), 'primary currency must be constrained');
+  assert.ok(validator.includes('normalizeStoreCurrencyConfig'), 'mode and primary currency must be validated together');
+  assert.ok(validator.includes('(data.profile.currencyMode===undefined)!==(data.profile.primaryCurrency===undefined)'), 'mode and primary currency must be present together');
+});
+
+test('currency profile survives local hydration and backup restoration validation', () => {
+  const localStart = index.indexOf('const profileMalformed=db.profile!==undefined');
+  const localEnd = index.indexOf(';const malformed=', localStart);
+  assert.ok(localStart >= 0 && localEnd > localStart, 'local hydration profile validator should be present');
+  const localValidator = index.slice(localStart, localEnd);
+  assert.ok(localValidator.includes("'currencyMode','primaryCurrency'"));
+  assert.ok(localValidator.includes("['GNF_ONLY','XOF_ONLY','GNF_AND_XOF']"));
+  assert.ok(localValidator.includes('(db.profile.currencyMode===undefined)!==(db.profile.primaryCurrency===undefined)'), 'local profile must reject a partial currency pair');
+  const restoreStart = index.indexOf("if(restored.profile!==undefined");
+  const restoreEnd = index.indexOf("throw new Error('invalid-profile');", restoreStart);
+  assert.ok(restoreStart >= 0 && restoreEnd > restoreStart, 'backup restore profile validator should be present');
+  const restoreValidator = index.slice(restoreStart, restoreEnd);
+  assert.ok(restoreValidator.includes("'currencyMode','primaryCurrency'"));
+  assert.ok(restoreValidator.includes("['GNF','XOF']"));
+  assert.ok(restoreValidator.includes('normalizeStoreCurrencyConfig'));
+  assert.ok(restoreValidator.includes('(restored.profile.currencyMode===undefined)!==(restored.profile.primaryCurrency===undefined)'), 'backup must reject a partial currency pair');
+});
