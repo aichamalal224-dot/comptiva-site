@@ -34,14 +34,14 @@ if (!checked) throw new Error('No inline JavaScript blocks were checked.');
 if (!html.includes("creatorSetMultiStoreEntitlement('+htmlJsArg(x.merchant.uid)+',")) {
   throw new Error('Creator multi-store actions must serialize merchant IDs with the HTML-safe JavaScript argument helper.');
 }
-if (!html.includes("creatorReviewMerchantPaymentRequest('+htmlJsArg(x.id)+','+htmlJsArg(x.currency)+,")) {
+if (!html.includes("creatorReviewMerchantPaymentRequest('+htmlJsArg(x.id)+','+htmlJsArg(x.currency)+',")) {
   throw new Error('Creator payment actions must serialize request IDs and currency with the HTML-safe JavaScript argument helper.');
 }
 if (!html.includes('function htmlJsArg(value)')) {
   throw new Error('Dynamic JavaScript arguments in double-quoted HTML attributes must use the dedicated HTML-safe serializer.');
 }
 const argumentHelperStart = html.indexOf('function jsStringArg(value)');
-const argumentHelperEnd = html.indexOf('\\nfunction money(', argumentHelperStart);
+const argumentHelperEnd = html.indexOf('\nfunction money(', argumentHelperStart);
 if (argumentHelperStart < 0 || argumentHelperEnd < 0) throw new Error('JavaScript argument escaping helpers are missing.');
 const argumentHelperContext = {};
 vm.runInNewContext(html.slice(argumentHelperStart, argumentHelperEnd) + '; this.htmlJsArg = htmlJsArg;', argumentHelperContext);
