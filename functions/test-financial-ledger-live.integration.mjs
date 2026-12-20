@@ -163,10 +163,23 @@ try {
       "Annulation, dette, stock ou journal incohérent.");
   });
   await check("annulation crédit — rejeu idempotent", async () => {
+    const [saleReplay, debtReplay, movementReplay, ledgerReplay, idemReplay] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + cancelSaleId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + cancelDebtId).get(),
+      db.doc("organizations/" + orgId + "/stockMovements/sale_cancel_" + cancelSaleId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/sale_cancellation_" + cancelSaleId).get(),
+      db.doc("organizations/" + orgId + "/saleCancellationIdempotency/cancelkey_" + runId.slice(0, 12)).get()
+    ]);
     const r = await call("credit-sale-cancel", ownerToken, {
       saleId: cancelSaleId, idempotencyKey: "cancelkey_" + runId.slice(0, 12)
     });
-    assert(r.status === 200 && r.data.data?.alreadyApplied === true, "Rejeu annulation non reconnu : " + JSON.stringify({ status: r.status, data: r.data }));
+    const diagnostic = {
+      status: r.status, response: r.data,
+      sale: saleReplay.data(), debt: debtReplay.data(),
+      movement: movementReplay.data(), ledger: ledgerReplay.data(), idempotency: idemReplay.data()
+    };
+    assert(r.status === 200 && r.data.data?.alreadyApplied === true,
+      "Rejeu annulation non reconnu — diagnostic marqueurs TEST : " + JSON.stringify(diagnostic));
   });
 
   // 3 — Supplier return: refund capped by amount actually paid, stock/purchase/history/ledger consistent.
