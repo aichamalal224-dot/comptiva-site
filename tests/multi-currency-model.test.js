@@ -117,3 +117,15 @@ test('financial records reject impossible dates and invalid purchase quantities'
   assert.equal(currency.validateFinancialRecord({ id: 'A6', amount: 100, date: '2026-12-01', quantity: -1 }, 'purchase').reason, 'invalid_purchase_quantity');
   assert.equal(currency.validateFinancialRecord({ id: 'A7', amount: 100, date: '2026-12-01', quantity: 1.5 }, 'purchase').valid, true);
 });
+
+
+test('dashboard totals follow the merchant primary currency without hiding non-zero secondary balances', () => {
+  assert.equal(currency.formatCurrencyTotals({ GNF: 0, XOF: 0 }, 'GNF'), '0 GNF');
+  assert.equal(currency.formatCurrencyTotals({ GNF: 0, XOF: 0 }, 'XOF'), '0 FCFA');
+  assert.equal(currency.formatCurrencyTotals({ GNF: 125000, XOF: 0 }, 'GNF'), '125 000 GNF');
+  assert.equal(currency.formatCurrencyTotals({ GNF: 0, XOF: 5000 }, 'XOF'), '5 000 FCFA');
+  assert.equal(currency.formatCurrencyTotals({ GNF: 125000, XOF: 5000 }, 'XOF'), '5 000 FCFA · 125 000 GNF');
+  assert.equal(currency.formatCurrencyTotals({ GNF: -2500, XOF: 0 }, 'GNF', true), '-2 500 GNF');
+  assert.equal(currency.formatCurrencyTotals({ GNF: -2500, XOF: 0 }, 'GNF'), 'À vérifier');
+  assert.equal(currency.formatCurrencyTotals({ GNF: 0, XOF: 0 }, 'XAF'), 'À vérifier');
+});
