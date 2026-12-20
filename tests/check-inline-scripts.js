@@ -172,7 +172,7 @@ if (timestampContext.validateTimestamp('2026-02-28T14:02:00+00:00')) {
 }
 
 const cancelStart = html.indexOf('function comptivaCancelUnpaidCreditSale(');
-const cancelEnd = html.indexOf('\nfunction cancelUnpaidCreditSale(', cancelStart);
+const cancelEnd = html.indexOf('\nasync function cancelUnpaidCreditSale(', cancelStart);
 if (cancelStart < 0 || cancelEnd < 0) throw new Error('Credit-sale cancellation helper is missing.');
 const cancelSource = html.slice(cancelStart, cancelEnd);
 const cancelContext = {
@@ -387,3 +387,58 @@ void (async () => {
   console.error(error);
   process.exitCode = 1;
 });
+
+
+/* TEST financial purchase/expense writes must pass through the durable outbox. */
+if (!html.includes('<script type="module" src="comptiva-financial-outbox-bridge.js"></script>') ||
+    !html.includes('async function saveForm(e)') ||
+    !html.includes('financialOperationForOutbox={operationId:purchaseRecord.id,type:\'purchase\',record:purchaseRecord}') ||
+    !html.includes('financialOperationForOutbox={operationId:expenseRecord.id,type:\'expense\',record:expenseRecord}') ||
+    !html.includes('const useFinancialOutbox=!!(financialOperationForOutbox') ||
+    !html.includes('await window.comptivaFinancialOutboxReady') ||
+    !html.includes('outbox.enqueue(krediUser.uid,financialOperationForOutbox)') ||
+    !html.includes('outbox.flush(krediUser.uid)')) {
+  throw new Error('TEST purchase and expense forms must enqueue and replay through the durable server-confirmed financial outbox.');
+}
+if (!html.includes('function krediFinancialOutboxBlocksCloudSync()') ||
+    !html.includes('krediFinancialOutboxBlocksCloudSync()') ||
+    !html.includes('comptivaFlushFinancialOutbox(activeUser.uid)') ||
+    !html.includes('comptivaFlushFinancialOutbox(krediUser.uid)')) {
+  throw new Error('Legacy Firestore snapshot sync must remain blocked while financial entries await server acknowledgement and resume on login/reconnect.');
+}
+if (!html.includes('error.status=response.status;throw error;')) {
+  throw new Error('Worker HTTP rejections must retain their status so financial outbox entries are not misclassified as network failures.');
+}
+
+
+/* TEST unpaid-credit sale cancellation is a single server-side stock+ledger transaction. */
+const cancellationStart = html.indexOf('async function cancelUnpaidCreditSale(saleId){');
+const cancellationEnd = html.indexOf('function renderSales()', cancellationStart);
+if (cancellationStart < 0 || cancellationEnd < 0) {
+  throw new Error('The sale cancellation handler must remain present and asynchronous.');
+}
+const cancellationSource = html.slice(cancellationStart, cancellationEnd);
+if (!cancellationSource.includes("comptivaWorkerRequest('/api/financial/entry'") ||
+    !cancellationSource.includes("type:'saleCancellation'") ||
+    !cancellationSource.includes('serverResult.cancelledAt') ||
+    !cancellationSource.includes('comptivaCancelUnpaidCreditSale(db,saleId,serverResult.cancelledAt)')) {
+  throw new Error('TEST sale cancellation must be confirmed by the Worker before local state is saved.');
+}
+
+
+/* TEST return forms must submit both return types through the financial Worker outbox. */
+if (!html.includes("openForm('saleReturn')") || !html.includes("openForm('supplierReturn')") ||
+    !html.includes("type:'saleReturn'") || !html.includes("type:'supplierReturn'") ||
+    !html.includes("db.saleReturns.push") || !html.includes("db.supplierReturns.push") ||
+    !html.includes("financialOperationForOutbox={operationId:returnId,type:'saleReturn',record}") ||
+    !html.includes("financialOperationForOutbox={operationId:returnId,type:'supplierReturn',record}")) {
+  throw new Error('Both customer and supplier returns must use the durable server-confirmed financial outbox in TEST.');
+}
+
+
+/* Server-returned values must reconcile local return history before cloud snapshot sync. */
+if (!html.includes('function comptivaApplyFinancialOutboxConfirmations(confirmations)') ||
+    !html.includes('comptivaApplyFinancialOutboxConfirmations(result.confirmed)') ||
+    !html.includes('comptivaApplyFinancialOutboxConfirmations(replay.confirmed)')) {
+  throw new Error('Financial return records must use server-calculated amounts and timestamps before snapshot sync.');
+}
