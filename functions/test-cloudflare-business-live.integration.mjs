@@ -41,6 +41,7 @@ const transferId = "transfer_test";
 let ownerUid = "";
 let sellerUid = "";
 let trialUid = "";
+let localTrialUid = "";
 const createdAuthTokens = [];
 let creatorUid = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const createdPaths = [];
@@ -132,7 +133,7 @@ async function cleanup() {
   const audits = await db.collection("creatorAuditLog").where("merchantUid", "==", ownerUid).get().catch(() => null);
   if (audits) for (const doc of audits.docs) await doc.ref.delete();
   await recursiveDelete("organizations/" + orgId).catch(() => {});
-  for (const uid of [ownerUid, sellerUid, trialUid].filter(Boolean)) {
+  for (const uid of [ownerUid, sellerUid, trialUid, localTrialUid].filter(Boolean)) {
     await db.doc("merchantDirectory/" + uid).delete();
     await db.doc("merchantSubscriptions/" + uid).delete();
     await recursiveDelete("users/" + uid);
@@ -201,19 +202,20 @@ try {
   const owner = await createIdentity("owner");
   const seller = await createIdentity("seller");
   const trial = await createIdentity("trial");
-  ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
+  const localTrial = await createIdentity("trial-local-worker");
+  ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid; localTrialUid = localTrial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
 
   // Keep the disposable trial identity unverified: the new requirement is to
   // start its 14-day clock immediately after Firebase account creation.
-  const unverifiedTrialUser = await getAuth(app).getUser(trialUid);
+  const unverifiedTrialUser = await getAuth(app).getUser(localTrialUid);
   assert(unverifiedTrialUser.emailVerified === false,
     "L'identité temporaire d'essai doit rester non vérifiée pour ce contrôle.");
-  const trialStartResponse = await callLocalTestWorker("/api/subscriptions/start-trial", trialToken, "POST", {
+  const trialStartResponse = await callLocalTestWorker("/api/subscriptions/start-trial", localTrial.idToken, "POST", {
     displayName: "COMPTIVA TEST essai " + runId
   });
   assert(trialStartResponse.status === 201 && trialStartResponse.data.ok === true &&
-    trialStartResponse.data.created === true && trialStartResponse.data.uid === trialUid &&
+    trialStartResponse.data.created === true && trialStartResponse.data.uid === localTrialUid &&
     trialStartResponse.data.status === "trial",
     "Le Worker TEST n'a pas démarré l'essai pour le compte Firebase non vérifié (HTTP " + trialStartResponse.status + ").");
   const trialStartMillis = Date.parse(trialStartResponse.data.trialStart);
@@ -223,9 +225,9 @@ try {
     Math.abs(trialStartMillis - Date.now()) < 120000,
     "Les dates serveur de l'essai ne correspondent pas à 14 jours à partir de maintenant.");
   const [trialDirectory, trialSubscription, welcomeNotification] = await Promise.all([
-    db.doc("merchantDirectory/" + trialUid).get(),
-    db.doc("merchantSubscriptions/" + trialUid).get(),
-    db.doc("userNotifications/" + trialUid + "/items/trial_started_" + trialStartMillis).get()
+    db.doc("merchantDirectory/" + localTrialUid).get(),
+    db.doc("merchantSubscriptions/" + localTrialUid).get(),
+    db.doc("userNotifications/" + localTrialUid + "/items/trial_started_" + trialStartMillis).get()
   ]);
   assert(trialDirectory.exists && trialSubscription.exists && welcomeNotification.exists,
     "La fiche commerçant, l'abonnement ou la notification de bienvenue manque dans Firestore.");
@@ -236,14 +238,14 @@ try {
   assert(welcomeNotification.data().event === "trial_started" &&
     welcomeNotification.data().status === "unread",
     "La notification de bienvenue n'est pas enregistrée comme non lue.");
-  const duplicateTrialResponse = await callLocalTestWorker("/api/subscriptions/start-trial", trialToken, "POST", {
+  const duplicateTrialResponse = await callLocalTestWorker("/api/subscriptions/start-trial", localTrial.idToken, "POST", {
     displayName: "COMPTIVA TEST essai " + runId
   });
   assert(duplicateTrialResponse.status === 200 && duplicateTrialResponse.data.ok === true &&
     duplicateTrialResponse.data.created === false &&
     duplicateTrialResponse.data.trialEnd === undefined,
     "Une seconde demande a recréé ou prolongé l'essai.");
-  const trialAfterDuplicate = await db.doc("merchantSubscriptions/" + trialUid).get();
+  const trialAfterDuplicate = await db.doc("merchantSubscriptions/" + localTrialUid).get();
   assert(trialAfterDuplicate.exists &&
     trialAfterDuplicate.data().trialStart.toMillis() === trialStartMillis &&
     trialAfterDuplicate.data().trialEnd.toMillis() === trialEndMillis,
