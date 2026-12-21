@@ -9,6 +9,7 @@ on:
       - "cloudflare-*.mjs"
       - "tests/check-inline-scripts.js"
       - "tests/backup-restore.test.js"
+      # Keep the end-to-end backup restore harness in the pull-request test gate.
       - "tests/cloudflare-*.mjs"
       - "tests/cloudflare-worker-config.test.js"
       - "tests/firebase-test-live.integration.mjs"
