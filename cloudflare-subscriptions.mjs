@@ -130,6 +130,19 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
             { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
             { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
           ]
+        },
+        {
+          type: "create",
+          path: "userNotifications/" + uid + "/items/trial_started_" + start,
+          fields: {
+            type: s("subscription"),
+            event: s("trial_started"),
+            title: s("Bienvenue dans COMPTIVA !"),
+            message: s("Votre essai gratuit de 14 jours a commencé. Profitez de toutes les fonctionnalités de votre espace commerçant."),
+            status: s("unread"),
+            subscriptionExpiry: ts(trialEnd)
+          },
+          transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
         }
       ]);
       committed = true;
