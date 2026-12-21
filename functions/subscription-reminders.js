@@ -31,7 +31,7 @@ function buildSubscriptionReminderEvents(subscription, now = Date.now()) {
       message: 'Votre abonnement a expiré. Les nouvelles opérations restent bloquées jusqu’au renouvellement.'
     }];
   }
-  if (![7, 3, 1].includes(daysRemaining)) return [];
+  if (![7, 3, 2, 1].includes(daysRemaining)) return [];
   const label = daysRemaining === 1 ? 'demain' : 'dans ' + daysRemaining + ' jours';
   return [{
     id: 'subscription_expiring_' + daysRemaining + '_' + expiryKey,
