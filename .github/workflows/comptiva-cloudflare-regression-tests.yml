@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/support-production-fetch-diagnostics
+      - feat/financial-ledger-offline-outbox
   pull_request:
     branches:
       - main
