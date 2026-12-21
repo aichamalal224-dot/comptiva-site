@@ -388,7 +388,8 @@ if (publicApiHelperSource.includes('return comptivaPublicApiFetch(path,options)'
 }
 // Classic merchant GNF/XOF regression gates.
 const classicCurrencyChecks = [
-  ["legacy stores default to GNF only", "acceptedCurrencies:['GNF']"],
+  ["legacy stores default to GNF only", "if(!hasMode&&!hasPrimary)return model.normalizeStoreCurrencyConfig(undefined)"],
+  ["invalid currency settings fail closed", "reason:'incomplete_store_currency_config'"],
   ["classic merchant can configure GNF, XOF or both", "value:'GNF_AND_XOF'"],
   ["classic sales capture a currency", "classicCurrencyField()+field('unitPrice'"],
   ["classic purchases capture a currency", "title='Enregistrer un achat"],
