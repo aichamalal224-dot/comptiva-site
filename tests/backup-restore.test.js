@@ -121,6 +121,14 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     }
   });
 
+  it('wires the stable-ID validator into the real restore path for all eight tables', function () {
+    const restore = section('function restoreData(event)', 'function exportCSV(');
+    assert.match(restore, /const tables=\['clients','sales','debts','payments','customerCredits','purchases','expenses','products'\]/);
+    assert.match(restore, /tables\.some\(table=>!krediRestoreUniqueIds\(restored\[table\]\)\)/);
+    assert.match(restore, /invalid-stable-record-ids/);
+    assert.ok(restore.indexOf('invalid-stable-record-ids') < restore.indexOf('saveDB()'), 'ID validation must happen before persistence');
+  });
+
   it('validates restore ownership and financial references before changing stored data', function () {
     const restore = section('function restoreData(event)', 'function exportCSV(');
     assert.match(restore, /parsed\.uid!==restoreUid/);
