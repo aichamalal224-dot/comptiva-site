@@ -1869,8 +1869,8 @@ async function krediTrackMerchant(user){
   const uid=user.uid,name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');
   if(!krediStore)return;
   try{
-   // The server starts the 14-day clock on authenticated account creation.
-   // Email verification remains required before the merchant proceeds into the account.
+   // A valid Firebase session starts the 14-day clock at account creation.
+   // The signup flow continues to send the email verification link.
    await user.reload();
    if(!krediUser||krediUser.uid!==uid)return;
    await user.getIdToken(true);
@@ -1883,7 +1883,7 @@ async function krediTrackMerchant(user){
     const resend=document.getElementById('trialResendVerificationButton');if(resend)resend.classList.remove('hidden');
     if(status)status.textContent=result.created
      ?'Ton essai gratuit de 14 jours a commencé dès la création du compte. Vérifie ton adresse e-mail à l’aide du lien envoyé pour confirmer ton compte COMPTIVA.'
-     :'Ton essai est déjà enregistré. Vérifie ton adresse e-mail pour accéder à ton espace COMPTIVA.';
+     :'Ton essai est déjà enregistré. Vérifie ton adresse e-mail pour confirmer ton compte COMPTIVA.';
     krediStatus('Compte créé · essai de 14 jours démarré · vérification de l’adresse e-mail en attente.');
     return;
    }
@@ -1903,7 +1903,6 @@ async function krediTrackMerchant(user){
    if(status)status.textContent='Essai non confirmé par le serveur : '+(error&&error.message?error.message:'vérifie ta connexion')+'. Aucun essai local n’a été créé.';
   }
  }
-}
 
 function krediUseAccountStore(uid){
   STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid;krediRecoveryBlocked=false;
