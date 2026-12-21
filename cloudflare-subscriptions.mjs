@@ -74,8 +74,8 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
         principal.claims.sub !== principal.uid || isCreator(principal)) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
-    // The authenticated account creation starts the trial immediately, even while
-    // email verification is pending. App access remains subject to email verification.
+    // A valid Firebase ID token is required. Signup still sends the verification email;
+    // this endpoint starts the trial clock at account creation, without trusting client dates.
     const uid = principal.uid;
     let transaction = null, committed = false;
     try {
