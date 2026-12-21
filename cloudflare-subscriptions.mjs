@@ -74,11 +74,8 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
         principal.claims.sub !== principal.uid || isCreator(principal)) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
-    // A free trial is a merchant benefit: do not create the merchant directory
-    // or start the 14-day clock until Firebase confirms the email address.
-    if (principal.claims.email_verified !== true) {
-      return json({ error: "Vérifie ton adresse e-mail avant d’activer l’essai gratuit de 14 jours." }, 403);
-    }
+    // The authenticated account creation starts the trial immediately, even while
+    // email verification is pending. App access remains subject to email verification.
     const uid = principal.uid;
     let transaction = null, committed = false;
     try {
