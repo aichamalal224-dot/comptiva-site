@@ -33,7 +33,77 @@ const reminderRuntime = vm.runInNewContext([
   ';({ krediSubscriptionReminderMessage })'
 ].join('\n'));
 
-describe('COMPTIVA backup, restore and multi-device merge protections', function () {
+
+function createRestoreHarness(payload) {
+  let saves = 0;
+  let cloudQueues = 0;
+  const alerts = [];
+  const storage = new Map();
+  class MockFileReader {
+    readAsText(file) {
+      this.result = file.content;
+      this.onload();
+    }
+  }
+  const context = {
+    STORE: 'comptiva_user_v1_test',
+    SUB_STORE: 'comptiva_subscription_v1_test',
+    krediUser: null,
+    krediRestoreInProgress: false,
+    krediSaveInFlight: false,
+    krediRecoveryBlocked: false,
+    db: { clients: [{ id: 'existing-client' }], sales: [], debts: [] },
+    FileReader: MockFileReader,
+    localStorage: {
+      getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+      setItem(key, value) { storage.set(key, String(value)); },
+      removeItem(key) { storage.delete(key); }
+    },
+    dayKey() { return '2026-12-21'; },
+    restoreSaleTypeValid() { return true; },
+    saleAmountsValid() { return true; },
+    isValidDateKey() { return true; },
+    restoreLedgerAmountValid() { return true; },
+    restorePurchaseQuantityValid() { return true; },
+    comptivaValidStockQuantity() { return true; },
+    saveDB() { saves += 1; return true; },
+    krediQueueCloudSave() { cloudQueues += 1; },
+    clearTimeout() {},
+    confirm() { return true; },
+    alert(message) { alerts.push(message); },
+    flash() {},
+    renderAll() {}
+  };
+  const restoreRuntime = vm.runInNewContext([
+    section('function restoreSaleTypeValid(', 'function exportCSV('),
+    ';({ restoreData })'
+  ].join('\\n'), context);
+  const serialized = JSON.stringify(payload);
+  restoreRuntime.restoreData({
+    target: {
+      files: [{ size: Buffer.byteLength(serialized), content: serialized }],
+      value: 'selected-backup'
+    }
+  });
+  return { context, saves, cloudQueues, alerts, storage };
+}
+
+function restoreFixture(clients) {
+  return {
+    uid: '',
+    data: {
+      clients,
+      sales: [],
+      debts: [],
+      payments: [],
+      customerCredits: [],
+      purchases: [],
+      expenses: [],
+      products: []
+    }
+  };
+}
+\ndescribe('COMPTIVA backup, restore and multi-device merge protections', function () {
   it('merges independent additions from two devices without losing either', function () {
     const base = runtime.krediEmptyDB();
     const local = { ...base, clients: [{ id: 'local-client', name: 'Local' }] };
@@ -127,6 +197,31 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.match(restore, /tables\.some\(table=>!krediRestoreUniqueIds\(restored\[table\]\)\)/);
     assert.match(restore, /invalid-stable-record-ids/);
     assert.ok(restore.indexOf('invalid-stable-record-ids') < restore.indexOf('saveDB()'), 'ID validation must happen before persistence');
+  });
+
+
+  it('executes a valid restore through the real restoreData path and persists only after validation', function () {
+    const result = createRestoreHarness(restoreFixture([{ id: 'client-restored' }]));
+    assert.equal(result.saves, 1);
+    assert.equal(result.cloudQueues, 1);
+    assert.deepEqual(plain(result.context.db.clients), [{ id: 'client-restored' }]);
+    assert.equal(result.alerts.length, 0);
+  });
+
+  it('rejects a missing stable ID in the real restoreData path without persisting or queuing cloud writes', function () {
+    const result = createRestoreHarness(restoreFixture([{ name: 'Client sans identifiant' }]));
+    assert.equal(result.saves, 0);
+    assert.equal(result.cloudQueues, 0);
+    assert.deepEqual(plain(result.context.db.clients), [{ id: 'existing-client' }]);
+    assert.equal(result.alerts.length, 1);
+  });
+
+  it('rejects duplicate stable IDs in the real restoreData path without changing existing data', function () {
+    const result = createRestoreHarness(restoreFixture([{ id: 'duplicate' }, { id: 'duplicate' }]));
+    assert.equal(result.saves, 0);
+    assert.equal(result.cloudQueues, 0);
+    assert.deepEqual(plain(result.context.db.clients), [{ id: 'existing-client' }]);
+    assert.equal(result.alerts.length, 1);
   });
 
   it('validates restore ownership and financial references before changing stored data', function () {
