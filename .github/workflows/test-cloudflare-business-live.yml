@@ -2,6 +2,9 @@ name: COMPTIVA live business integration TEST
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/trial-welcome-and-reminder-schedule-test
   pull_request:
     branches:
       - test/cloudflare-firebase-foundation
