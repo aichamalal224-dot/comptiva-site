@@ -14,7 +14,7 @@ concurrency:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/trial-welcome-and-reminder-schedule-test'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
