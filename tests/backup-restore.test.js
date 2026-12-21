@@ -103,7 +103,8 @@ function restoreFixture(clients) {
     }
   };
 }
-\ndescribe('COMPTIVA backup, restore and multi-device merge protections', function () {
+
+describe('COMPTIVA backup, restore and multi-device merge protections', function () {
   it('merges independent additions from two devices without losing either', function () {
     const base = runtime.krediEmptyDB();
     const local = { ...base, clients: [{ id: 'local-client', name: 'Local' }] };
