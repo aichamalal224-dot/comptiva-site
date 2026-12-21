@@ -879,9 +879,7 @@ try {
     assert(audits.docs.filter(doc => doc.data().action === "merchant_multi_store_entitlement_changed").length >= 2,
       "Journal d'audit attribution/retrait incomplet.");
   });
-  await check("rappels d'abonnement — traitement réel limité aux données temporaires du test", async () => {
-    const expiry = Date.now() + 7 * 86400000;
-    await db.doc("merchantSubscriptions/" + trialUid).update({ trialEnd: Timestamp.fromMillis(expiry) });
+  await check("rappels d'abonnement — J-7, J-3, J-2, J-1 et expiration dans Firestore TEST", async () => {
     const env = {
       COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: PROJECT,
       FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
@@ -890,13 +888,30 @@ try {
       COMPTIVA_REMINDER_UIDS: trialUid
     };
     assert(typeof env.FIREBASE_CURSOR_SECRET === "string" && env.FIREBASE_CURSOR_SECRET.length >= 32, "Secret de curseur TEST absent.");
-    let scheduledRun;
-    await testWorker.scheduled({}, env, { waitUntil(promise) { scheduledRun = promise; } });
-    assert(scheduledRun && typeof scheduledRun.then === "function", "Le déclencheur planifié n'a pas démarré le traitement.");
-    const result = await scheduledRun;
-    const notificationId = "subscription_expiring_7_" + expiry;
-    const notification = await db.doc("userNotifications/" + trialUid + "/items/" + notificationId).get();
-    assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
+    const scenarios = [
+      ...[7, 3, 2, 1].map(days => ({ days, event: "expiring", id: expiry => "subscription_expiring_" + days + "_" + expiry })),
+      { days: 0, event: "expired", id: expiry => "subscription_expired_" + expiry }
+    ];
+    for (const scenario of scenarios) {
+      const expiry = scenario.days === 0
+        ? Date.now() - 1000
+        : Date.now() + scenario.days * 86400000;
+      await db.doc("merchantSubscriptions/" + trialUid).update({ trialEnd: Timestamp.fromMillis(expiry) });
+      let scheduledRun;
+      await testWorker.scheduled({}, env, { waitUntil(promise) { scheduledRun = promise; } });
+      assert(scheduledRun && typeof scheduledRun.then === "function", "Le déclencheur planifié n'a pas démarré le traitement.");
+      const result = await scheduledRun;
+      const notificationId = scenario.id(expiry);
+      const notificationPath = "userNotifications/" + trialUid + "/items/" + notificationId;
+      const notification = await db.doc(notificationPath).get();
+      assert(result.created >= 1 && notification.exists && notification.data().event === scenario.event,
+        "Rappel " + (scenario.days === 0 ? "expiration" : "J-" + scenario.days) + " non créé dans Firestore.");
+      let replayRun;
+      await testWorker.scheduled({}, env, { waitUntil(promise) { replayRun = promise; } });
+      assert(replayRun && typeof replayRun.then === "function", "Le contrôle d'idempotence des rappels n'a pas démarré.");
+      const replay = await replayRun;
+      assert(replay.created === 0, "Le rappel " + notificationId + " a été créé une seconde fois.");
+    }
   });
   const passed = report.filter(x => x.result === "PASS").length;
   assert(passed === report.length, "Tous les contrôles d’intégration doivent réussir sans omission.");
