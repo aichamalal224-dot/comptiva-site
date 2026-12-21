@@ -42,20 +42,30 @@ test("merchant trial is created atomically for 14 days", async () => {
   assert.equal(welcome.fields.subscriptionExpiry.timestampValue, "2026-12-21T10:00:00.000Z");
 });
 
-test("unverified merchant email cannot start the free trial", async () => {
-  let transactionStarts = 0;
+test("authenticated account creation starts the trial before email verification", async () => {
+  let committed;
   const unverifiedMerchant = {
     uid: "merchant-unverified",
     claims: { sub: "merchant-unverified", email: "pending@example.com", email_verified: false }
   };
   const handlers = createComptivaSubscriptionHandlers({
     authenticate: async () => unverifiedMerchant,
-    beginTransaction: async () => { transactionStarts++; return "tx"; }
+    beginTransaction: async () => "tx",
+    getDocument: async () => null,
+    commitTransaction: async (_env, tx, writes) => { committed = { tx, writes }; },
+    now: () => Date.parse("2026-12-07T10:00:00.000Z")
   });
   const response = await handlers.startTrial(req({ displayName: "Boutique Test" }), env);
-  assert.equal(response.status, 403);
-  assert.match((await response.json()).error, /Vérifie ton adresse e-mail/);
-  assert.equal(transactionStarts, 0);
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), {
+    ok: true, created: true, uid: "merchant-unverified", status: "trial",
+    trialStart: "2026-12-07T10:00:00.000Z",
+    trialEnd: "2026-12-21T10:00:00.000Z"
+  });
+  assert.equal(committed.writes.length, 3);
+  assert.ok(committed.writes.some(write => write.path === "merchantDirectory/merchant-unverified"));
+  assert.ok(committed.writes.some(write => write.path === "merchantSubscriptions/merchant-unverified"));
+  assert.ok(committed.writes.some(write => write.path === "userNotifications/merchant-unverified/items/trial_started_1796637600000"));
 });
 
 test("existing subscription prevents a second trial", async () => {
