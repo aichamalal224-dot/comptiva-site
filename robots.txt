@@ -9,3 +9,5 @@ Allow: /
 
 User-agent: *
 Allow: /
+
+Sitemap: https://aichamalal224-dot.github.io/comptiva-site/sitemap.xml
