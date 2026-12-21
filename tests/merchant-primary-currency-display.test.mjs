@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 const index = fs.readFileSync('index.html', 'utf8');
 
 test('dashboard totals use the merchant primary currency formatter', () => {
@@ -51,4 +52,31 @@ test('currency profile survives local hydration and backup restoration validatio
   assert.ok(restoreValidator.includes("['GNF','XOF']"));
   assert.ok(restoreValidator.includes('normalizeStoreCurrencyConfig'));
   assert.ok(restoreValidator.includes('(restored.profile.currencyMode===undefined)!==(restored.profile.primaryCurrency===undefined)'), 'backup must reject a partial currency pair');
+});
+
+test('classic currency configuration keeps legacy GNF but fails closed on incomplete or invalid settings', () => {
+  const start = index.indexOf('function classicCurrencyConfig()');
+  const end = index.indexOf('\nfunction classicCurrencyOptions', start);
+  assert.ok(start >= 0 && end > start, 'classic currency config helper should be present');
+  const helper = index.slice(start, end);
+  const model = {
+    normalizeStoreCurrencyConfig(input) {
+      if (input === undefined) return { valid: true, mode: 'GNF_ONLY', primaryCurrency: 'GNF', acceptedCurrencies: ['GNF'] };
+      const accepted = { GNF_ONLY: ['GNF'], XOF_ONLY: ['XOF'], GNF_AND_XOF: ['GNF', 'XOF'] }[input.mode];
+      if (!accepted || !accepted.includes(input.primaryCurrency)) return { valid: false, acceptedCurrencies: [] };
+      return { valid: true, mode: input.mode, primaryCurrency: input.primaryCurrency, acceptedCurrencies: accepted };
+    }
+  };
+  const evaluate = (profile, currencyModel = model) => vm.runInNewContext(
+    helper + '\nclassicCurrencyConfig()',
+    { db: { profile }, window: { ComptivaCurrencyModel: currencyModel } }
+  );
+  assert.equal(evaluate({}).primaryCurrency, 'GNF', 'legacy profiles retain the GNF default');
+  assert.equal(evaluate({ currencyMode: 'XOF_ONLY', primaryCurrency: 'XOF' }).primaryCurrency, 'XOF');
+  assert.equal(evaluate({ currencyMode: 'XOF_ONLY' }).valid, false, 'missing primary currency must not silently become GNF');
+  assert.equal(evaluate({ primaryCurrency: 'XOF' }).valid, false, 'missing mode must be rejected');
+  assert.equal(evaluate({ currencyMode: 'INVALID', primaryCurrency: 'GNF' }).valid, false);
+  assert.equal(evaluate({ currencyMode: 'XOF_ONLY', primaryCurrency: 'GNF' }).valid, false);
+  assert.equal(evaluate({}, null).valid, false, 'missing currency model must not silently enable GNF operations');
+  assert.ok(index.includes('(config.valid?config.acceptedCurrencies:[])'), 'invalid config must expose no accepted currency');
 });
