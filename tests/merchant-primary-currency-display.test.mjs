@@ -56,7 +56,7 @@ test('currency profile survives local hydration and backup restoration validatio
 
 test('classic currency configuration keeps legacy GNF but fails closed on incomplete or invalid settings', () => {
   const start = index.indexOf('function classicCurrencyConfig()');
-  const end = index.indexOf('\\nfunction classicCurrencyOptions', start);
+  const end = index.indexOf('\nfunction classicCurrencyOptions', start);
   assert.ok(start >= 0 && end > start, 'classic currency config helper should be present');
   const helper = index.slice(start, end);
   const model = {
@@ -68,7 +68,7 @@ test('classic currency configuration keeps legacy GNF but fails closed on incomp
     }
   };
   const evaluate = (profile, currencyModel = model) => vm.runInNewContext(
-    helper + '\\nclassicCurrencyConfig()',
+    helper + '\nclassicCurrencyConfig()',
     { db: { profile }, window: { ComptivaCurrencyModel: currencyModel } }
   );
   assert.equal(evaluate({}).primaryCurrency, 'GNF', 'legacy profiles retain the GNF default');
