@@ -8,7 +8,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const now = Date.UTC(2026, 11, 3, 9, 0, 0);
 
 test('creates reminders seven, three and one day before trial expiry', () => {
-  for (const days of [7, 3, 1]) {
+  for (const days of [7, 3, 2, 1]) {
     const events = buildSubscriptionReminderEvents({
       status: 'trial',
       trialEnd: new Date(now + days * DAY)
