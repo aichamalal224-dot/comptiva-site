@@ -236,7 +236,7 @@ try {
   assert(welcomeNotification.data().event === "trial_started" &&
     welcomeNotification.data().status === "unread",
     "La notification de bienvenue n'est pas enregistrée comme non lue.");
-  const duplicateTrialResponse = await call("/api/subscriptions/start-trial", trialToken, "POST", {
+  const duplicateTrialResponse = await callLocalTestWorker("/api/subscriptions/start-trial", trialToken, "POST", {
     displayName: "COMPTIVA TEST essai " + runId
   });
   assert(duplicateTrialResponse.status === 200 && duplicateTrialResponse.data.ok === true &&
