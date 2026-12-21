@@ -209,7 +209,7 @@ try {
   const unverifiedTrialUser = await getAuth(app).getUser(trialUid);
   assert(unverifiedTrialUser.emailVerified === false,
     "L'identité temporaire d'essai doit rester non vérifiée pour ce contrôle.");
-  const trialStartResponse = await call("/api/subscriptions/start-trial", trialToken, "POST", {
+  const trialStartResponse = await callLocalTestWorker("/api/subscriptions/start-trial", trialToken, "POST", {
     displayName: "COMPTIVA TEST essai " + runId
   });
   assert(trialStartResponse.status === 201 && trialStartResponse.data.ok === true &&
