@@ -25,7 +25,7 @@ test("merchant trial is created atomically for 14 days", async () => {
   const response = await handlers.startTrial(req({ displayName: "Boutique Test" }), env);
   assert.equal(response.status, 201);
   assert.deepEqual(await response.json(), { ok: true, created: true, uid: "merchant-1", status: "trial", trialStart: "2026-12-07T10:00:00.000Z", trialEnd: "2026-12-21T10:00:00.000Z" });
-  assert.equal(committed.writes.length, 2);
+  assert.equal(committed.writes.length, 3);
   const directory = committed.writes.find(write => write.path === "merchantDirectory/merchant-1");
   assert.equal(directory.fields.email.stringValue, "merchant@example.com");
   assert.equal(directory.fields.displayName.stringValue, "Boutique Test");
@@ -33,6 +33,13 @@ test("merchant trial is created atomically for 14 days", async () => {
   assert.equal(write.fields.status.stringValue, "trial");
   assert.equal(write.fields.trialStart.timestampValue, "2026-12-07T10:00:00.000Z");
   assert.equal(write.fields.trialEnd.timestampValue, "2026-12-21T10:00:00.000Z");
+  const welcome = committed.writes.find(write => write.path === "userNotifications/merchant-1/items/trial_started_1796637600000");
+  assert.ok(welcome);
+  assert.equal(welcome.fields.type.stringValue, "subscription");
+  assert.equal(welcome.fields.event.stringValue, "trial_started");
+  assert.equal(welcome.fields.status.stringValue, "unread");
+  assert.equal(welcome.fields.title.stringValue, "Bienvenue dans COMPTIVA !");
+  assert.equal(welcome.fields.subscriptionExpiry.timestampValue, "2026-12-21T10:00:00.000Z");
 });
 
 test("unverified merchant email cannot start the free trial", async () => {
