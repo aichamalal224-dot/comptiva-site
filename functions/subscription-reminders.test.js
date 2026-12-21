@@ -18,7 +18,7 @@ test('creates a single reminder seven days before trial expiry', () => {
 });
 
 test('creates reminders three, two and one days before paid expiry', () => {
-  for (const days of [3, 1]) {
+  for (const days of [3, 2, 1]) {
     const events = buildSubscriptionReminderEvents({
       status: 'active',
       paidUntil: NOW + days * DAY
