@@ -204,24 +204,52 @@ try {
   ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
 
-  // The trial route deliberately rejects unverified addresses. Mark only this
-  // disposable TEST identity as verified with Firebase Admin, then exchange a
-  // fresh custom token so the Worker receives email_verified=true in its ID token.
-  await getAuth(app).updateUser(trialUid, { emailVerified: true });
-  const verifiedTrialCustomToken = await getAuth(app).createCustomToken(trialUid);
-  const verifiedTrialSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: verifiedTrialCustomToken, returnSecureToken: true }),
-    signal: AbortSignal.timeout(20000)
+  // Keep the disposable trial identity unverified: the new requirement is to
+  // start its 14-day clock immediately after Firebase account creation.
+  const unverifiedTrialUser = await getAuth(app).getUser(trialUid);
+  assert(unverifiedTrialUser.emailVerified === false,
+    "L'identité temporaire d'essai doit rester non vérifiée pour ce contrôle.");
+  const trialStartResponse = await call("/api/subscriptions/start-trial", trialToken, "POST", {
+    displayName: "COMPTIVA TEST essai " + runId
   });
-  const verifiedTrialAuth = await verifiedTrialSignIn.json().catch(() => ({}));
-  assert(verifiedTrialSignIn.ok && typeof verifiedTrialAuth.idToken === "string",
-    "Impossible d'obtenir un jeton pour l'identité TEST vérifiée (HTTP " + verifiedTrialSignIn.status + ").");
-  const verifiedTrialClaims = JSON.parse(Buffer.from(verifiedTrialAuth.idToken.split(".")[1], "base64url").toString("utf8"));
-  assert(verifiedTrialClaims.email_verified === true && verifiedTrialClaims.sub === trialUid,
-    "Le jeton de l'identité d'essai ne confirme pas email_verified=true.");
-  trialToken = verifiedTrialAuth.idToken;
-  console.log("PASS — identité temporaire d'essai vérifiée par Firebase Admin et nouveau jeton confirmé.");
+  assert(trialStartResponse.status === 201 && trialStartResponse.data.ok === true &&
+    trialStartResponse.data.created === true && trialStartResponse.data.uid === trialUid &&
+    trialStartResponse.data.status === "trial",
+    "Le Worker TEST n'a pas démarré l'essai pour le compte Firebase non vérifié (HTTP " + trialStartResponse.status + ").");
+  const trialStartMillis = Date.parse(trialStartResponse.data.trialStart);
+  const trialEndMillis = Date.parse(trialStartResponse.data.trialEnd);
+  assert(Number.isFinite(trialStartMillis) && Number.isFinite(trialEndMillis) &&
+    trialEndMillis - trialStartMillis === 14 * 86400000 &&
+    Math.abs(trialStartMillis - Date.now()) < 120000,
+    "Les dates serveur de l'essai ne correspondent pas à 14 jours à partir de maintenant.");
+  const [trialDirectory, trialSubscription, welcomeNotification] = await Promise.all([
+    db.doc("merchantDirectory/" + trialUid).get(),
+    db.doc("merchantSubscriptions/" + trialUid).get(),
+    db.doc("userNotifications/" + trialUid + "/items/trial_started_" + trialStartMillis).get()
+  ]);
+  assert(trialDirectory.exists && trialSubscription.exists && welcomeNotification.exists,
+    "La fiche commerçant, l'abonnement ou la notification de bienvenue manque dans Firestore.");
+  assert(trialSubscription.data().status === "trial" &&
+    trialSubscription.data().trialStart.toMillis() === trialStartMillis &&
+    trialSubscription.data().trialEnd.toMillis() === trialEndMillis,
+    "Les dates Firestore de l'essai ne correspondent pas à la réponse serveur.");
+  assert(welcomeNotification.data().event === "trial_started" &&
+    welcomeNotification.data().status === "unread",
+    "La notification de bienvenue n'est pas enregistrée comme non lue.");
+  const duplicateTrialResponse = await call("/api/subscriptions/start-trial", trialToken, "POST", {
+    displayName: "COMPTIVA TEST essai " + runId
+  });
+  assert(duplicateTrialResponse.status === 200 && duplicateTrialResponse.data.ok === true &&
+    duplicateTrialResponse.data.created === false &&
+    duplicateTrialResponse.data.trialEnd === undefined,
+    "Une seconde demande a recréé ou prolongé l'essai.");
+  const trialAfterDuplicate = await db.doc("merchantSubscriptions/" + trialUid).get();
+  assert(trialAfterDuplicate.exists &&
+    trialAfterDuplicate.data().trialStart.toMillis() === trialStartMillis &&
+    trialAfterDuplicate.data().trialEnd.toMillis() === trialEndMillis,
+    "Les dates de l'essai ont changé après la seconde demande.");
+  trialToken = trial.idToken;
+  console.log("PASS — compte Firebase TEST non vérifié : essai 14 jours et bienvenue créés côté Worker ; seconde demande sans prolongation.");
 
   // Use the explicitly configured Creator UID in Firebase TEST. Avoid accounts:lookup:
   // the deploy service account may mint custom tokens without Firebase Auth user-read access.
