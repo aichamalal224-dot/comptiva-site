@@ -60,6 +60,7 @@ on:
       - "wrangler.business-test.toml"
       - "CLOUDFLARE_BUSINESS_TEST_SETUP.md"
       - "tests/cloudflare-*.mjs"
+      - "tests/backup-restore.test.js"
       - "tests/cloudflare-worker-config.test.js"
       - "tests/cloudflare-business-worker.test.mjs"
       - "package.json"
