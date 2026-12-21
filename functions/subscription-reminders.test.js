@@ -17,7 +17,7 @@ test('creates a single reminder seven days before trial expiry', () => {
   assert.match(events[0].id, /^subscription_expiring_7_/);
 });
 
-test('creates reminders three and one days before paid expiry', () => {
+test('creates reminders three, two and one days before paid expiry', () => {
   for (const days of [3, 1]) {
     const events = buildSubscriptionReminderEvents({
       status: 'active',
