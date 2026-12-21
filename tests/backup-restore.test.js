@@ -50,6 +50,7 @@ function createRestoreHarness(payload) {
     SUB_STORE: 'comptiva_subscription_v1_test',
     krediUser: null,
     krediRestoreInProgress: false,
+    krediSaveTimer: null,
     krediSaveInFlight: false,
     krediRecoveryBlocked: false,
     db: { clients: [{ id: 'existing-client' }], sales: [], debts: [] },
