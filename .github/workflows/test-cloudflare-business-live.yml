@@ -17,7 +17,9 @@ concurrency:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/trial-welcome-and-reminder-schedule-test'
+    # For pull_request, github.ref is refs/pull/<number>/merge, not the source branch.
+    # Select the intended TEST PR by its base branch; manual runs remain restricted to TEST refs.
+    if: (github.event_name == 'pull_request' && github.base_ref == 'test/cloudflare-firebase-foundation') || github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/trial-welcome-and-reminder-schedule-test'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
@@ -87,9 +89,6 @@ jobs:
         run: node test-cloudflare-business-live.integration.mjs
 
 # Re-run after fixing public TEST Firebase API key extraction in the live integration harness.
-
 # Re-run with disposable Firebase Auth REST identities; no Auth Admin permission is required.
-
 # Re-run after normalizing line breaks in the integration test harness.
-
 # Re-run with bounded HTTP requests and visible per-operation progress.
