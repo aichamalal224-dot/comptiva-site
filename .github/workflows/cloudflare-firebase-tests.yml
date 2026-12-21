@@ -95,7 +95,7 @@ jobs:
       - name: Tester la restauration et les identifiants stables des sauvegardes
         run: npm run test:backup-restore
       - name: Vérifier la connexion réelle à Firebase TEST (écriture, lecture, suppression)
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/test/cloudflare-business-worker-isolated-v2' || github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional' || github.ref == 'refs/heads/fix/support-argument-escaping-test-rebased')
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/test/cloudflare-business-worker-isolated-v2' || github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional' || github.ref == 'refs/heads/fix/support-argument-escaping-test-rebased')) || (github.event_name == 'pull_request' && github.head_ref == 'fix/restore-stable-ids-after-currency-v2')
         env:
           FIREBASE_PROJECT_ID: comptiva-test
           FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
