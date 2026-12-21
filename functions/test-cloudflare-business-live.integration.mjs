@@ -300,21 +300,33 @@ try {
   let creatorTokenVerificationError = null;
   if (creatorSignIn.ok && typeof creatorAuth.idToken === "string") {
     try {
-      // Verify the exchanged Firebase ID token cryptographically with Firebase Admin.
-      // The response's optional localId field is diagnostic only; the signed token's
-      // verified UID and project claims are the authoritative identity.
       verifiedCreatorToken = await getAuth(app).verifyIdToken(creatorAuth.idToken);
     } catch (error) {
       creatorTokenVerificationError = typeof error?.code === "string" ? error.code : "TOKEN_VERIFICATION_FAILED";
     }
   }
+  // Confirm the exchanged token's account identity through Firebase Identity Toolkit
+  // as an independent lookup; never log the returned UID itself.
+  let creatorLookup = {};
+  let creatorLookupStatus = 0;
+  if (creatorSignIn.ok && typeof creatorAuth.idToken === "string") {
+    const lookupResponse = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(apiKey), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: creatorAuth.idToken }), signal: AbortSignal.timeout(20000)
+    });
+    creatorLookupStatus = lookupResponse.status;
+    creatorLookup = await lookupResponse.json().catch(() => ({}));
+  }
+  const lookupUsers = Array.isArray(creatorLookup.users) ? creatorLookup.users : [];
+  const lookupUidMatches = lookupUsers.length === 1 && lookupUsers[0]?.localId === creatorUid;
   const creatorIdentityValid = creatorSignIn.ok &&
     typeof creatorAuth.idToken === "string" &&
     verifiedCreatorToken?.uid === creatorUid &&
     creatorClaims.sub === creatorUid &&
     creatorClaims.user_id === creatorUid &&
     creatorClaims.aud === PROJECT &&
-    creatorClaims.iss === "https://securetoken.google.com/" + PROJECT;
+    creatorClaims.iss === "https://securetoken.google.com/" + PROJECT &&
+    creatorLookupStatus === 200 && lookupUidMatches;
   console.log("Diagnostic identité Créateur TEST :", JSON.stringify({
     httpStatus: creatorSignIn.status,
     hasIdToken: typeof creatorAuth.idToken === "string",
@@ -326,6 +338,9 @@ try {
     returnedUserIdMatches: creatorClaims.user_id === creatorUid,
     returnedAudienceIsTest: creatorClaims.aud === PROJECT,
     returnedIssuerIsTest: creatorClaims.iss === "https://securetoken.google.com/" + PROJECT,
+    lookupHttpStatus: creatorLookupStatus,
+    lookupReturnsOneUser: lookupUsers.length === 1,
+    lookupUidMatches: lookupUidMatches,
     verificationError: creatorTokenVerificationError
   }));
   assert(creatorIdentityValid,
