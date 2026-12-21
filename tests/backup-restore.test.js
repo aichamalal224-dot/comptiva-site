@@ -77,7 +77,7 @@ function createRestoreHarness(payload) {
   const restoreRuntime = vm.runInNewContext([
     section('function restoreSaleTypeValid(', 'function exportCSV('),
     ';({ restoreData })'
-  ].join('\\n'), context);
+  ].join('\n'), context);
   const serialized = JSON.stringify(payload);
   restoreRuntime.restoreData({
     target: {
