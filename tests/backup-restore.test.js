@@ -201,6 +201,24 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     }
   });
 
+  it('rejects missing, blank and duplicate IDs in every cloud-synchronized table', function () {
+    const validatorSource = section('function krediRemoteDBIsStructurallyValid(', 'function krediSaleClientReferenceValid(');
+    const validator = vm.runInNewContext([
+      section('function krediEmptyDB()', 'function krediStatus('),
+      validatorSource,
+      ';({ krediRemoteDBIsStructurallyValid })'
+    ].join('\\n'), { window: {} }).krediRemoteDBIsStructurallyValid;
+    const tables = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
+    for (const table of tables) {
+      const valid = { ...runtime.krediEmptyDB(), [table]: [{ id: table + '-1' }] };
+      assert.equal(validator(valid), true, table + ' valid stable ID');
+      const missing = { ...runtime.krediEmptyDB(), [table]: [{ name: 'sans ID' }] };
+      assert.equal(validator(missing), false, table + ' missing ID');
+      const duplicate = { ...runtime.krediEmptyDB(), [table]: [{ id: 'same' }, { id: 'same' }] };
+      assert.equal(validator(duplicate), false, table + ' duplicate ID');
+    }
+  });
+
   it('wires the stable-ID validator into the real restore path for all eight tables', function () {
     const restore = section('function restoreData(event)', 'function exportCSV(');
     assert.match(restore, /const tables=\['clients','sales','debts','payments','customerCredits','purchases','expenses','products'\]/);
