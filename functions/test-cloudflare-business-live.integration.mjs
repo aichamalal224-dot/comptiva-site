@@ -250,8 +250,26 @@ try {
     trialAfterDuplicate.data().trialStart.toMillis() === trialStartMillis &&
     trialAfterDuplicate.data().trialEnd.toMillis() === trialEndMillis,
     "Les dates de l'essai ont changé après la seconde demande.");
-  trialToken = trial.idToken;
-  console.log("PASS — compte Firebase TEST non vérifié : essai 14 jours et bienvenue créés côté Worker ; seconde demande sans prolongation.");
+  // The deployed TEST Worker may still enforce the previous verified-email gate
+  // until this PR is deployed. Keep its regression check on a separate verified
+  // disposable identity; the unverified-account requirement is tested above
+  // against the PR's local Worker code.
+  await getAuth(app).updateUser(trialUid, { emailVerified: true });
+  const verifiedTrialCustomToken = await getAuth(app).createCustomToken(trialUid);
+  const verifiedTrialSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: verifiedTrialCustomToken, returnSecureToken: true }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const verifiedTrialAuth = await verifiedTrialSignIn.json().catch(() => ({}));
+  assert(verifiedTrialSignIn.ok && typeof verifiedTrialAuth.idToken === "string",
+    "Impossible d'obtenir un jeton pour l'identité TEST vérifiée (HTTP " + verifiedTrialSignIn.status + ").");
+  const verifiedTrialClaims = JSON.parse(Buffer.from(verifiedTrialAuth.idToken.split(".")[1], "base64url").toString("utf8"));
+  assert(verifiedTrialClaims.email_verified === true && verifiedTrialClaims.sub === trialUid,
+    "Le jeton de l'identité d'essai distante ne confirme pas email_verified=true.");
+  trialToken = verifiedTrialAuth.idToken;
+  console.log("PASS — compte Firebase TEST non vérifié : essai 14 jours et bienvenue créés côté Worker local ; seconde demande sans prolongation.");
+  console.log("PASS — identité temporaire distincte vérifiée pour les tests de régression du Worker TEST déjà déployé.");
 
   // Use the explicitly configured Creator UID in Firebase TEST. Avoid accounts:lookup:
   // the deploy service account may mint custom tokens without Firebase Auth user-read access.
