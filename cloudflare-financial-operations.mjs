@@ -384,6 +384,7 @@ export function createComptivaFinancialOperations(deps = {}) {
         if (!body || Object.keys(body).some(k => !["saleId","returnId","idempotencyKey","quantity","method","reason"].includes(k)) ||
             !SAFE_ID.test(body.saleId || "") || !SAFE_ID.test(body.returnId || "") ||
             !SAFE_ID.test(body.idempotencyKey || "") || !Number.isFinite(body.quantity) || body.quantity <= 0 ||
+            !Number.isSafeInteger(Math.round(body.quantity * 100)) ||
             Math.abs(body.quantity * 100 - Math.round(body.quantity * 100)) > 1e-8 ||
             !["Espèces","Orange Money","Mobile Money","Avoir client"].includes(body.method) ||
             typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500)
