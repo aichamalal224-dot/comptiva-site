@@ -80,3 +80,16 @@ test('classic currency configuration keeps legacy GNF but fails closed on incomp
   assert.equal(evaluate({}, null).valid, false, 'missing currency model must not silently enable GNF operations');
   assert.ok(index.includes('(config.valid?config.acceptedCurrencies:[])'), 'invalid config must expose no accepted currency');
 });
+
+test('dashboard exposes the merchant currency and a direct profile configuration action', () => {
+  assert.ok(index.includes('id="dashboardCurrencyCard"'));
+  assert.ok(index.includes('id="dashboardCurrencyPrimary"'));
+  assert.ok(index.includes('id="dashboardCurrencyAccepted"'));
+  assert.ok(index.includes("onclick=\"openForm('profile')\""));
+  const start = index.indexOf('function renderDashboard()');
+  const end = index.indexOf('function ', start + 10);
+  const dashboard = index.slice(start, end > start ? end : undefined);
+  assert.ok(dashboard.includes('classicCurrencyConfig()'));
+  assert.ok(dashboard.includes('currencyConfig.primaryCurrency'));
+  assert.ok(dashboard.includes('currencyConfig.acceptedCurrencies'));
+});
