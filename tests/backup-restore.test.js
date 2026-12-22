@@ -23,10 +23,87 @@ const runtime = vm.runInNewContext([
 
 function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
+const restoreIdRuntime = vm.runInNewContext([
+  section('function krediRestoreUniqueIds(', 'function restoreData('),
+  ';({ krediRestoreUniqueIds })'
+].join('\n'));
+
 const reminderRuntime = vm.runInNewContext([
   section('function krediSubscriptionReminderMessage(', 'function renderSubscriptionReminder('),
   ';({ krediSubscriptionReminderMessage })'
 ].join('\n'));
+
+
+function createRestoreHarness(payload) {
+  let saves = 0;
+  let cloudQueues = 0;
+  const alerts = [];
+  const storage = new Map();
+  class MockFileReader {
+    readAsText(file) {
+      this.result = file.content;
+      this.onload();
+    }
+  }
+  const context = {
+    STORE: 'comptiva_user_v1_test',
+    SUB_STORE: 'comptiva_subscription_v1_test',
+    krediUser: null,
+    krediRestoreInProgress: false,
+    krediSaveTimer: null,
+    krediSaveInFlight: false,
+    krediRecoveryBlocked: false,
+    db: { clients: [{ id: 'existing-client' }], sales: [], debts: [] },
+    FileReader: MockFileReader,
+    localStorage: {
+      getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+      setItem(key, value) { storage.set(key, String(value)); },
+      removeItem(key) { storage.delete(key); }
+    },
+    dayKey() { return '2026-12-21'; },
+    restoreSaleTypeValid() { return true; },
+    saleAmountsValid() { return true; },
+    isValidDateKey() { return true; },
+    restoreLedgerAmountValid() { return true; },
+    restorePurchaseQuantityValid() { return true; },
+    comptivaValidStockQuantity() { return true; },
+    saveDB() { saves += 1; return true; },
+    krediQueueCloudSave() { cloudQueues += 1; },
+    clearTimeout() {},
+    confirm() { return true; },
+    alert(message) { alerts.push(message); },
+    flash() {},
+    renderAll() {}
+  };
+  const restoreRuntime = vm.runInNewContext([
+    section('function restoreSaleTypeValid(', 'function exportCSV('),
+    ';({ restoreData })'
+  ].join('\n'), context);
+  const serialized = JSON.stringify(payload);
+  restoreRuntime.restoreData({
+    target: {
+      files: [{ size: Buffer.byteLength(serialized), content: serialized }],
+      value: 'selected-backup'
+    }
+  });
+  return { context, saves, cloudQueues, alerts, storage };
+}
+
+function restoreFixture(clients) {
+  return {
+    uid: '',
+    data: {
+      clients,
+      sales: [],
+      debts: [],
+      payments: [],
+      customerCredits: [],
+      purchases: [],
+      expenses: [],
+      products: []
+    }
+  };
+}
 
 describe('COMPTIVA backup, restore and multi-device merge protections', function () {
   it('merges independent additions from two devices without losing either', function () {
@@ -103,6 +180,99 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.match(backup, /backupUid=krediUser\?\.uid/);
     assert.match(backup, /recoveryCopies/);
     assert.match(backup, /25\*1024\*1024/);
+  });
+
+  it('rejects missing, blank, non-string and duplicate IDs in every restored table', function () {
+    const tables = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
+    for (const table of tables) {
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: table + '-1' }]), true, table + ' valid ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ name: 'missing' }]), false, table + ' missing ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: '' }]), false, table + ' blank ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 12 }]), false, table + ' non-string ID');
+      assert.equal(restoreIdRuntime.krediRestoreUniqueIds([{ id: 'same' }, { id: 'same' }]), false, table + ' duplicate ID');
+    }
+  });
+
+  it('rejects missing, blank and duplicate IDs in every cloud-synchronized table', function () {
+    const validatorSource = section('function krediRemoteDBIsStructurallyValid(', 'function krediSaleClientReferenceValid(');
+    const validator = vm.runInNewContext([
+      section('const krediEmptyDB=', 'function krediStatus('),
+      validatorSource,
+      ';({ krediRemoteDBIsStructurallyValid })'
+    ].join('\n'), { window: {} }).krediRemoteDBIsStructurallyValid;
+    const tables = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
+    for (const table of tables) {
+      const valid = { ...runtime.krediEmptyDB(), [table]: [{ id: table + '-1' }] };
+      assert.equal(validator(valid), true, table + ' valid stable ID');
+      const missing = { ...runtime.krediEmptyDB(), [table]: [{ name: 'sans ID' }] };
+      assert.equal(validator(missing), false, table + ' missing ID');
+      const duplicate = { ...runtime.krediEmptyDB(), [table]: [{ id: 'same' }, { id: 'same' }] };
+      assert.equal(validator(duplicate), false, table + ' duplicate ID');
+    }
+  });
+
+  it('wires the stable-ID validator into the real restore path for all eight tables', function () {
+    const restore = section('function restoreData(event)', 'function exportCSV(');
+    assert.match(restore, /const tables=\['clients','sales','debts','payments','customerCredits','purchases','expenses','products'\]/);
+    assert.match(restore, /tables\.some\(table=>!krediRestoreUniqueIds\(restored\[table\]\)\)/);
+    assert.match(restore, /invalid-stable-record-ids/);
+    assert.ok(restore.indexOf('invalid-stable-record-ids') < restore.indexOf('saveDB()'), 'ID validation must happen before persistence');
+  });
+
+
+  it('executes a valid restore through the real restoreData path and persists only after validation', function () {
+    const result = createRestoreHarness(restoreFixture([{ id: 'client-restored' }]));
+    assert.equal(result.saves, 1);
+    assert.equal(result.cloudQueues, 1);
+    assert.deepEqual(plain(result.context.db.clients), [{ id: 'client-restored' }]);
+    assert.equal(result.alerts.length, 0);
+  });
+
+  it('restores a valid customer-credit payment through the real restoreData path', function () {
+    const payload = restoreFixture([{ id: 'client-credit' }]);
+    payload.data.debts = [{ id: 'debt-credit', clientId: 'client-credit', amount: 100, date: '2026-12-01' }];
+    payload.data.payments = [{
+      id: 'payment-credit',
+      debtId: 'debt-credit',
+      amount: 50,
+      date: '2026-12-02',
+      method: 'Avoir client'
+    }];
+    const result = createRestoreHarness(payload);
+    assert.equal(result.saves, 1);
+    assert.equal(result.cloudQueues, 1);
+    assert.deepEqual(plain(result.context.db.payments), payload.data.payments);
+    assert.equal(result.alerts.length, 0);
+  });
+
+  it('rejects a missing stable ID in the real restoreData path without persisting or queuing cloud writes', function () {
+    const result = createRestoreHarness(restoreFixture([{ name: 'Client sans identifiant' }]));
+    assert.equal(result.saves, 0);
+    assert.equal(result.cloudQueues, 0);
+    assert.deepEqual(plain(result.context.db.clients), [{ id: 'existing-client' }]);
+    assert.equal(result.alerts.length, 1);
+  });
+
+  it('rejects duplicate stable IDs in the real restoreData path without changing existing data', function () {
+    const result = createRestoreHarness(restoreFixture([{ id: 'duplicate' }, { id: 'duplicate' }]));
+    assert.equal(result.saves, 0);
+    assert.equal(result.cloudQueues, 0);
+    assert.deepEqual(plain(result.context.db.clients), [{ id: 'existing-client' }]);
+    assert.equal(result.alerts.length, 1);
+  });
+
+  it('blocks Firestore merges when an existing cloud account has no trusted sync baseline', function () {
+    assert.match(html, /baseAvailable=false/);
+    const snapshotBase = html.indexOf('let baseData=krediEmptyDB(),baseAvailable=false;');
+    const snapshotGuard = html.indexOf('if(snap.exists&&!baseAvailable)', snapshotBase);
+    const snapshotMerge = html.indexOf('krediThreeWayMergeDatabases(baseData,localData,remoteData)', snapshotBase);
+    assert.ok(snapshotBase !== -1 && snapshotGuard > snapshotBase && snapshotMerge > snapshotGuard, 'snapshot guard must run after baseline loading and before three-way merge');
+
+    const queue = section('function krediQueueCloudSave()', 'function krediHandleLoginClick(');
+    assert.match(queue, /syncBaseAvailable=false/);
+    assert.match(queue, /if\(serverSnap\.exists&&!syncBaseAvailable\)throw new Error\('sync-base-missing:/);
+    assert.ok(queue.indexOf('if(serverSnap.exists&&!syncBaseAvailable)') < queue.indexOf('krediThreeWayMergeDatabases(syncBase,JSON.parse(payload),serverData)'));
+    assert.ok(queue.indexOf('if(serverSnap.exists&&!syncBaseAvailable)') < queue.indexOf('transaction.set(ref'));
   });
 
   it('validates restore ownership and financial references before changing stored data', function () {

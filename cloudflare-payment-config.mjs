@@ -3,7 +3,7 @@
  * Only beneficiary labels and receiving numbers are returned; provider secrets,
  * credentials and payment confirmation data are never exposed here.
  */
-import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
+import { isComptivaFirebaseEnvironment } from "./cloudflare-environment.mjs";
 
 const PROVIDERS = Object.freeze([
   {
@@ -34,7 +34,7 @@ export function createComptivaPaymentConfigHandler() {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
       });
     }
-    if (!isSupportedComptivaEnvironment(env)) {
+    if (!isComptivaFirebaseEnvironment(env)) {
       return new Response(JSON.stringify({ error: "Configuration de paiement indisponible pour cet environnement." }), {
         status: 503,
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
