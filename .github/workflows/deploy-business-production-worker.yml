@@ -58,7 +58,14 @@ jobs:
             { operation: "product-prices-update", files: ["cloudflare-store-write.mjs"], tests: ["tests/cloudflare-store-write.test.mjs"], factory: "createComptivaStoreWriteOperations", productionGuard: "isSupportedComptivaEnvironment" },
             { operation: "store-currency-config", files: ["cloudflare-store-currency-config.mjs"], tests: ["tests/cloudflare-store-currency-config.test.mjs"], factory: "handleComptivaStoreCurrencyConfig", productionGuard: "isSupportedComptivaEnvironment" },
             ...[
-              "supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales",
+            ...["supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales"].map(operation => ({
+              operation,
+              files: ["cloudflare-store-read.mjs"],
+              tests: ["tests/cloudflare-store-read.test.mjs"],
+              factory: "createComptivaReadOnlyStoreOperations",
+              productionGuard: "isSupportedComptivaEnvironment"
+            })),
+            ...[
               "expense-record", "credit-sale-cancel", "supplier-return", "customer-return", "customer-credit-apply"
             ].map(operation => ({
               operation,
