@@ -959,7 +959,7 @@
     let success=false;
     try{
       const result=await callComptivaStoreWriteOperation(organization.id,storeId,'expense-record',{
-        orgId:organization.id,storeId,expenseId:'expense_'+pending.id,idempotencyKey:pending.id,
+        expenseId:'expense_'+pending.id,idempotencyKey:pending.id,
         category,description,amount,currency,date,method,note
       });
       statusNode.textContent=result.alreadyApplied?'Cette dépense avait déjà été enregistrée. Aucun doublon créé.':'Dépense enregistrée côté serveur et inscrite au registre financier.';
@@ -1005,7 +1005,7 @@
     let success=false;
     try{
       const result=await callComptivaStoreWriteOperation(organization.id,storeId,'credit-sale-cancel',{
-        orgId:organization.id,storeId,saleId,idempotencyKey:pending.id
+        saleId,idempotencyKey:pending.id
       });
       statusNode.textContent=result.alreadyApplied?'Cette annulation avait déjà été appliquée. Aucun second mouvement créé.':'Vente annulée côté serveur ; dette clôturée et stock restauré une seule fois.';
       await window.comptivaLoadCancellableCreditSales();

@@ -30,3 +30,21 @@ test('financial store-write helper is not shadowed by product-price validation',
     'product-price updates must use their dedicated helper',
   );
 });
+
+test('expense and credit-sale cancellation payloads match strict Worker schemas', () => {
+  const expenseStart = source.indexOf("callComptivaStoreWriteOperation(organization.id,storeId,'expense-record',{");
+  const cancelStart = source.indexOf("callComptivaStoreWriteOperation(organization.id,storeId,'credit-sale-cancel',{");
+  assert.notEqual(expenseStart, -1, 'expense write call must exist');
+  assert.notEqual(cancelStart, -1, 'credit-sale cancellation write call must exist');
+  const expenseBodyStart = source.indexOf('{', expenseStart);
+  const cancelBodyStart = source.indexOf('{', cancelStart);
+  const expensePayload = source.slice(expenseBodyStart, source.indexOf('});', expenseBodyStart));
+  const cancelPayload = source.slice(cancelBodyStart, source.indexOf('});', cancelBodyStart));
+  assert.match(expensePayload, /expenseId:'expense_'/);
+  assert.match(expensePayload, /idempotencyKey:pending\.id/);
+  assert.doesNotMatch(expensePayload, /\borgId\s*:|\bstoreId\s*(?::|,)/,
+    'organization and store are already encoded in the API route, not accepted in expense JSON');
+  assert.match(cancelPayload, /saleId,idempotencyKey:pending\.id/);
+  assert.doesNotMatch(cancelPayload, /orgId:|storeId,/,
+    'organization and store are already encoded in the API route, not accepted in cancellation JSON');
+});
