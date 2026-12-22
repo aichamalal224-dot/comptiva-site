@@ -207,7 +207,7 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
       section('const krediEmptyDB=', 'function krediStatus('),
       validatorSource,
       ';({ krediRemoteDBIsStructurallyValid })'
-    ].join('\\n'), { window: {} }).krediRemoteDBIsStructurallyValid;
+    ].join('\n'), { window: {} }).krediRemoteDBIsStructurallyValid;
     const tables = ['clients', 'sales', 'debts', 'payments', 'customerCredits', 'purchases', 'expenses', 'products'];
     for (const table of tables) {
       const valid = { ...runtime.krediEmptyDB(), [table]: [{ id: table + '-1' }] };
