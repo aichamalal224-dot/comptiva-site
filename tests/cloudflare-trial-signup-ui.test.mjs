@@ -18,7 +18,7 @@ test("trial state is hydrated from Firestore before the unverified-email UI bran
   assert.ok(apply > serverRead, "server subscription must be applied after it is read");
   assert.ok(render > apply, "subscription UI must be refreshed after applying server state");
   assert.ok(unverifiedBranch > render, "unverified users must not return before local subscription hydration");
-  assert.match(source.slice(unverifiedBranch), /krediResendVerificationButton/);
+  assert.match(source.slice(unverifiedBranch), /trialResendVerificationButton/);
   assert.match(source.slice(unverifiedBranch), /Vérifie ton adresse e-mail/);
 });
 
