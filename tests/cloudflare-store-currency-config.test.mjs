@@ -27,6 +27,7 @@ function harness({access={uid:"owner-1",orgId:"org-1",storeId:"store-1",role:"ow
     authorize:async()=>access,
     query:async(...args)=>{calls.queries++;if(queryError)throw Error("query failed");return queryOverride?queryOverride(...args):docs;},
     begin:async()=>({transaction:"tx"}),
+    getInTransaction:async()=>({fields:{status:{stringValue:"active"},currencyMode:{stringValue:access.store?.currencyMode||"GNF_ONLY"},primaryCurrency:{stringValue:access.store?.primaryCurrency||"GNF"},acceptedCurrencies:{arrayValue:{values:(access.store?.acceptedCurrencies||["GNF"]).map(stringValue=>({stringValue}))}}}}),
     commit:async(_env,_tx,writes)=>{if(commitError)throw Error("commit failed");calls.writes=writes;},
     rollback:async()=>{calls.rolledBack=true;},
     makeId:()=>"audit-123"
@@ -44,6 +45,7 @@ test("owner saves GNF and XOF atomically only after all product prices are verif
   assert.equal(body.productsChecked,1);
   assert.equal(body.operation,"store-currency-config");
   assert.equal(h.calls.queries,1);
+  assert.equal(h.calls.writes.length,3);
   assert.equal(h.calls.writes.length,3);
   assert.equal(h.calls.writes[0].path,"organizations/org-1/stores/store-1");
   assert.deepEqual(h.calls.writes[0].updateMask,["currencyMode","primaryCurrency","acceptedCurrencies"]);
@@ -83,6 +85,7 @@ test("checks every page of the product catalog before enabling currencies",async
   second.fields.productId={stringValue:"product-2"};
   let page=0;
   const h=harness({queryOverride:async(_env,_path,options)=>{
+    assert.ok(options.transaction, "catalogue verification must run inside the Firestore transaction");
     page++;
     if(page===1){const first=[productDoc()];first.nextPageToken="signed-cursor";return first;}
     assert.equal(options.pageToken,"signed-cursor");
