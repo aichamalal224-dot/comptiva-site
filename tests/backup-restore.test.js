@@ -116,4 +116,26 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.ok(restore.indexOf('if(!saveDB())') < restore.indexOf('krediQueueCloudSave()'));
     assert.match(restore, /krediRestoreInProgress=false;krediQueueCloudSave\(\)/);
   });
+  it('requires stable IDs in every restored table before persistence', function () {
+    const restore = section('function restoreData(event)', 'function exportCSV(');
+    assert.match(restore, /const tables=\['clients','sales','debts','payments','customerCredits','purchases','expenses','products'\]/);
+    assert.match(restore, /tables\.some\(table=>!restoreUniqueIds\(restored\[table\]\)\)/);
+    assert.match(restore, /invalid-stable-record-ids/);
+    assert.ok(restore.indexOf('invalid-stable-record-ids') < restore.indexOf('saveDB()'));
+  });
+
+  it('pauses Firestore merging when an existing cloud account has no trusted sync baseline', function () {
+    const snapshotBase = html.indexOf('let baseData=krediEmptyDB(),baseAvailable=false;');
+    const snapshotGuard = html.indexOf('if(snap.exists&&!baseAvailable)', snapshotBase);
+    const snapshotMerge = html.indexOf('krediThreeWayMergeDatabases(baseData,localData,remoteData)', snapshotBase);
+    assert.ok(snapshotBase !== -1 && snapshotGuard > snapshotBase && snapshotMerge > snapshotGuard,
+      'snapshot guard must run after baseline loading and before three-way merge');
+
+    const queue = section('function krediQueueCloudSave()', 'function krediHandleLoginClick(');
+    assert.match(queue, /syncBaseAvailable=false/);
+    assert.match(queue, /if\(serverSnap\.exists&&!syncBaseAvailable\)throw new Error\('sync-base-missing:/);
+    assert.ok(queue.indexOf('if(serverSnap.exists&&!syncBaseAvailable)') < queue.indexOf('krediThreeWayMergeDatabases(syncBase,JSON.parse(payload),serverData)'));
+    assert.ok(queue.indexOf('if(serverSnap.exists&&!syncBaseAvailable)') < queue.indexOf('transaction.set(ref'));
+  });
+
 });
