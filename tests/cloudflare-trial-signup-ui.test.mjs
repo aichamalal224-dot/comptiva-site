@@ -37,8 +37,8 @@ test("signup rejects overlapping submissions and always releases the in-flight l
   const source = html.slice(start, end);
   assert.ok(source.indexOf("if(krediSignUpInFlight)return;") < source.indexOf("krediSignUpInFlight=true;"),
     "a second submit must be rejected before starting Firebase Auth");
-  assert.match(source, /finally\\s*\\{[\\s\\S]*krediSignUpInFlight=false;/,
+  assert.match(source, /finally\s*\{[\s\S]*krediSignUpInFlight=false;/,
     "the lock must be released even when account creation or verification email fails");
-  assert.match(source, /setAttribute\\('aria-busy','true'\\)/);
-  assert.match(source, /removeAttribute\\('aria-busy'\\)/);
+  assert.match(source, /setAttribute\('aria-busy','true'\)/);
+  assert.match(source, /removeAttribute\('aria-busy'\)/);
 });
