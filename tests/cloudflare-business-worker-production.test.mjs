@@ -17,7 +17,7 @@ const env = {
   COMPTIVA_ALLOWED_ORIGIN: origin
 };
 
-test("Production Worker health exposes only the Production environment and 31 HTTP operations", async () => {
+test("Production Worker health exposes only the Production environment and 41 HTTP operations", async () => {
   const response = await worker.fetch(new Request("https://worker.example/health", {
     headers: { Origin: origin }
   }), env);
@@ -26,7 +26,7 @@ test("Production Worker health exposes only the Production environment and 31 HT
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.environment, "production");
-  assert.equal(body.enabledOperations.length, 31);
+  assert.equal(body.enabledOperations.length, 41);
   assert.equal(body.enabledOperations.includes("process-subscription-reminders"), false);
   assert.equal(body.enabledOperations.includes("migrate-legacy-data"), false);
   assert.equal(body.enabledOperations.includes("preview-legacy-migration"), false);
@@ -105,4 +105,29 @@ test("Production Worker déclenche les rappels quotidiens uniquement avec les se
     "Le Worker Production doit programmer les rappels quotidiens à 09:00 UTC.");
   assert.match(config, /COMPTIVA_ENVIRONMENT\s*=\s*"production"/);
   assert.match(config, /FIREBASE_PROJECT_ID\s*=\s*"comptiva-6c3cb"/);
+});
+
+
+test("Production Worker mounts currency configuration and all server-side financial operations behind authentication", async () => {
+  const paths = [
+    "/api/stores/currency/configure",
+    "/api/stores/org-1/store-1/product-prices-update",
+    "/api/stores/org-1/store-1/supplier-returnable-purchases",
+    "/api/stores/org-1/store-1/customer-returnable-sales",
+    "/api/stores/org-1/store-1/cancellable-credit-sales",
+    "/api/stores/org-1/store-1/expense-record",
+    "/api/stores/org-1/store-1/credit-sale-cancel",
+    "/api/stores/org-1/store-1/supplier-return",
+    "/api/stores/org-1/store-1/customer-return",
+    "/api/stores/org-1/store-1/customer-credit-apply"
+  ];
+  for (const path of paths) {
+    const response = await worker.fetch(new Request("https://worker.example" + path, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    }), env);
+    assert.ok([400, 401, 403].includes(response.status), path + " must reject an unauthenticated or malformed request");
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin, path + " must retain Production CORS");
+  }
 });
