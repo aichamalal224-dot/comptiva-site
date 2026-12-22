@@ -338,8 +338,10 @@ try {
     returnedLocalIdMatches: creatorResponseLocalIdMatches,
     returnedLocalIdMatchesSubject: typeof creatorAuth.localId === "string" && creatorAuth.localId === creatorClaims.sub,
     returnedLocalIdIsAdvisory: true,
+    creatorResponseKeys: Object.keys(creatorAuth).sort(),
     verifiedTrialResponseLocalIdPresent: typeof verifiedTrialAuth.localId === "string" && verifiedTrialAuth.localId.length > 0,
     verifiedTrialResponseLocalIdMatches: verifiedTrialAuth.localId === trialUid,
+    verifiedTrialResponseKeys: Object.keys(verifiedTrialAuth).sort(),
     verifiedUidMatches: verifiedCreatorToken?.uid === creatorUid,
     returnedSubjectMatches: creatorClaims.sub === creatorUid,
     returnedUserIdMatches: creatorClaims.user_id === creatorUid,
@@ -350,8 +352,10 @@ try {
     lookupUidMatches: lookupUidMatches,
     verificationError: creatorTokenVerificationError
   }));
-  if (!creatorResponseLocalIdMatches) {
-    console.warn("AVERTISSEMENT — localId de la réponse Identity Toolkit différent ou absent ; UID du jeton vérifié et accounts:lookup restent les preuves d'identité faisant autorité.");
+  if (typeof creatorAuth.localId === "string" && !creatorResponseLocalIdMatches) {
+    console.warn("AVERTISSEMENT — localId Identity Toolkit présent mais différent ; UID du jeton vérifié et accounts:lookup restent les preuves d'identité faisant autorité.");
+  } else if (typeof creatorAuth.localId !== "string" && typeof verifiedTrialAuth.localId !== "string") {
+    console.log("INFO — localId absent des deux réponses signInWithCustomToken ; clés de réponse consignées pour diagnostic de schéma, sans échec d'identité.");
   }
   assert(creatorIdentityValid,
     "Le jeton Firebase retourné n'a pas pu être vérifié cryptographiquement pour l'UID Créateur TEST.");
