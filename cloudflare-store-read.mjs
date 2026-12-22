@@ -5,6 +5,7 @@
  */
 import { firestoreCollectionQuery } from "./cloudflare-firebase.mjs";
 import { decodeFields } from "./cloudflare-authorization.mjs";
+import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 
 function documentId(document) {
   const name = document && typeof document.name === "string" ? document.name : "";
@@ -111,6 +112,13 @@ export async function getStoreOpenDebtsReadOnly(env, { orgId, storeId }, query =
 }
 
 export function createComptivaReadOnlyStoreOperations(query = firestoreCollectionQuery) {
+  const assertSupportedEnvironment = env => {
+    if (!isSupportedComptivaEnvironment(env)) {
+      const error = new Error("Lecture financière indisponible pour cet environnement.");
+      error.code = "permission-denied";
+      throw error;
+    }
+  };
   return Object.freeze({
     "sale-catalog": Object.freeze({
       action: "products:read",
@@ -130,6 +138,7 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
     "supplier-returnable-purchases": Object.freeze({
       action: "purchases:create",
       execute: async ({ env, orgId, storeId, access }) => {
+        assertSupportedEnvironment(env);
         if (!access || access.role !== "owner" || access.orgId !== orgId || access.storeId !== storeId) {
           const error = new Error("Seul le patron du magasin peut consulter les achats à retourner.");
           error.code = "permission-denied";
@@ -141,6 +150,7 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
     "customer-returnable-sales": Object.freeze({
       action: "sales:cancel",
       execute: async ({ env, orgId, storeId, access }) => {
+        assertSupportedEnvironment(env);
         if (!access || access.orgId !== orgId || access.storeId !== storeId) {
           const error = new Error("Accès au magasin refusé.");
           error.code = "permission-denied";
@@ -151,8 +161,10 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
     }),
     "cancellable-credit-sales": Object.freeze({
       action: "sales:read",
-      execute: ({ env, orgId, storeId },) =>
-        getStoreCancellableCreditSalesReadOnly(env, { orgId, storeId }, query)
+      execute: ({ env, orgId, storeId }) => {
+        assertSupportedEnvironment(env);
+        return getStoreCancellableCreditSalesReadOnly(env, { orgId, storeId }, query);
+      }
     }),
     "transfer-products": Object.freeze({
       action: "transfers:create",
