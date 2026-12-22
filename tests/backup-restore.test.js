@@ -228,6 +228,23 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.equal(result.alerts.length, 0);
   });
 
+  it('restores a valid customer-credit payment through the real restoreData path', function () {
+    const payload = restoreFixture([{ id: 'client-credit' }]);
+    payload.data.debts = [{ id: 'debt-credit', clientId: 'client-credit', amount: 100, date: '2026-12-01' }];
+    payload.data.payments = [{
+      id: 'payment-credit',
+      debtId: 'debt-credit',
+      amount: 50,
+      date: '2026-12-02',
+      method: 'Avoir client'
+    }];
+    const result = createRestoreHarness(payload);
+    assert.equal(result.saves, 1);
+    assert.equal(result.cloudQueues, 1);
+    assert.deepEqual(plain(result.context.db.payments), payload.data.payments);
+    assert.equal(result.alerts.length, 0);
+  });
+
   it('rejects a missing stable ID in the real restoreData path without persisting or queuing cloud writes', function () {
     const result = createRestoreHarness(restoreFixture([{ name: 'Client sans identifiant' }]));
     assert.equal(result.saves, 0);
