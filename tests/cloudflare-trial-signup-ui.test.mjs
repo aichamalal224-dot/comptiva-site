@@ -25,5 +25,5 @@ test("trial state is hydrated from Firestore before the unverified-email UI bran
 test("signup keeps automatic server trial tracking and the in-app notification listener", () => {
   assert.match(html, /krediTrackMerchant\(activeUser\)/);
   assert.match(html, /collection\('userNotifications'\)[\s\S]{0,180}\.collection\('items'\)[\s\S]{0,180}\.onSnapshot/);
-  assert.match(html, /trial gratuit de 14 jours a commencé dès la création du compte/i);
+  assert.match(html, /essai gratuit de 14 jours a commencé dès la création du compte/i);
 });
