@@ -48,6 +48,46 @@ jobs:
           console.log("Firebase Production service account fields validated.");
           NODE
           node --check cloudflare-business-worker-production.mjs
+      - name: Block Production release until required business operations are production-ready
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const workerPath = "cloudflare-business-worker-production.mjs";
+          const worker = fs.readFileSync(workerPath, "utf8");
+          const requirements = [
+            { operation: "product-prices-update", files: ["cloudflare-store-write.mjs"], factory: "createComptivaStoreWriteOperations", productionGuard: "isSupportedComptivaEnvironment" },
+            { operation: "store-currency-config", files: ["cloudflare-store-currency-config.mjs"], factory: "handleComptivaStoreCurrencyConfig", productionGuard: "isSupportedComptivaEnvironment" },
+            ...[
+              "supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales",
+              "expense-record", "credit-sale-cancel", "supplier-return", "customer-return", "customer-credit-apply"
+            ].map(operation => ({
+              operation,
+              files: ["cloudflare-financial-operations.mjs"],
+              factory: "createComptivaFinancialOperations",
+              productionGuard: "isSupportedComptivaEnvironment"
+            }))
+          ];
+          const failures = [];
+          for (const item of requirements) {
+            if (!worker.includes('"'+item.operation+'"')) failures.push(item.operation + ": absent from Production health contract");
+            if (!worker.includes(item.factory)) failures.push(item.operation + ": handler factory not wired into Production Worker");
+            for (const file of item.files) {
+              if (!fs.existsSync(file)) {
+                failures.push(item.operation + ": missing " + file);
+                continue;
+              }
+              const source = fs.readFileSync(file, "utf8");
+              if (!source.includes(item.productionGuard)) failures.push(item.operation + ": missing strict Production/TEST project-pair guard in " + file);
+            }
+          }
+          if (failures.length) {
+            console.error("PRODUCTION RELEASE BLOCKED — business operations are not yet production-ready:");
+            for (const failure of [...new Set(failures)]) console.error(" - " + failure);
+            console.error("Do not deploy until these operations are implemented, authorized, and tested for both supported environments.");
+            process.exit(1);
+          }
+          console.log("Production business-operation preflight passed.");
+          NODE
       - name: Authenticate Google Cloud for Production Firestore rules
         uses: google-github-actions/auth@v2
         with:
