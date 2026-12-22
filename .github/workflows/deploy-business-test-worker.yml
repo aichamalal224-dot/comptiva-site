@@ -7,7 +7,6 @@ on:
       - fix/creator-notification-identity-test
       - feat/automatic-trial-on-signup
       - fix/merchant-currency-onboarding
-      - comptiva/seo-pwa-discovery-2026
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -31,7 +30,7 @@ permissions:
 
 jobs:
   deploy-test:
-    if: (github.event_name == 'push' && contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/automatic-trial-on-signup","refs/heads/fix/merchant-currency-onboarding","refs/heads/comptiva/seo-pwa-discovery-2026","refs/heads/feat/server-authoritative-debt-payments-test"]'), github.ref)) || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["feat/server-authoritative-debt-payments-test","test/cloudflare-firebase-foundation","comptiva/seo-pwa-discovery-2026"]'), inputs.test_branch))
+    if: (github.event_name == 'push' && contains(fromJSON('["refs/heads/test/cloudflare-firebase-foundation","refs/heads/fix/creator-notification-identity-test","refs/heads/feat/automatic-trial-on-signup","refs/heads/fix/merchant-currency-onboarding","refs/heads/feat/server-authoritative-debt-payments-test"]'), github.ref)) || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["feat/server-authoritative-debt-payments-test","test/cloudflare-firebase-foundation","comptiva/seo-pwa-discovery-2026"]'), inputs.test_branch))
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt TEST sélectionné
