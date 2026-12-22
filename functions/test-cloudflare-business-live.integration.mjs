@@ -271,8 +271,9 @@ try {
   console.log("PASS — compte Firebase TEST non vérifié : essai 14 jours et bienvenue créés côté Worker local ; seconde demande sans prolongation.");
   console.log("PASS — identité temporaire distincte vérifiée pour les tests de régression du Worker TEST déjà déployé.");
 
-  // Use the explicitly configured Creator UID in Firebase TEST. Avoid accounts:lookup:
-  // the deploy service account may mint custom tokens without Firebase Auth user-read access.
+  // Use the explicitly configured Creator UID in Firebase TEST.
+  // The ID token is independently checked with Admin SDK verification and Identity Toolkit
+  // accounts:lookup; this does not depend on service-account user-list permissions.
   // Never handcraft a Firebase custom-token JWT.
   assert(typeof creatorUid === "string" && creatorUid.length >= 20,
     "UID du compte Créateur TEST absent ou invalide.");
@@ -319,6 +320,7 @@ try {
   }
   const lookupUsers = Array.isArray(creatorLookup.users) ? creatorLookup.users : [];
   const lookupUidMatches = lookupUsers.length === 1 && lookupUsers[0]?.localId === creatorUid;
+  const creatorResponseLocalIdMatches = creatorAuth.localId === creatorUid;
   const creatorIdentityValid = creatorSignIn.ok &&
     typeof creatorAuth.idToken === "string" &&
     verifiedCreatorToken?.uid === creatorUid &&
@@ -332,7 +334,8 @@ try {
     hasIdToken: typeof creatorAuth.idToken === "string",
     customTokenUidMatches: customClaims.uid === creatorUid,
     customTokenAudienceValid: customClaims.aud === "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
-    returnedLocalIdMatches: creatorAuth.localId === creatorUid,
+    returnedLocalIdMatches: creatorResponseLocalIdMatches,
+    returnedLocalIdIsAdvisory: true,
     verifiedUidMatches: verifiedCreatorToken?.uid === creatorUid,
     returnedSubjectMatches: creatorClaims.sub === creatorUid,
     returnedUserIdMatches: creatorClaims.user_id === creatorUid,
@@ -343,6 +346,9 @@ try {
     lookupUidMatches: lookupUidMatches,
     verificationError: creatorTokenVerificationError
   }));
+  if (!creatorResponseLocalIdMatches) {
+    console.warn("AVERTISSEMENT — localId de la réponse Identity Toolkit différent ou absent ; UID du jeton vérifié et accounts:lookup restent les preuves d'identité faisant autorité.");
+  }
   assert(creatorIdentityValid,
     "Le jeton Firebase retourné n'a pas pu être vérifié cryptographiquement pour l'UID Créateur TEST.");
   const creatorToken = creatorAuth.idToken;
