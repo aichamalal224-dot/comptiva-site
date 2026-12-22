@@ -252,6 +252,19 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
     assert.equal(result.alerts.length, 1);
   });
 
+  it('blocks Firestore merges when an existing cloud account has no trusted sync baseline', function () {
+    const listener = section('function krediListenCloudChanges(', 'function krediQueueCloudSave()');
+    assert.match(listener, /baseAvailable=false/);
+    assert.match(listener, /if\(snap\.exists&&!baseAvailable\)/);
+    assert.ok(listener.indexOf('if(snap.exists&&!baseAvailable)') < listener.indexOf('krediThreeWayMergeDatabases(baseData,localData,remoteData)'));
+
+    const queue = section('function krediQueueCloudSave()', 'function krediHandleLoginClick(');
+    assert.match(queue, /syncBaseAvailable=false/);
+    assert.match(queue, /if\(serverSnap\.exists&&!syncBaseAvailable\)throw new Error\('sync-base-missing:/);
+    assert.ok(queue.indexOf('if(serverSnap.exists&&!syncBaseAvailable)') < queue.indexOf('krediThreeWayMergeDatabases(syncBase,JSON.parse(payload),serverData)'));
+    assert.ok(queue.indexOf('if(serverSnap.exists&&!syncBaseAvailable)') < queue.indexOf('transaction.set(ref'));
+  });
+
   it('validates restore ownership and financial references before changing stored data', function () {
     const restore = section('function restoreData(event)', 'function exportCSV(');
     assert.match(restore, /parsed\.uid!==restoreUid/);
