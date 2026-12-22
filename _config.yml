@@ -1,3 +1,6 @@
+include:
+  - robots.txt
+
 # Site public COMPTIVA : ne publier que l'application et ses ressources nécessaires.
 # Les audits, règles internes, tests et configurations de déploiement restent hors du site Pages.
 exclude:

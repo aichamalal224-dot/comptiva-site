@@ -4,6 +4,10 @@ const vm = require('node:vm');
 
 const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));
 const html = fs.readFileSync('index.html', 'utf8');
+const robots = fs.readFileSync('robots.txt', 'utf8');
+assert.ok(robots.includes('User-agent: OAI-SearchBot') && robots.includes('Allow: /'), 'OAI Search crawler must be allowed');
+assert.ok(html.includes('name="description"'), 'SEO description must exist');
+assert.ok(html.includes('property="og:title"'), 'Open Graph title must exist');
 for (const [file, size] of [['comptiva-icon-192.png', 192], ['comptiva-icon-512.png', 512]]) {
   const png = fs.readFileSync(file);
   assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a', file + ' must be a PNG');
