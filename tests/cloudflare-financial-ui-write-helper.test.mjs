@@ -36,11 +36,13 @@ test('expense and credit-sale cancellation payloads match strict Worker schemas'
   const cancelStart = source.indexOf("callComptivaStoreWriteOperation(organization.id,storeId,'credit-sale-cancel',{");
   assert.notEqual(expenseStart, -1, 'expense write call must exist');
   assert.notEqual(cancelStart, -1, 'credit-sale cancellation write call must exist');
-  const expensePayload = source.slice(expenseStart, source.indexOf('});', expenseStart));
-  const cancelPayload = source.slice(cancelStart, source.indexOf('});', cancelStart));
+  const expenseBodyStart = source.indexOf('{', expenseStart);
+  const cancelBodyStart = source.indexOf('{', cancelStart);
+  const expensePayload = source.slice(expenseBodyStart, source.indexOf('});', expenseBodyStart));
+  const cancelPayload = source.slice(cancelBodyStart, source.indexOf('});', cancelBodyStart));
   assert.match(expensePayload, /expenseId:'expense_'/);
   assert.match(expensePayload, /idempotencyKey:pending\.id/);
-  assert.doesNotMatch(expensePayload, /orgId:|storeId,/,
+  assert.doesNotMatch(expensePayload, /\borgId\s*:|\bstoreId\s*(?::|,)/,
     'organization and store are already encoded in the API route, not accepted in expense JSON');
   assert.match(cancelPayload, /saleId,idempotencyKey:pending\.id/);
   assert.doesNotMatch(cancelPayload, /orgId:|storeId,/,
