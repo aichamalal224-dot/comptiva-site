@@ -249,3 +249,5 @@ export default {
     return new Response(result.body, { status: result.status, statusText: result.statusText, headers });
   }
 };
+
+// Operational note: keep the isolated TEST worker entrypoint versioned with the current TEST branch.
