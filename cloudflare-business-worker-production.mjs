@@ -15,6 +15,8 @@
 import { dispatchComptivaStoreRequest } from "./cloudflare-store-api.mjs";
 import { createComptivaReadOnlyStoreOperations } from "./cloudflare-store-read.mjs";
 import { createComptivaStoreWriteOperations } from "./cloudflare-store-write.mjs";
+import { createComptivaFinancialOperations } from "./cloudflare-financial-operations.mjs";
+import { handleComptivaStoreCurrencyConfig } from "./cloudflare-store-currency-config.mjs";
 import { handleComptivaPaymentRequest } from "./cloudflare-payment-request.mjs";
 import { handleComptivaPaymentConfig } from "./cloudflare-payment-config.mjs";
 import { handleComptivaPaymentReview } from "./cloudflare-payment-review.mjs";
@@ -152,6 +154,7 @@ export default {
       ["/api/transfers/dispatch", handleComptivaDispatchStockTransfer],
       ["/api/transfers/receive", handleComptivaReceiveStockTransfer],
       ["/api/sales/record", handleComptivaRecordSale],
+      ["/api/stores/currency/configure", handleComptivaStoreCurrencyConfig],
       ["/api/orders/patron-task/transition", handleComptivaTransitionPatronTask],
       ["/api/dashboard/patron", handleComptivaGetPatronDashboard],
       ["/api/organizations/store/create", handleComptivaCreateOrganizationStore],
@@ -223,14 +226,14 @@ export default {
         ok: true,
         service: "COMPTIVA business API",
         environment: "production",
-        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "manual-subscription-activation", "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list", "creator-audit-log", "support-send", "support-tickets", "support-conversation", "notifications-read", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment"]
+        enabledOperations: ["sale-catalog", "open-debts", "incoming-transfers", "transfer-products", "seller-presence", "payment-request", "payment-config", "payment-review", "manual-subscription-activation", "subscription-status-control", "start-trial", "multi-store-entitlement", "payment-requests-list", "creator-audit-log", "support-send", "support-tickets", "support-conversation", "notifications-read", "seller-patron-tasks", "create-patron-task", "create-supplier-order", "transition-supplier-order", "receive-supplier-order", "create-stock-transfer", "dispatch-stock-transfer", "receive-stock-transfer", "record-sale", "transition-patron-task", "patron-dashboard", "create-organization-store", "record-shared-debt-payment", "product-prices-update", "store-currency-config", "supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales", "expense-record", "credit-sale-cancel", "supplier-return", "customer-return", "customer-credit-apply"]
       }, 200, origin, allowedOrigin);
     }
 
     const result = await dispatchComptivaStoreRequest(
       request,
       env,
-      { operations: Object.freeze({ ...createComptivaReadOnlyStoreOperations(), ...createComptivaStoreWriteOperations() }) }
+      { operations: Object.freeze({ ...createComptivaReadOnlyStoreOperations(), ...createComptivaStoreWriteOperations(), ...createComptivaFinancialOperations() }) }
     );
     const headers = new Headers(result.headers);
     if (origin && isAllowedProductionOrigin(origin, allowedOrigin)) {
