@@ -41,6 +41,7 @@ const transferId = "transfer_test";
 let ownerUid = "";
 let sellerUid = "";
 let trialUid = "";
+let localTrialUid = "";
 const createdAuthTokens = [];
 let creatorUid = "7w8Sc6k8pSahL4vhEgIu8BZ2UCs2";
 const createdPaths = [];
@@ -132,7 +133,7 @@ async function cleanup() {
   const audits = await db.collection("creatorAuditLog").where("merchantUid", "==", ownerUid).get().catch(() => null);
   if (audits) for (const doc of audits.docs) await doc.ref.delete();
   await recursiveDelete("organizations/" + orgId).catch(() => {});
-  for (const uid of [ownerUid, sellerUid, trialUid].filter(Boolean)) {
+  for (const uid of [ownerUid, sellerUid, trialUid, localTrialUid].filter(Boolean)) {
     await db.doc("merchantDirectory/" + uid).delete();
     await db.doc("merchantSubscriptions/" + uid).delete();
     await recursiveDelete("users/" + uid);
@@ -201,12 +202,58 @@ try {
   const owner = await createIdentity("owner");
   const seller = await createIdentity("seller");
   const trial = await createIdentity("trial");
-  ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid;
+  const localTrial = await createIdentity("trial-local-worker");
+  ownerUid = owner.uid; sellerUid = seller.uid; trialUid = trial.uid; localTrialUid = localTrial.uid;
   ownerToken = owner.idToken; sellerToken = seller.idToken; trialToken = trial.idToken;
 
-  // The trial route deliberately rejects unverified addresses. Mark only this
-  // disposable TEST identity as verified with Firebase Admin, then exchange a
-  // fresh custom token so the Worker receives email_verified=true in its ID token.
+  // Keep the disposable trial identity unverified: the new requirement is to
+  // start its 14-day clock immediately after Firebase account creation.
+  const unverifiedTrialUser = await getAuth(app).getUser(localTrialUid);
+  assert(unverifiedTrialUser.emailVerified === false,
+    "L'identité temporaire d'essai doit rester non vérifiée pour ce contrôle.");
+  const trialStartResponse = await callLocalTestWorker("/api/subscriptions/start-trial", localTrial.idToken, "POST", {
+    displayName: "COMPTIVA TEST essai " + runId
+  });
+  assert(trialStartResponse.status === 201 && trialStartResponse.data.ok === true &&
+    trialStartResponse.data.created === true && trialStartResponse.data.uid === localTrialUid &&
+    trialStartResponse.data.status === "trial",
+    "Le Worker TEST n'a pas démarré l'essai pour le compte Firebase non vérifié (HTTP " + trialStartResponse.status + ").");
+  const trialStartMillis = Date.parse(trialStartResponse.data.trialStart);
+  const trialEndMillis = Date.parse(trialStartResponse.data.trialEnd);
+  assert(Number.isFinite(trialStartMillis) && Number.isFinite(trialEndMillis) &&
+    trialEndMillis - trialStartMillis === 14 * 86400000 &&
+    Math.abs(trialStartMillis - Date.now()) < 120000,
+    "Les dates serveur de l'essai ne correspondent pas à 14 jours à partir de maintenant.");
+  const [trialDirectory, trialSubscription, welcomeNotification] = await Promise.all([
+    db.doc("merchantDirectory/" + localTrialUid).get(),
+    db.doc("merchantSubscriptions/" + localTrialUid).get(),
+    db.doc("userNotifications/" + localTrialUid + "/items/trial_started_" + trialStartMillis).get()
+  ]);
+  assert(trialDirectory.exists && trialSubscription.exists && welcomeNotification.exists,
+    "La fiche commerçant, l'abonnement ou la notification de bienvenue manque dans Firestore.");
+  assert(trialSubscription.data().status === "trial" &&
+    trialSubscription.data().trialStart.toMillis() === trialStartMillis &&
+    trialSubscription.data().trialEnd.toMillis() === trialEndMillis,
+    "Les dates Firestore de l'essai ne correspondent pas à la réponse serveur.");
+  assert(welcomeNotification.data().event === "trial_started" &&
+    welcomeNotification.data().status === "unread",
+    "La notification de bienvenue n'est pas enregistrée comme non lue.");
+  const duplicateTrialResponse = await callLocalTestWorker("/api/subscriptions/start-trial", localTrial.idToken, "POST", {
+    displayName: "COMPTIVA TEST essai " + runId
+  });
+  assert(duplicateTrialResponse.status === 200 && duplicateTrialResponse.data.ok === true &&
+    duplicateTrialResponse.data.created === false &&
+    duplicateTrialResponse.data.trialEnd === undefined,
+    "Une seconde demande a recréé ou prolongé l'essai.");
+  const trialAfterDuplicate = await db.doc("merchantSubscriptions/" + localTrialUid).get();
+  assert(trialAfterDuplicate.exists &&
+    trialAfterDuplicate.data().trialStart.toMillis() === trialStartMillis &&
+    trialAfterDuplicate.data().trialEnd.toMillis() === trialEndMillis,
+    "Les dates de l'essai ont changé après la seconde demande.");
+  // The deployed TEST Worker may still enforce the previous verified-email gate
+  // until this PR is deployed. Keep its regression check on a separate verified
+  // disposable identity; the unverified-account requirement is tested above
+  // against the PR's local Worker code.
   await getAuth(app).updateUser(trialUid, { emailVerified: true });
   const verifiedTrialCustomToken = await getAuth(app).createCustomToken(trialUid);
   const verifiedTrialSignIn = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=" + encodeURIComponent(apiKey), {
@@ -219,12 +266,14 @@ try {
     "Impossible d'obtenir un jeton pour l'identité TEST vérifiée (HTTP " + verifiedTrialSignIn.status + ").");
   const verifiedTrialClaims = JSON.parse(Buffer.from(verifiedTrialAuth.idToken.split(".")[1], "base64url").toString("utf8"));
   assert(verifiedTrialClaims.email_verified === true && verifiedTrialClaims.sub === trialUid,
-    "Le jeton de l'identité d'essai ne confirme pas email_verified=true.");
+    "Le jeton de l'identité d'essai distante ne confirme pas email_verified=true.");
   trialToken = verifiedTrialAuth.idToken;
-  console.log("PASS — identité temporaire d'essai vérifiée par Firebase Admin et nouveau jeton confirmé.");
+  console.log("PASS — compte Firebase TEST non vérifié : essai 14 jours et bienvenue créés côté Worker local ; seconde demande sans prolongation.");
+  console.log("PASS — identité temporaire distincte vérifiée pour les tests de régression du Worker TEST déjà déployé.");
 
-  // Use the explicitly configured Creator UID in Firebase TEST. Avoid accounts:lookup:
-  // the deploy service account may mint custom tokens without Firebase Auth user-read access.
+  // Use the explicitly configured Creator UID in Firebase TEST.
+  // The ID token is independently checked with Admin SDK verification and Identity Toolkit
+  // accounts:lookup; this does not depend on service-account user-list permissions.
   // Never handcraft a Firebase custom-token JWT.
   assert(typeof creatorUid === "string" && creatorUid.length >= 20,
     "UID du compte Créateur TEST absent ou invalide.");
@@ -252,34 +301,62 @@ try {
   let creatorTokenVerificationError = null;
   if (creatorSignIn.ok && typeof creatorAuth.idToken === "string") {
     try {
-      // Verify the exchanged Firebase ID token cryptographically with Firebase Admin.
-      // The response's optional localId field is diagnostic only; the signed token's
-      // verified UID and project claims are the authoritative identity.
       verifiedCreatorToken = await getAuth(app).verifyIdToken(creatorAuth.idToken);
     } catch (error) {
       creatorTokenVerificationError = typeof error?.code === "string" ? error.code : "TOKEN_VERIFICATION_FAILED";
     }
   }
+  // Confirm the exchanged token's account identity through Firebase Identity Toolkit
+  // as an independent lookup; never log the returned UID itself.
+  let creatorLookup = {};
+  let creatorLookupStatus = 0;
+  if (creatorSignIn.ok && typeof creatorAuth.idToken === "string") {
+    const lookupResponse = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(apiKey), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: creatorAuth.idToken }), signal: AbortSignal.timeout(20000)
+    });
+    creatorLookupStatus = lookupResponse.status;
+    creatorLookup = await lookupResponse.json().catch(() => ({}));
+  }
+  const lookupUsers = Array.isArray(creatorLookup.users) ? creatorLookup.users : [];
+  const lookupUidMatches = lookupUsers.length === 1 && lookupUsers[0]?.localId === creatorUid;
+  const creatorResponseLocalIdMatches = creatorAuth.localId === creatorUid;
   const creatorIdentityValid = creatorSignIn.ok &&
     typeof creatorAuth.idToken === "string" &&
     verifiedCreatorToken?.uid === creatorUid &&
     creatorClaims.sub === creatorUid &&
     creatorClaims.user_id === creatorUid &&
     creatorClaims.aud === PROJECT &&
-    creatorClaims.iss === "https://securetoken.google.com/" + PROJECT;
+    creatorClaims.iss === "https://securetoken.google.com/" + PROJECT &&
+    creatorLookupStatus === 200 && lookupUidMatches;
   console.log("Diagnostic identité Créateur TEST :", JSON.stringify({
     httpStatus: creatorSignIn.status,
     hasIdToken: typeof creatorAuth.idToken === "string",
     customTokenUidMatches: customClaims.uid === creatorUid,
     customTokenAudienceValid: customClaims.aud === "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
-    returnedLocalIdMatches: creatorAuth.localId === creatorUid,
+    returnedLocalIdPresent: typeof creatorAuth.localId === "string" && creatorAuth.localId.length > 0,
+    returnedLocalIdMatches: creatorResponseLocalIdMatches,
+    returnedLocalIdMatchesSubject: typeof creatorAuth.localId === "string" && creatorAuth.localId === creatorClaims.sub,
+    returnedLocalIdIsAdvisory: true,
+    creatorResponseKeys: Object.keys(creatorAuth).sort(),
+    verifiedTrialResponseLocalIdPresent: typeof verifiedTrialAuth.localId === "string" && verifiedTrialAuth.localId.length > 0,
+    verifiedTrialResponseLocalIdMatches: verifiedTrialAuth.localId === trialUid,
+    verifiedTrialResponseKeys: Object.keys(verifiedTrialAuth).sort(),
     verifiedUidMatches: verifiedCreatorToken?.uid === creatorUid,
     returnedSubjectMatches: creatorClaims.sub === creatorUid,
     returnedUserIdMatches: creatorClaims.user_id === creatorUid,
     returnedAudienceIsTest: creatorClaims.aud === PROJECT,
     returnedIssuerIsTest: creatorClaims.iss === "https://securetoken.google.com/" + PROJECT,
+    lookupHttpStatus: creatorLookupStatus,
+    lookupReturnsOneUser: lookupUsers.length === 1,
+    lookupUidMatches: lookupUidMatches,
     verificationError: creatorTokenVerificationError
   }));
+  if (typeof creatorAuth.localId === "string" && !creatorResponseLocalIdMatches) {
+    console.warn("AVERTISSEMENT — localId Identity Toolkit présent mais différent ; UID du jeton vérifié et accounts:lookup restent les preuves d'identité faisant autorité.");
+  } else if (typeof creatorAuth.localId !== "string" && typeof verifiedTrialAuth.localId !== "string") {
+    console.log("INFO — localId absent des deux réponses signInWithCustomToken ; clés de réponse consignées pour diagnostic de schéma, sans échec d'identité.");
+  }
   assert(creatorIdentityValid,
     "Le jeton Firebase retourné n'a pas pu être vérifié cryptographiquement pour l'UID Créateur TEST.");
   const creatorToken = creatorAuth.idToken;
@@ -831,9 +908,7 @@ try {
     assert(audits.docs.filter(doc => doc.data().action === "merchant_multi_store_entitlement_changed").length >= 2,
       "Journal d'audit attribution/retrait incomplet.");
   });
-  await check("rappels d'abonnement — traitement réel limité aux données temporaires du test", async () => {
-    const expiry = Date.now() + 7 * 86400000;
-    await db.doc("merchantSubscriptions/" + trialUid).update({ trialEnd: Timestamp.fromMillis(expiry) });
+  await check("rappels d'abonnement — J-7, J-3, J-2, J-1 et expiration dans Firestore TEST", async () => {
     const env = {
       COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: PROJECT,
       FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
@@ -842,13 +917,30 @@ try {
       COMPTIVA_REMINDER_UIDS: trialUid
     };
     assert(typeof env.FIREBASE_CURSOR_SECRET === "string" && env.FIREBASE_CURSOR_SECRET.length >= 32, "Secret de curseur TEST absent.");
-    let scheduledRun;
-    await testWorker.scheduled({}, env, { waitUntil(promise) { scheduledRun = promise; } });
-    assert(scheduledRun && typeof scheduledRun.then === "function", "Le déclencheur planifié n'a pas démarré le traitement.");
-    const result = await scheduledRun;
-    const notificationId = "subscription_expiring_7_" + expiry;
-    const notification = await db.doc("userNotifications/" + trialUid + "/items/" + notificationId).get();
-    assert(result.created >= 1 && notification.exists && notification.data().event === "expiring", "Rappel 7 jours non créé dans Firestore.");
+    const scenarios = [
+      ...[7, 3, 2, 1].map(days => ({ days, event: "expiring", id: expiry => "subscription_expiring_" + days + "_" + expiry })),
+      { days: 0, event: "expired", id: expiry => "subscription_expired_" + expiry }
+    ];
+    for (const scenario of scenarios) {
+      const expiry = scenario.days === 0
+        ? Date.now() - 1000
+        : Date.now() + scenario.days * 86400000;
+      await db.doc("merchantSubscriptions/" + trialUid).update({ trialEnd: Timestamp.fromMillis(expiry) });
+      let scheduledRun;
+      await testWorker.scheduled({}, env, { waitUntil(promise) { scheduledRun = promise; } });
+      assert(scheduledRun && typeof scheduledRun.then === "function", "Le déclencheur planifié n'a pas démarré le traitement.");
+      const result = await scheduledRun;
+      const notificationId = scenario.id(expiry);
+      const notificationPath = "userNotifications/" + trialUid + "/items/" + notificationId;
+      const notification = await db.doc(notificationPath).get();
+      assert(result.created >= 1 && notification.exists && notification.data().event === scenario.event,
+        "Rappel " + (scenario.days === 0 ? "expiration" : "J-" + scenario.days) + " non créé dans Firestore.");
+      let replayRun;
+      await testWorker.scheduled({}, env, { waitUntil(promise) { replayRun = promise; } });
+      assert(replayRun && typeof replayRun.then === "function", "Le contrôle d'idempotence des rappels n'a pas démarré.");
+      const replay = await replayRun;
+      assert(replay.created === 0, "Le rappel " + notificationId + " a été créé une seconde fois.");
+    }
   });
   const passed = report.filter(x => x.result === "PASS").length;
   assert(passed === report.length, "Tous les contrôles d’intégration doivent réussir sans omission.");

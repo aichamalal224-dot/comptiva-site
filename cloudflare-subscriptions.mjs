@@ -74,11 +74,8 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
         principal.claims.sub !== principal.uid || isCreator(principal)) {
       return json({ error: "Compte commerçant non autorisé." }, 403);
     }
-    // A free trial is a merchant benefit: do not create the merchant directory
-    // or start the 14-day clock until Firebase confirms the email address.
-    if (principal.claims.email_verified !== true) {
-      return json({ error: "Vérifie ton adresse e-mail avant d’activer l’essai gratuit de 14 jours." }, 403);
-    }
+    // A valid Firebase ID token is required. Signup still sends the verification email;
+    // this endpoint starts the trial clock at account creation, without trusting client dates.
     const uid = principal.uid;
     let transaction = null, committed = false;
     try {
@@ -130,6 +127,19 @@ export function createComptivaSubscriptionHandlers(dependencies = {}) {
             { fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" },
             { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
           ]
+        },
+        {
+          type: "create",
+          path: "userNotifications/" + uid + "/items/trial_started_" + start,
+          fields: {
+            type: s("subscription"),
+            event: s("trial_started"),
+            title: s("Bienvenue dans COMPTIVA !"),
+            message: s("Votre essai gratuit de 14 jours a commencé. Profitez de toutes les fonctionnalités de votre espace commerçant."),
+            status: s("unread"),
+            subscriptionExpiry: ts(trialEnd)
+          },
+          transforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
         }
       ]);
       committed = true;

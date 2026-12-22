@@ -2,6 +2,12 @@ name: COMPTIVA live business integration TEST
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/trial-welcome-and-reminder-schedule-test
+  pull_request:
+    branches:
+      - test/cloudflare-firebase-foundation
 
 permissions:
   contents: read
@@ -14,7 +20,9 @@ concurrency:
 jobs:
   live-test:
     timeout-minutes: 8
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation'
+    # For pull_request, github.ref is refs/pull/<number>/merge, not the source branch.
+    # Select the intended TEST PR by its base branch; manual runs remain restricted to TEST refs.
+    if: (github.event_name == 'pull_request' && github.base_ref == 'test/cloudflare-firebase-foundation') || github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/trial-welcome-and-reminder-schedule-test'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout TEST branch
@@ -41,6 +49,9 @@ jobs:
           npm install --prefix "$TEST_DEPS_DIR" --no-audit --no-fund
           ln -s "$TEST_DEPS_DIR/node_modules" "$GITHUB_WORKSPACE/functions/node_modules"
           node --version
+      - name: Run Functions unit tests, including Creator token identity diagnostics
+        working-directory: functions
+        run: npm test
       - name: Verify isolated TEST Worker health
         env:
           WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
@@ -84,9 +95,6 @@ jobs:
         run: node test-cloudflare-business-live.integration.mjs
 
 # Re-run after fixing public TEST Firebase API key extraction in the live integration harness.
-
 # Re-run with disposable Firebase Auth REST identities; no Auth Admin permission is required.
-
 # Re-run after normalizing line breaks in the integration test harness.
-
 # Re-run with bounded HTTP requests and visible per-operation progress.

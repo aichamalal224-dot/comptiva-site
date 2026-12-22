@@ -5,9 +5,9 @@ import {
   createComptivaSubscriptionReminderProcessor
 } from "../cloudflare-subscription-reminders.mjs";
 
-test("rappels 7, 3, 1 jour et expiration", () => {
+test("rappels 7, 3, 2, 1 jour et expiration", () => {
   const now = Date.UTC(2026, 11, 7);
-  for (const days of [7, 3, 1]) {
+  for (const days of [7, 3, 2, 1]) {
     const events = buildComptivaSubscriptionReminderEvents({ status: "trial", trialEnd: now + days * 86400000 }, now);
     assert.equal(events.length, 1);
     assert.equal(events[0].type, "expiring");
