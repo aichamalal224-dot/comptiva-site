@@ -23,5 +23,8 @@ test('Creator token identity is gated by verified UID, claims and Identity Toolk
 test('Creator localId discrepancy remains visible as an advisory diagnostic', () => {
   assert.match(source, /returnedLocalIdMatches: creatorResponseLocalIdMatches/);
   assert.match(source, /returnedLocalIdIsAdvisory: true/);
-  assert.match(source, /AVERTISSEMENT — localId de la réponse Identity Toolkit différent ou absent/);
+  assert.match(source, /creatorResponseKeys: Object\.keys\(creatorAuth\)\.sort\(\)/);
+  assert.match(source, /verifiedTrialResponseKeys: Object\.keys\(verifiedTrialAuth\)\.sort\(\)/);
+  assert.match(source, /localId absent des deux réponses signInWithCustomToken/);
+  assert.match(source, /localId Identity Toolkit présent mais différent/);
 });
