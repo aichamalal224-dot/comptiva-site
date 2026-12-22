@@ -11,7 +11,7 @@ import {
   getStoreTransferProductsReadOnly
 } from "../cloudflare-store-read.mjs";
 
-const env = { FIREBASE_PROJECT_ID: "comptiva-6c3cb" };
+const env = { COMPTIVA_ENVIRONMENT: "test", FIREBASE_PROJECT_ID: "comptiva-test" };
 const orgId = "org-1";
 const storeId = "store-1";
 
@@ -391,4 +391,19 @@ test("return and cancellation read operations declare the same least-privilege a
   assert.equal(operations["supplier-returnable-purchases"].action, "purchases:create");
   assert.equal(operations["customer-returnable-sales"].action, "sales:cancel");
   assert.equal(operations["cancellable-credit-sales"].action, "sales:read");
+});
+
+
+test("returnable-read operations require a supported and correctly paired project environment", async () => {
+  const operations = createComptivaReadOnlyStoreOperations(async () => []);
+  const access = { role: "owner", orgId, storeId };
+  const production = { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-6c3cb" };
+  for (const name of ["supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales"]) {
+    const result = await operations[name].execute({ env: production, orgId, storeId, access });
+    assert.deepEqual(result, name === "supplier-returnable-purchases" ? { purchases: [], truncated: false } :
+      name === "customer-returnable-sales" ? { sales: [], truncated: false } : { sales: [], truncated: false });
+    await assert.rejects(operations[name].execute({
+      env: { ...production, FIREBASE_PROJECT_ID: "comptiva-test" }, orgId, storeId, access
+    }), { code: "permission-denied" });
+  }
 });
