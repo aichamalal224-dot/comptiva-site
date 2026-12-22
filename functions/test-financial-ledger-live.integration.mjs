@@ -295,6 +295,118 @@ try {
     assert(payments.size === 1, "Le rejeu a créé un second paiement.");
   });
 
+
+  // Boundary 1 — supplier refund must never exceed the amount actually paid.
+  const cappedPurchaseId = "purchase_cap_" + runId.slice(0, 10);
+  const cappedReturnId = "supplier_cap_" + runId.slice(0, 10);
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/purchases/" + cappedPurchaseId).set({
+    id: cappedPurchaseId, organizationId: orgId, storeId, productId, item: "Achat partiellement payé TEST",
+    supplier: "Fournisseur TEST", quantity: 1, unitPrice: 500, amount: 500, paidAmount: 200,
+    currency: "GNF", method: "Espèces"
+  });
+  await check("limite fournisseur — remboursement supérieur au montant payé refusé sans mutation", async () => {
+    const beforeStock = (await productRef.get()).data().quantity;
+    const r = await call("supplier-return", ownerToken, {
+      purchaseId: cappedPurchaseId, returnId: cappedReturnId,
+      idempotencyKey: "supplier_cap_key_" + runId.slice(0, 10), quantity: 1,
+      method: "Espèces", reason: "Contrôle plafond de remboursement TEST"
+    });
+    assert(r.status >= 400, "Un remboursement supérieur au montant payé a été accepté.");
+    const [purchase, returned, movement, ledger, afterProduct] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/purchases/" + cappedPurchaseId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/supplierReturns/" + cappedReturnId).get(),
+      db.doc("organizations/" + orgId + "/stockMovements/supplier_return_" + cappedReturnId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/supplier_return_" + cappedReturnId).get(),
+      productRef.get()
+    ]);
+    assert(!returned.exists && !movement.exists && !ledger.exists &&
+      purchase.data().returnedQuantity === undefined && purchase.data().returnedAmount === undefined &&
+      afterProduct.data().quantity === beforeStock,
+      "Le refus du remboursement excessif a laissé une mutation partielle.");
+  });
+
+  // Boundary 2 — selected credit balance is 400 after the earlier 600 application.
+  const excessCreditDebtId = "credit_excess_debt_" + runId.slice(0, 10);
+  const excessCreditPaymentId = "credit_excess_pay_" + runId.slice(0, 10);
+  const excessCreditBody = {
+    debtId: excessCreditDebtId, creditId: applyCreditId, paymentId: excessCreditPaymentId,
+    idempotencyKey: "credit_excess_key_" + runId.slice(0, 10), amount: 401
+  };
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + excessCreditDebtId).set({
+    organizationId: orgId, storeId, clientId, amount: 800, paidAmount: 0, remaining: 800, status: "unpaid"
+  });
+  await check("limite avoir — dépassement du solde disponible refusé sans mutation", async () => {
+    const r = await call("customer-credit-apply", ownerToken, excessCreditBody);
+    assert(r.status >= 400, "Une utilisation supérieure au solde de l'avoir a été acceptée.");
+    const [debt, payment, applied, ledger] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + excessCreditDebtId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/payments/" + excessCreditPaymentId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/customerCredits/applied_" + excessCreditPaymentId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/customer_credit_applied_" + excessCreditPaymentId).get()
+    ]);
+    assert(debt.data().paidAmount === 0 && debt.data().remaining === 800 &&
+      !payment.exists && !applied.exists && !ledger.exists,
+      "Le refus du dépassement d'avoir a laissé une mutation partielle.");
+  });
+
+  // Boundary 3 — available credit is sufficient, but the remaining debt is only 100.
+  const debtLimitId = "debt_limit_" + runId.slice(0, 10);
+  const debtLimitPaymentId = "debt_limit_pay_" + runId.slice(0, 10);
+  const debtLimitExistingPaymentId = "debt_limit_existing_" + runId.slice(0, 10);
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + debtLimitId).set({
+    organizationId: orgId, storeId, clientId, amount: 500, paidAmount: 400, remaining: 100, status: "partially_paid"
+  });
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/payments/" + debtLimitExistingPaymentId).set({
+    id: debtLimitExistingPaymentId, organizationId: orgId, storeId, debtId: debtLimitId,
+    clientId, amount: 400, method: "Espèces", status: "posted", idempotencyKey: "existing_" + runId.slice(0, 10)
+  });
+  await check("limite dette — avoir supérieur au reste dû refusé sans mutation", async () => {
+    const r = await call("customer-credit-apply", ownerToken, {
+      debtId: debtLimitId, creditId: applyCreditId, paymentId: debtLimitPaymentId,
+      idempotencyKey: "debt_limit_key_" + runId.slice(0, 10), amount: 200
+    });
+    assert(r.status >= 400, "Une application supérieure au reste dû a été acceptée.");
+    const [debt, payment, applied, ledger] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + debtLimitId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/payments/" + debtLimitPaymentId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/customerCredits/applied_" + debtLimitPaymentId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/customer_credit_applied_" + debtLimitPaymentId).get()
+    ]);
+    assert(debt.data().paidAmount === 400 && debt.data().remaining === 100 &&
+      !payment.exists && !applied.exists && !ledger.exists,
+      "Le refus au-delà du reste dû a laissé une mutation partielle.");
+  });
+
+  // Boundary 4 — the current cancellation policy rejects any sale with prior payment.
+  const partialSaleId = "partial_sale_" + runId.slice(0, 10);
+  const partialDebtId = "partial_debt_" + runId.slice(0, 10);
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + partialSaleId).set({
+    id: partialSaleId, organizationId: orgId, storeId, productId, clientId, debtId: partialDebtId,
+    saleType: "credit", quantity: 1, unitPrice: 2000, total: 2000, paidAmount: 500, creditAmount: 1500
+  });
+  await db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + partialDebtId).set({
+    organizationId: orgId, storeId, saleId: partialSaleId, clientId,
+    amount: 1500, paidAmount: 0, remaining: 1500, status: "unpaid"
+  });
+  await check("limite annulation — vente déjà partiellement payée refusée sans mutation", async () => {
+    const beforeStock = (await productRef.get()).data().quantity;
+    const r = await call("credit-sale-cancel", ownerToken, {
+      saleId: partialSaleId, idempotencyKey: "partial_cancel_" + runId.slice(0, 10)
+    });
+    assert(r.status >= 400, "Une vente déjà partiellement payée a été annulée.");
+    const [sale, debt, movement, ledger, afterProduct] = await Promise.all([
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/sales/" + partialSaleId).get(),
+      db.doc("organizations/" + orgId + "/stores/" + storeId + "/debts/" + partialDebtId).get(),
+      db.doc("organizations/" + orgId + "/stockMovements/sale_cancel_" + partialSaleId).get(),
+      db.doc("organizations/" + orgId + "/financialLedger/sale_cancellation_" + partialSaleId).get(),
+      productRef.get()
+    ]);
+    assert(!sale.data().cancelledAt && debt.data().status === "unpaid" &&
+      debt.data().remaining === 1500 && !movement.exists && !ledger.exists &&
+      afterProduct.data().quantity === beforeStock,
+      "Le refus d'annulation partielle a laissé une mutation partielle.");
+  });
+
   // Owner-only policy: seller must be denied by the deployed Worker for every financial mutation.
   const cases = [
     ["expense-record", expenseBody],
