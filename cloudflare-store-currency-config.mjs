@@ -1,6 +1,6 @@
 import { isSupportedComptivaEnvironment } from "./cloudflare-environment.mjs";
 import {
-  authenticateFirebaseRequest, beginFirestoreTransaction,
+  authenticateFirebaseRequest, beginFirestoreTransaction, getFirestoreDocumentInTransaction,
   commitFirestoreTransaction, rollbackFirestoreTransaction, firestoreCollectionQuery
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, isComptivaCreatorPrincipal, decodeFields } from "./cloudflare-authorization.mjs";
@@ -16,11 +16,11 @@ const MODES=Object.freeze({
   GNF_AND_XOF:Object.freeze(["GNF","XOF"])
 });
 
-async function verifyStoreProductPrices(env,orgId,storeId,currencies,query) {
+async function verifyStoreProductPrices(env,orgId,storeId,currencies,query,transaction) {
   const collection="organizations/"+orgId+"/stores/"+storeId+"/products";
   let pageToken,scanned=0;
   do {
-    const docs=await query(env,collection,{limit:100,pagination:true,...(pageToken?{pageToken}:{})});
+    const docs=await query(env,collection,{limit:100,pagination:true,transaction,...(pageToken?{pageToken}:{})});
     if(!Array.isArray(docs))return {valid:false,reason:"catalog_unreadable"};
     for(const doc of docs) {
       const name=typeof doc?.name==="string"?doc.name:"";
@@ -47,6 +47,7 @@ export function createComptivaStoreCurrencyConfigHandler(deps={}) {
   const auth=deps.authenticate||authenticateFirebaseRequest;
   const authorize=deps.authorize||((env,principal,orgId,storeId)=>createComptivaAuthorizer(env).requireOrganizationStore({principal,orgId,storeId,action:"store:write"}));
   const begin=deps.begin||beginFirestoreTransaction;
+  const get=deps.getInTransaction||getFirestoreDocumentInTransaction;
   const commit=deps.commit||commitFirestoreTransaction;
   const rollback=deps.rollback||rollbackFirestoreTransaction;
   const query=deps.query||firestoreCollectionQuery;
@@ -70,29 +71,35 @@ export function createComptivaStoreCurrencyConfigHandler(deps={}) {
     if(!access||access.uid!==principal.uid||access.role!=="owner"||access.orgId!==body.orgId||access.storeId!==body.storeId)
       return json({error:"Seul le patron peut modifier la devise du magasin."},403);
 
-    // Refuse une activation XOF si chaque produit ne possède pas déjà un prix
-    // explicite dans toutes les devises autorisées. Aucun prix n'est inventé.
-    let priceCheck;
-    try{priceCheck=await verifyStoreProductPrices(env,body.orgId,body.storeId,MODES[body.mode],query);}
-    catch(_){return json({error:"Catalogue produits impossible à vérifier. Configuration inchangée."},503);}
-    if(!priceCheck.valid) {
-      const message=priceCheck.reason==="product_price_missing"
-        ?"Configuration refusée : un produit ne possède pas de prix valide en "+priceCheck.currency+". Ajoutez ses prix avant d’activer cette devise."
-        :"Configuration refusée : le catalogue produits contient des données invalides ou incomplètes.";
-      return json({error:message,reason:priceCheck.reason},409);
-    }
-
-    const acceptedCurrencies=MODES[body.mode];
-    const previousMode=access.store?.currencyMode||"GNF_ONLY";
-    const previousPrimary=access.store?.primaryCurrency||"GNF";
-    const previousAccepted=Array.isArray(access.store?.acceptedCurrencies)?access.store.acceptedCurrencies:["GNF"];
+    // La lecture complète du catalogue et la mise à jour du magasin partagent
+    // la même transaction Firestore : une activation ne peut pas valider un
+    // catalogue vérifié hors transaction puis écrire une configuration périmée.
+    const storePath="organizations/"+body.orgId+"/stores/"+body.storeId;
     const auditId=makeId();
     if(!safeId(auditId))return json({error:"Identifiant d’audit invalide."},500);
-    const storePath="organizations/"+body.orgId+"/stores/"+body.storeId;
     const auditPath="organizations/"+body.orgId+"/auditLogs/"+auditId;
     let tx=null,done=false;
     try{
       tx=await begin(env);
+      const storeDoc=await get(env,storePath,tx);
+      if(!storeDoc||!storeDoc.fields)return json({error:"Magasin introuvable."},404);
+      const currentStore=decodeFields(storeDoc.fields);
+      if(currentStore.status!=="active")return json({error:"Magasin inactif : configuration de devise refusée."},409);
+
+      let priceCheck;
+      try{priceCheck=await verifyStoreProductPrices(env,body.orgId,body.storeId,MODES[body.mode],query,tx);}
+      catch(_){return json({error:"Catalogue produits impossible à vérifier. Configuration inchangée."},503);}
+      if(!priceCheck.valid) {
+        const message=priceCheck.reason==="product_price_missing"
+          ?"Configuration refusée : un produit ne possède pas de prix valide en "+priceCheck.currency+". Ajoutez ses prix avant d’activer cette devise."
+          :"Configuration refusée : le catalogue produits contient des données invalides ou incomplètes.";
+        return json({error:message,reason:priceCheck.reason},409);
+      }
+
+      const acceptedCurrencies=MODES[body.mode];
+      const previousMode=currentStore.currencyMode||"GNF_ONLY";
+      const previousPrimary=currentStore.primaryCurrency||"GNF";
+      const previousAccepted=Array.isArray(currentStore.acceptedCurrencies)?currentStore.acceptedCurrencies:["GNF"];
       await commit(env,tx,[
         {type:"update",path:storePath,fields:{
           currencyMode:str(body.mode),
