@@ -55,14 +55,15 @@ jobs:
           const workerPath = "cloudflare-business-worker-production.mjs";
           const worker = fs.readFileSync(workerPath, "utf8");
           const requirements = [
-            { operation: "product-prices-update", files: ["cloudflare-store-write.mjs"], factory: "createComptivaStoreWriteOperations", productionGuard: "isSupportedComptivaEnvironment" },
-            { operation: "store-currency-config", files: ["cloudflare-store-currency-config.mjs"], factory: "handleComptivaStoreCurrencyConfig", productionGuard: "isSupportedComptivaEnvironment" },
+            { operation: "product-prices-update", files: ["cloudflare-store-write.mjs"], tests: ["tests/cloudflare-store-write.test.mjs"], factory: "createComptivaStoreWriteOperations", productionGuard: "isSupportedComptivaEnvironment" },
+            { operation: "store-currency-config", files: ["cloudflare-store-currency-config.mjs"], tests: ["tests/cloudflare-store-currency-config.test.mjs"], factory: "handleComptivaStoreCurrencyConfig", productionGuard: "isSupportedComptivaEnvironment" },
             ...[
               "supplier-returnable-purchases", "customer-returnable-sales", "cancellable-credit-sales",
               "expense-record", "credit-sale-cancel", "supplier-return", "customer-return", "customer-credit-apply"
             ].map(operation => ({
               operation,
               files: ["cloudflare-financial-operations.mjs"],
+              tests: ["tests/cloudflare-financial-operations.test.mjs"],
               factory: "createComptivaFinancialOperations",
               productionGuard: "isSupportedComptivaEnvironment"
             }))
@@ -77,7 +78,11 @@ jobs:
                 continue;
               }
               const source = fs.readFileSync(file, "utf8");
+              if (!source.includes('"'+item.operation+'"')) failures.push(item.operation + ": operation is not implemented in " + file);
               if (!source.includes(item.productionGuard)) failures.push(item.operation + ": missing strict Production/TEST project-pair guard in " + file);
+            }
+            for (const testFile of item.tests || []) {
+              if (!fs.existsSync(testFile)) failures.push(item.operation + ": missing regression test " + testFile);
             }
           }
           if (failures.length) {
