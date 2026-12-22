@@ -7,39 +7,26 @@ on:
         description: "Branche COMPTIVA à certifier sur le Worker TEST"
         required: true
         type: choice
-        default: feat/server-authoritative-debt-payments-test
+        default: test/cloudflare-firebase-foundation
         options:
-          - feat/server-authoritative-debt-payments-test
           - test/cloudflare-firebase-foundation
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'cloudflare-business-worker-test.mjs'
-      - 'cloudflare-subscription-reminders.mjs'
-      - 'functions/test-cloudflare-business-live.integration.mjs'
-      - 'tests/cloudflare-subscription-reminders.test.mjs'
-      - 'index.html'
-      - 'tests/check-inline-scripts.js'
-      - '.github/workflows/test-cloudflare-business-live.yml'
-
 permissions:
   contents: read
 
 jobs:
   live-test:
     timeout-minutes: 8
-    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/feat/server-authoritative-debt-payments-test')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/cloudflare-firebase-foundation' && inputs.test_branch == 'test/cloudflare-firebase-foundation'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout selected TEST branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ inputs.test_branch || github.ref }}
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: '24.12.0'
       - name: Install Firebase Admin SDK
         working-directory: functions
         run: npm install --no-audit --no-fund
@@ -54,7 +41,7 @@ jobs:
           const body = await r.json();
           const operations = body.enabledOperations;
           if (!r.ok || body.ok !== true || body.environment !== "test" ||
-              !Array.isArray(operations) || operations.length < 31 ||
+              !Array.isArray(operations) || operations.length < 31 || operations.length > 50 ||
               new Set(operations).size !== operations.length || !operations.includes("process-subscription-reminders")) {
             console.error("Worker TEST health invalid:", { status: r.status, ok: body.ok, environment: body.environment,
               operationCount: Array.isArray(operations) ? operations.length : null, error: body.error || null });
