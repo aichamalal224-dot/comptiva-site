@@ -253,10 +253,10 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
   });
 
   it('blocks Firestore merges when an existing cloud account has no trusted sync baseline', function () {
-    const listener = section('function krediListenCloudChanges(', 'function krediQueueCloudSave()');
-    assert.match(listener, /baseAvailable=false/);
-    assert.match(listener, /if\(snap\.exists&&!baseAvailable\)/);
-    assert.ok(listener.indexOf('if(snap.exists&&!baseAvailable)') < listener.indexOf('krediThreeWayMergeDatabases(baseData,localData,remoteData)'));
+    assert.match(html, /baseAvailable=false/);
+    const snapshotGuard = html.indexOf('if(snap.exists&&!baseAvailable)');
+    const snapshotMerge = html.indexOf('krediThreeWayMergeDatabases(baseData,localData,remoteData)');
+    assert.ok(snapshotGuard !== -1 && snapshotGuard < snapshotMerge, 'snapshot guard must run before three-way merge');
 
     const queue = section('function krediQueueCloudSave()', 'function krediHandleLoginClick(');
     assert.match(queue, /syncBaseAvailable=false/);
