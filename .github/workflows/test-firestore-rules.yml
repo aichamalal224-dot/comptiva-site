@@ -27,6 +27,8 @@ jobs:
         run: npm run test:syntax
       - name: Run multi-store authorization and workflow regression tests
         run: npm run test:multi-store-model
+      - name: Run GNF/XOF currency model regression tests
+        run: npm run test:currency-model
       - name: Run service worker offline shell tests
         run: npm run test:service-worker
       - name: Run Cloudflare Worker environment isolation tests
