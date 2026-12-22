@@ -5,6 +5,7 @@ import {
 } from "./cloudflare-firebase.mjs";
 import { createComptivaAuthorizer, isComptivaCreatorPrincipal, decodeFields } from "./cloudflare-authorization.mjs";
 
+export const COMPTIVA_STORE_CURRENCY_CONFIG_OPERATION = "store-currency-config";
 const safeId=value=>typeof value==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const str=value=>({stringValue:value});
@@ -123,7 +124,7 @@ export function createComptivaStoreCurrencyConfigHandler(deps={}) {
         },transforms:[{fieldPath:"createdAt",setToServerValue:"REQUEST_TIME"}]}
       ]);
       done=true;
-      return json({ok:true,storeId:body.storeId,mode:body.mode,primaryCurrency:body.primaryCurrency,acceptedCurrencies,productsChecked:priceCheck.productsChecked,auditId},200);
+      return json({ok:true,operation:COMPTIVA_STORE_CURRENCY_CONFIG_OPERATION,storeId:body.storeId,mode:body.mode,primaryCurrency:body.primaryCurrency,acceptedCurrencies,productsChecked:priceCheck.productsChecked,auditId},200);
     }catch(_){return json({error:"Enregistrement de la devise et de son audit impossible pour le moment."},503);}
     finally{if(tx&&!done)try{await rollback(env,tx);}catch(_){}}
   };
