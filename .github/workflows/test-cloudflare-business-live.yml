@@ -94,6 +94,14 @@ jobs:
           COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
         run: node test-cloudflare-business-live.integration.mjs
 
+      - name: Certifier les cinq opérations financières sur Firebase et Worker TEST
+        working-directory: functions
+        env:
+          FIREBASE_PROJECT_ID: comptiva-test
+          FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON || secrets.FIREBASE_SERVICE_ACCOUNT_COMPTIVA_TEST }}
+          COMPTIVA_TEST_WORKER_URL: https://comptiva-business-test.aichamalal224.workers.dev
+        run: node test-financial-ledger-live.integration.mjs
+
 # Re-run after fixing public TEST Firebase API key extraction in the live integration harness.
 # Re-run with disposable Firebase Auth REST identities; no Auth Admin permission is required.
 # Re-run after normalizing line breaks in the integration test harness.
