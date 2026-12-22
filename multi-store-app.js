@@ -226,7 +226,7 @@
       throw new Error(payload.error||('Consultation refusée (HTTP '+response.status+').'));
     return payload.data;
   }
-  async function callComptivaStoreWriteOperation(orgId,storeId,operation,data){
+  async function callComptivaStorePriceWriteOperation(orgId,storeId,operation,data){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(orgId||'')||!/^[A-Za-z0-9_-]{1,128}$/.test(storeId||'')||operation!=='product-prices-update')
       throw new Error('Modification du magasin invalide.');
@@ -915,7 +915,7 @@
     button.disabled=true;
     if(statusNode)statusNode.textContent='Enregistrement sécurisé du prix et de son historique…';
     try{
-      const result=await callComptivaStoreWriteOperation(organization.id,storeId,'product-prices-update',{productId,currency,amount});
+      const result=await callComptivaStorePriceWriteOperation(organization.id,storeId,'product-prices-update',{productId,currency,amount});
       if(statusNode)statusNode.textContent=result.alreadyApplied
         ?'Ce prix était déjà enregistré : aucune écriture ni ligne d’audit supplémentaire.'
         :'Prix '+saleCurrencyLabel(currency)+' enregistré. Modification ajoutée au registre d’audit.';

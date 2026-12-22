@@ -7,6 +7,7 @@ on:
     paths:
       - 'package.json'
       - 'index.html'
+      - 'multi-store-app.js'
       - 'tests/check-inline-scripts.js'
       - 'cloudflare-business-worker-test.mjs'
       - 'cloudflare-*.mjs'
