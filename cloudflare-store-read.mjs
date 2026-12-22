@@ -161,7 +161,7 @@ export function createComptivaReadOnlyStoreOperations(query = firestoreCollectio
     }),
     "cancellable-credit-sales": Object.freeze({
       action: "sales:read",
-      execute: ({ env, orgId, storeId }) => {
+      execute: async ({ env, orgId, storeId }) => {
         assertSupportedEnvironment(env);
         return getStoreCancellableCreditSalesReadOnly(env, { orgId, storeId }, query);
       }
