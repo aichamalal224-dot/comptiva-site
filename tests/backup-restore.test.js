@@ -204,7 +204,7 @@ describe('COMPTIVA backup, restore and multi-device merge protections', function
   it('rejects missing, blank and duplicate IDs in every cloud-synchronized table', function () {
     const validatorSource = section('function krediRemoteDBIsStructurallyValid(', 'function krediSaleClientReferenceValid(');
     const validator = vm.runInNewContext([
-      section('function krediEmptyDB()', 'function krediStatus('),
+      section('const krediEmptyDB=', 'function krediStatus('),
       validatorSource,
       ';({ krediRemoteDBIsStructurallyValid })'
     ].join('\\n'), { window: {} }).krediRemoteDBIsStructurallyValid;
