@@ -2489,8 +2489,15 @@ async function krediInitFirebase(){try{
       let snapshotPendingMarker=null,snapshotPendingReadFailed=false;try{snapshotPendingMarker=localStorage.getItem('comptiva_pending_'+activeUid)}catch(storageError){snapshotPendingReadFailed=true;console.error('[COMPTIVA] Lecture du marqueur avant fusion impossible ; priorité aux données locales.',storageError)}const hasPending=!!(krediLocalDirty||snapshotPendingMarker==='1'||snapshotPendingReadFailed);if(snapshotPendingReadFailed)krediLocalDirty=true;
       let merged,snapshotBaselineWriteFailed=false;
       if(hasPending){
-        let baseData=krediEmptyDB();
-        try{const rawBase=localStorage.getItem('comptiva_sync_base_'+activeUid);if(rawBase){const parsedBase=JSON.parse(rawBase);if(krediRemoteDBIsStructurallyValid(parsedBase)&&krediRemoteDBIsFinanciallyValid(parsedBase))baseData=parsedBase;}}catch(baseError){console.warn('[COMPTIVA] Base de synchronisation indisponible ; fusion conservatrice.',baseError)}
+        let baseData=krediEmptyDB(),baseAvailable=false;
+        try{const rawBase=localStorage.getItem('comptiva_sync_base_'+activeUid);if(rawBase){const parsedBase=JSON.parse(rawBase);if(krediRemoteDBIsStructurallyValid(parsedBase)&&krediRemoteDBIsFinanciallyValid(parsedBase)){baseData=parsedBase;baseAvailable=true;}}}catch(baseError){console.warn('[COMPTIVA] Base de synchronisation indisponible ; fusion conservatrice.',baseError)}
+        if(snap.exists&&!baseAvailable){
+          krediCloudReady=false;krediLocalDirty=true;
+          try{localStorage.setItem('comptiva_pending_'+activeUid,'1')}catch(markerError){console.error('[COMPTIVA] Marqueur de synchronisation non conservé.',markerError)}
+          krediStatus('Synchronisation mise en pause : la base de référence locale est absente ou invalide. Les données locales et cloud sont conservées ; une vérification est nécessaire.');
+          console.error('[COMPTIVA] Fusion Firestore refusée : base de référence manquante pour un compte déjà synchronisé.');
+          return;
+        }
         const threeWay=krediThreeWayMergeDatabases(baseData,localData,remoteData);
         if(threeWay.conflicts.length){
           krediCloudReady=false;krediLocalDirty=true;
@@ -2624,10 +2631,11 @@ function krediQueueCloudSave(){
       const ref=krediStore.collection('users').doc(uid).collection('comptivaData').doc('main');
       // Transaction Firestore : relire la version serveur à chaque tentative et fusionner
       // avant écriture afin que deux appareils n'écrasent pas leurs ajouts indépendants.
-      let syncBase=krediEmptyDB();
-      try{const rawBase=localStorage.getItem('comptiva_sync_base_'+uid);if(rawBase){const parsedBase=JSON.parse(rawBase);if(krediRemoteDBIsStructurallyValid(parsedBase)&&krediRemoteDBIsFinanciallyValid(parsedBase))syncBase=parsedBase;}}catch(baseError){console.warn('[COMPTIVA] Base de synchronisation indisponible avant transaction.',baseError)}
+      let syncBase=krediEmptyDB(),syncBaseAvailable=false;
+      try{const rawBase=localStorage.getItem('comptiva_sync_base_'+uid);if(rawBase){const parsedBase=JSON.parse(rawBase);if(krediRemoteDBIsStructurallyValid(parsedBase)&&krediRemoteDBIsFinanciallyValid(parsedBase)){syncBase=parsedBase;syncBaseAvailable=true;}}}catch(baseError){console.warn('[COMPTIVA] Base de synchronisation indisponible avant transaction.',baseError)}
       const committedText=await krediStore.runTransaction(async transaction=>{
         const serverSnap=await transaction.get(ref);
+        if(serverSnap.exists&&!syncBaseAvailable)throw new Error('sync-base-missing: fusion bloquée car la base de référence locale est absente ou invalide ; les copies locale et distante sont conservées.');
         const serverData=serverSnap.exists?(serverSnap.data()&&serverSnap.data().db):krediEmptyDB();
         if(!krediRemoteDBIsStructurallyValid(serverData)||!krediRemoteDBIsFinanciallyValid(serverData))throw new Error('sync-server-data-invalid: les données serveur ne passent pas les contrôles.');
         const threeWay=krediThreeWayMergeDatabases(syncBase,JSON.parse(payload),serverData);
