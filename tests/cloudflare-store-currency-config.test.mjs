@@ -42,6 +42,7 @@ test("owner saves GNF and XOF atomically only after all product prices are verif
   const body=await res.json();
   assert.deepEqual(body.acceptedCurrencies,["GNF","XOF"]);
   assert.equal(body.productsChecked,1);
+  assert.equal(body.operation,"store-currency-config");
   assert.equal(h.calls.queries,1);
   assert.equal(h.calls.writes.length,3);
   assert.equal(h.calls.writes[0].path,"organizations/org-1/stores/store-1");
