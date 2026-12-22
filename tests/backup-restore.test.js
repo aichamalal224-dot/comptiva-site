@@ -67,14 +67,6 @@ function createRestoreHarness(payload) {
     restoreLedgerAmountValid() { return true; },
     restorePurchaseQuantityValid() { return true; },
     comptivaValidStockQuantity() { return true; },
-    krediRestoreUniqueIds(records) {
-      const ids = new Set();
-      for (const row of records || []) {
-        if (!row || typeof row.id !== 'string' || !row.id.trim() || ids.has(row.id)) return false;
-        ids.add(row.id);
-      }
-      return true;
-    },
     saveDB() { saves += 1; return true; },
     krediQueueCloudSave() { cloudQueues += 1; },
     clearTimeout() {},
