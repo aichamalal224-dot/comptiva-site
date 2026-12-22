@@ -371,3 +371,20 @@ test("financial mutations allow only the exact Production environment/project pa
   }), { code: "permission-denied" });
   assert.equal(begins, 1, "cross-paired credentials must be rejected before opening a Firestore transaction");
 });
+
+test("customer return rejects quantities outside safe hundredth-unit precision before opening a transaction", async () => {
+  let begins = 0;
+  const ops = createComptivaFinancialOperations({
+    isTestEnvironment: () => true,
+    begin: async () => { begins++; return "tx"; }
+  });
+  const request = new Request("https://test.invalid", { method: "POST", body: JSON.stringify({
+    saleId: "sale1", returnId: "return1", idempotencyKey: "idem1",
+    quantity: Number.MAX_SAFE_INTEGER, method: "Espèces", reason: "Retour"
+  }) });
+  await assert.rejects(ops["customer-return"].execute({
+    request, env: {}, orgId: "org1", storeId: "store1",
+    access: { role: "owner", uid: "owner1", orgId: "org1", storeId: "store1" }
+  }), /Retour client invalide/);
+  assert.equal(begins, 0);
+});
