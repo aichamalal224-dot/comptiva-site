@@ -51,10 +51,11 @@ test("invalid or incomplete beneficiary details are not published", async () => 
   assert.equal(body.providers[1].beneficiaryName, null);
 });
 
-test("payment config refuses production and non-TEST projects", async () => {
+test("payment config refuses production even with the exact production project pairing", async () => {
   const handler = createComptivaPaymentConfigHandler();
   assert.equal((await handler(request(), { ...env, FIREBASE_PROJECT_ID: "comptiva-6c3cb" })).status, 503);
-  assert.equal((await handler(request(), { ...env, COMPTIVA_ENVIRONMENT: "production" })).status, 503);
+  assert.equal((await handler(request(), { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-test" })).status, 503);
+  assert.equal((await handler(request(), { COMPTIVA_ENVIRONMENT: "production", FIREBASE_PROJECT_ID: "comptiva-6c3cb" })).status, 503);
 });
 
 test("payment config accepts GET only", async () => {
