@@ -340,3 +340,78 @@ test("customer return Worker refuses an ID already used by another financial col
   })});
   await assert.rejects(ops["customer-return"].execute({request,env:{},orgId:"org1",storeId:"store1",access:{role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"}}),/Identifiant de retour déjà utilisé/i);
 });
+
+test("credit sale cancellation Worker operation restores stock and atomically cancels the unpaid debt", async () => {
+  const docs = new Map([
+    ["organizations/org1/stores/store1/sales/sale1", doc({
+      id:"sale1",organizationId:"org1",storeId:"store1",saleType:"credit",debtId:"debt1",
+      clientId:"client1",productId:"product1",quantity:2,total:10000,paidAmount:0,
+      creditAmount:10000,currency:"GNF"
+    })],
+    ["organizations/org1/stores/store1/debts/debt1", doc({
+      id:"debt1",organizationId:"org1",storeId:"store1",saleId:"sale1",
+      clientId:"client1",amount:10000,paidAmount:0,remaining:10000,status:"unpaid"
+    })],
+    ["organizations/org1/stores/store1/products/product1", doc({
+      id:"product1",organizationId:"org1",storeId:"store1",productId:"product1",quantity:3
+    })]
+  ]);
+  let writes = null, rollbacks = 0, queryOptions = null;
+  const ops = createComptivaFinancialOperations({
+    isTestEnvironment:()=>true, begin:async()=>"tx",
+    getInTransaction:async(_env,path)=>docs.get(path)||null,
+    query:async(_env,_path,options)=>{queryOptions=options;return [];},
+    commit:async(_env,_tx,items)=>{writes=items;},
+    rollback:async()=>{rollbacks++;}
+  });
+  const access={role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"};
+  const request=new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    saleId:"sale1",idempotencyKey:"cancel-idem1"
+  })});
+  const result=await ops["credit-sale-cancel"].execute({
+    request,env:{},orgId:"org1",storeId:"store1",access
+  });
+  assert.deepEqual(result,{ok:true,saleId:"sale1",stockRestored:2,alreadyApplied:false});
+  assert.equal(writes.length,6);
+  assert.equal(queryOptions.transaction,"tx");
+  assert.equal(writes.find(w=>w.path.endsWith("/products/product1")).fields.quantity.integerValue,"5");
+  assert.equal(writes.find(w=>w.path.endsWith("/debts/debt1")).fields.status.stringValue,"cancelled");
+  assert.equal(writes.find(w=>w.path.endsWith("/sales/sale1")).fields.cancellationId.stringValue,"sale_cancel_sale1");
+  assert.equal(writes.find(w=>w.path.endsWith("/financialLedger/sale_cancellation_sale1")).fields.direction.stringValue,"reversal");
+  assert.equal(rollbacks,0);
+});
+
+test("credit sale cancellation Worker operation rejects sellers and any sale with a payment", async () => {
+  const docs = new Map([
+    ["organizations/org1/stores/store1/sales/sale1", doc({
+      id:"sale1",organizationId:"org1",storeId:"store1",saleType:"credit",debtId:"debt1",
+      clientId:"client1",productId:"product1",quantity:2,total:10000,paidAmount:0,
+      creditAmount:10000,currency:"GNF"
+    })],
+    ["organizations/org1/stores/store1/debts/debt1", doc({
+      id:"debt1",organizationId:"org1",storeId:"store1",saleId:"sale1",
+      clientId:"client1",amount:10000,paidAmount:0,remaining:10000,status:"unpaid"
+    })],
+    ["organizations/org1/stores/store1/products/product1", doc({
+      id:"product1",organizationId:"org1",storeId:"store1",productId:"product1",quantity:3
+    })]
+  ]);
+  let commits=0;
+  const ops=createComptivaFinancialOperations({
+    isTestEnvironment:()=>true,begin:async()=>"tx",
+    getInTransaction:async(_env,path)=>docs.get(path)||null,
+    query:async()=>[{id:"payment1"}],
+    commit:async()=>{commits++;},rollback:async()=>{}
+  });
+  const request=()=>new Request("https://test.invalid",{method:"POST",body:JSON.stringify({
+    saleId:"sale1",idempotencyKey:"cancel-idem1"
+  })});
+  const owner={role:"owner",uid:"owner1",orgId:"org1",storeId:"store1"};
+  await assert.rejects(ops["credit-sale-cancel"].execute({
+    request:request(),env:{},orgId:"org1",storeId:"store1",access:{...owner,role:"seller"}
+  }),/patron/i);
+  await assert.rejects(ops["credit-sale-cancel"].execute({
+    request:request(),env:{},orgId:"org1",storeId:"store1",access:owner
+  }),/remboursements existent/i);
+  assert.equal(commits,0);
+});
