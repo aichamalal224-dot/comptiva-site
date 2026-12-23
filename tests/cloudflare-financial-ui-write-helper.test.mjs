@@ -48,3 +48,31 @@ test('expense and credit-sale cancellation payloads match strict Worker schemas'
   assert.doesNotMatch(cancelPayload, /orgId:|storeId,/,
     'organization and store are already encoded in the API route, not accepted in cancellation JSON');
 });
+
+test('supplier return, customer return and customer credit application send idempotent server payloads', () => {
+  const expectedPayloads = [
+    {
+      operation: 'supplier-return',
+      pattern: /purchaseId,returnId:'supplier_return_'\+pending\.id,idempotencyKey:pending\.id,quantity,method,reason/,
+    },
+    {
+      operation: 'customer-return',
+      pattern: /saleId,returnId:'customer_return_'\+pending\.id,idempotencyKey:pending\.id,quantity,method,reason/,
+    },
+    {
+      operation: 'customer-credit-apply',
+      pattern: /debtId,creditId,paymentId:pending\.id,idempotencyKey:pending\.id+'_key',amount/,
+    },
+  ];
+
+  for (const { operation, pattern } of expectedPayloads) {
+    const call = "callComptivaStoreWriteOperation(organization.id,storeId,'" + operation + "',{";
+    const start = source.indexOf(call);
+    assert.notEqual(start, -1, operation + ' must call the server write helper');
+    const bodyStart = source.indexOf('{', start);
+    const bodyEnd = source.indexOf('});', bodyStart);
+    assert.notEqual(bodyEnd, -1, operation + ' must have a complete server payload');
+    assert.match(source.slice(bodyStart, bodyEnd), pattern,
+      operation + ' must send its record IDs, idempotency key and validated values');
+  }
+});
