@@ -61,7 +61,7 @@ test('supplier return, customer return and customer credit application send idem
     },
     {
       operation: 'customer-credit-apply',
-      pattern: /debtId,creditId,paymentId:pending\.id,\s*idempotencyKey:pending\.id+'_key',amount/,
+      pattern: /debtId,creditId,paymentId:pending\.id,\s*idempotencyKey:pending\.id\+'_key',amount/,
     },
   ];
 
