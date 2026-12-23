@@ -84,7 +84,7 @@ test('financial write helper executes the authenticated HTTP contract', async ()
   const end = source.indexOf('  async function callComptivaStoreReadOperation(', start);
   assert.notEqual(start, -1, 'financial helper must exist');
   assert.notEqual(end, -1, 'financial helper boundary must exist');
-  const helperSource = source.slice(start, end) + '\\nglobalThis.__write = callComptivaStoreWriteOperation;';
+  const helperSource = source.slice(start, end) + '\nglobalThis.__write = callComptivaStoreWriteOperation;';
   const calls = [];
   const context = {
     window: { COMPTIVA_ENV_CONFIG: { businessApiUrl: 'https://worker.test/' } },
@@ -114,7 +114,7 @@ test('financial write helper rejects insecure endpoints and propagates Worker er
   const vm = await import('node:vm');
   const start = source.indexOf('async function callComptivaStoreWriteOperation(');
   const end = source.indexOf('  async function callComptivaStoreReadOperation(', start);
-  const helperSource = source.slice(start, end) + '\\nglobalThis.__write = callComptivaStoreWriteOperation;';
+  const helperSource = source.slice(start, end) + '\nglobalThis.__write = callComptivaStoreWriteOperation;';
   const makeContext = (api, response) => ({
     window: { COMPTIVA_ENV_CONFIG: { businessApiUrl: api } },
     krediUser: { getIdToken: async () => 'token' },
