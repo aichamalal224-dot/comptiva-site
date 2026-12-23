@@ -48,3 +48,33 @@ test('expense and credit-sale cancellation payloads match strict Worker schemas'
   assert.doesNotMatch(cancelPayload, /orgId:|storeId,/,
     'organization and store are already encoded in the API route, not accepted in cancellation JSON');
 });
+
+
+test('financial write helper requires a structured server success marker', async () => {
+  const vm = await import('node:vm');
+  const start = source.indexOf('async function callComptivaStoreWriteOperation(');
+  const end = source.indexOf('  async function callComptivaStoreReadOperation(', start);
+  assert.notEqual(start, -1, 'financial helper must exist');
+  assert.notEqual(end, -1, 'financial helper boundary must exist');
+  const helperSource = source.slice(start, end) + String.fromCharCode(10) + 'globalThis.__write = callComptivaStoreWriteOperation;';
+  let responseBody = {};
+  const context = {
+    window: { COMPTIVA_ENV_CONFIG: { businessApiUrl: 'https://worker.test' } },
+    krediUser: { getIdToken: async () => 'firebase-test-token' },
+    ready: () => true,
+    fetch: async () => ({ ok: true, status: 200, json: async () => responseBody }),
+    encodeURIComponent, JSON, Error,
+  };
+  vm.runInNewContext(helperSource, context);
+  for (const invalidBody of [null, {}, { data: null }, { data: [] }, { data: {} }, { data: { ok: false } }]) {
+    responseBody = invalidBody;
+    await assert.rejects(
+      () => context.__write('org_1', 'store_2', 'expense-record', { amount: 125 }),
+      /Réponse financière du serveur invalide/,
+      'HTTP 200 without data.ok === true must never be treated as a successful financial write',
+    );
+  }
+  responseBody = { data: { ok: true, alreadyApplied: false } };
+  const result = await context.__write('org_1', 'store_2', 'expense-record', { amount: 125 });
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), { ok: true, alreadyApplied: false });
+});

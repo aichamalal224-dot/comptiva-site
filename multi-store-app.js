@@ -173,7 +173,9 @@
     });
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(result.error||('Opération refusée (HTTP '+response.status+').'));
-    return result.data||{};
+    if(!result||!result.data||typeof result.data!=='object'||Array.isArray(result.data)||result.data.ok!==true)
+      throw new Error('Réponse financière du serveur invalide.');
+    return result.data;
   }
   async function callComptivaStoreReadOperation(orgId,storeId,operation){
     if(!ready()||!krediUser||typeof krediUser.getIdToken!=='function')throw new Error('Connexion commerçant indisponible.');
