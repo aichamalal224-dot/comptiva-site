@@ -57,11 +57,11 @@ test('supplier return, customer return and customer credit application send idem
     },
     {
       operation: 'customer-return',
-      pattern: /saleId,returnId:'customer_return_'\+pending\.id,idempotencyKey:pending\.id,quantity,method,reason/,
+      pattern: /saleId,returnId:'customer_return_'\+pending\.id,\s*idempotencyKey:pending\.id,quantity,method,reason/,
     },
     {
       operation: 'customer-credit-apply',
-      pattern: /debtId,creditId,paymentId:pending\.id,idempotencyKey:pending\.id+'_key',amount/,
+      pattern: /debtId,creditId,paymentId:pending\.id,\s*idempotencyKey:pending\.id+'_key',amount/,
     },
   ];
 
