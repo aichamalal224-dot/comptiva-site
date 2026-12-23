@@ -133,3 +133,15 @@ test("classic owner credit-application shortcut is redirected before local form 
   assert.match(openForm, /multiStoreCustomerCreditApplyCard/);
   assert.match(htmlSource, /id="multiStoreCustomerCreditApplyCard"/);
 });
+test("classic credit application cannot write locally in multi-store mode", () => {
+  const start = htmlSource.indexOf("function saveForm(e){");
+  const end = htmlSource.indexOf("\nfunction ", start + 10);
+  assert.notEqual(start, -1);
+  assert.ok(end > start);
+  const saveForm = htmlSource.slice(start, end);
+  const guard = saveForm.indexOf("if(currentForm==='creditApply'&&multiStoreFinancialMode)");
+  const mutation = saveForm.indexOf("if(currentForm==='creditApply'){");
+  assert.ok(guard >= 0 && mutation > guard,
+    "multi-store credit application must be stopped before local credit/payment mutations");
+  assert.match(saveForm, /Aucune écriture locale n’a été effectuée/);
+});
