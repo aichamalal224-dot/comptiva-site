@@ -173,7 +173,7 @@
     });
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(result.error||('Opération refusée (HTTP '+response.status+').'));
-    if(!result||!result.data||typeof result.data!=='object'||Array.isArray(result.data))
+    if(!result||!result.data||typeof result.data!=='object'||Array.isArray(result.data)||result.data.ok!==true)
       throw new Error('Réponse financière du serveur invalide.');
     return result.data;
   }
