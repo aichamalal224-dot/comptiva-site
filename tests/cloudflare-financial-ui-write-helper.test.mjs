@@ -56,7 +56,7 @@ test('financial write helper requires a structured server success marker', async
   const end = source.indexOf('  async function callComptivaStoreReadOperation(', start);
   assert.notEqual(start, -1, 'financial helper must exist');
   assert.notEqual(end, -1, 'financial helper boundary must exist');
-  const helperSource = source.slice(start, end) + '\nglobalThis.__write = callComptivaStoreWriteOperation;';
+  const helperSource = source.slice(start, end) + String.fromCharCode(10) + 'globalThis.__write = callComptivaStoreWriteOperation;';
   let responseBody = {};
   const context = {
     window: { COMPTIVA_ENV_CONFIG: { businessApiUrl: 'https://worker.test' } },
