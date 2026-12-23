@@ -5,6 +5,7 @@ on:
     branches:
       - test/cloudflare-firebase-foundation
       - fix/server-customer-returns-transactional
+      - feat/server-authoritative-debt-payments-test
     paths:
       - '.github/workflows/deploy-business-test-worker.yml'
       - 'cloudflare-business-worker-test.mjs'
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   deploy-test:
-    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional'
+    if: github.ref == 'refs/heads/test/cloudflare-firebase-foundation' || github.ref == 'refs/heads/fix/server-customer-returns-transactional' || github.ref == 'refs/heads/feat/server-authoritative-debt-payments-test'
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le dépôt
