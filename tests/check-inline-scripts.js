@@ -192,6 +192,16 @@ if (!html.includes('window.comptivaSignupPending') ||
   throw new Error('New signup must wait for and verify the server-created trial record.');
 }
 
+const directoryTrackerStart = html.indexOf('function krediTrackMerchant(user){');
+const directoryTrackerEnd = html.indexOf('\nfunction krediUseAccountStore(', directoryTrackerStart);
+if (directoryTrackerStart < 0 || directoryTrackerEnd < 0) throw new Error('Merchant directory tracker is missing.');
+const directoryTracker = html.slice(directoryTrackerStart, directoryTrackerEnd);
+if (!directoryTracker.includes('window.comptivaSignupPending') ||
+    !directoryTracker.includes('window.comptivaSignupPendingUid===user.uid')) {
+  throw new Error('Client directory tracking must not race the server-atomic signup provisioning.');
+}
+
+
 
 /* Mobile Money UI: route only to the Worker matching the exact site environment. */
 const paymentRoutingStart = html.indexOf('function comptivaPaymentService(){');
