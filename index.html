@@ -2087,7 +2087,10 @@ async function updateCreatorAdRequest(button){
   if(button.textContent==='Enregistrement…')button.textContent=original;
  }
 }
-function krediTrackMerchant(user){if(!user||!user.uid||krediUserIsCreator(user)||!krediStore)return;\n // Pendant une création de compte, le Worker doit créer atomiquement le répertoire et l'essai.\n // Éviter qu'une écriture Firestore lancée par onAuthStateChanged gagne la course et fasse refuser start-trial.\n if(window.comptivaSignupPending&&(!window.comptivaSignupPendingUid||window.comptivaSignupPendingUid===user.uid))return;const name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');krediStore.collection('merchantDirectory').doc(user.uid).set({uid:user.uid,email:user.email||'',displayName:name,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(e=>console.warn('[COMPTIVA] Inscription au répertoire commerçant non confirmée :',e));}
+function krediTrackMerchant(user){if(!user||!user.uid||krediUserIsCreator(user)||!krediStore)return;
+ // Pendant une création de compte, le Worker doit créer atomiquement le répertoire et l'essai.
+ // Éviter qu'une écriture Firestore lancée par onAuthStateChanged gagne la course et fasse refuser start-trial.
+ if(window.comptivaSignupPending&&(!window.comptivaSignupPendingUid||window.comptivaSignupPendingUid===user.uid))return;const name=user.displayName||(user.email?user.email.split('@')[0]:'Commerçant');krediStore.collection('merchantDirectory').doc(user.uid).set({uid:user.uid,email:user.email||'',displayName:name,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(e=>console.warn('[COMPTIVA] Inscription au répertoire commerçant non confirmée :',e));}
 function krediUseAccountStore(uid){
   STORE='comptiva_user_v1_'+uid;SUB_STORE='comptiva_subscription_v1_'+uid;krediRecoveryBlocked=false;
   let rawLocal=null;try{rawLocal=localStorage.getItem(STORE)}catch(readError){krediRecoveryBlocked=true;console.error('[COMPTIVA] Lecture du stockage local impossible ; sauvegardes bloquées.',readError);krediStatus('PROTECTION DES DONNÉES : le stockage local est inaccessible. Aucune sauvegarde ne sera écrasée. Vérifiez les autorisations et le stockage du navigateur.')}db=loadDB();if(!db||typeof db!=='object'||Array.isArray(db))db={};
